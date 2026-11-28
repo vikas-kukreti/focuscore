@@ -54,6 +54,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.ExperimentalLifecycleComposeApi
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.annotation.OptIn
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -91,6 +95,7 @@ private const val ROUTE_INBOX = "inbox"
 private const val ROUTE_TIMEBOX = "timebox"
 private const val ROUTE_TASK_DETAIL = "task_detail"
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalLifecycleComposeApi::class)
 @Composable
 fun FocusCoreApp() {
     val navController = rememberNavController()
@@ -130,6 +135,7 @@ fun FocusCoreApp() {
 }
 
 /** Bottom chip-style navigation: Today / Inbox / Timebox. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalLifecycleComposeApi::class)
 @Composable
 fun FocusBottomNav(navController: NavController) {
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -248,6 +254,7 @@ fun TaskRow(task: Task, navController: NavController, viewModel: TodayViewModel)
     Divider()
 }
 
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun TodayScreen(navController: NavController, modifier: Modifier) {
     val viewModel: TodayViewModel = viewModel()
@@ -262,6 +269,7 @@ fun TodayScreen(navController: NavController, modifier: Modifier) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun InboxScreen(navController: NavController, modifier: Modifier) {
     val viewModel: TodayViewModel = viewModel()
@@ -334,6 +342,7 @@ fun TaskDetailScreen(taskId: Long, navController: NavController, modifier: Modif
 }
 
 /** Timebox schedule: half-hour slots 06:00–23:00, each assignable to a task. */
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun TimeboxScreen(navController: NavController, modifier: Modifier) {
     val viewModel: TimeboxViewModel = viewModel()
