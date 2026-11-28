@@ -44,12 +44,19 @@ jobs:
     needs: build-core-android
     steps:
       - uses: actions/checkout@v4
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          api-level: 34
+          ndk-version: r27b
+          build-tools-version: 34.0.0
+          cmake-version: 3.22.1
       - name: Verify source files
         run: |
+          echo "=== Commit ==="
+          git log -1 --format="%H %s"
           echo "=== PomodoroViewModel.kt ==="
           head -25 clients/android/app/src/main/java/com/focuscore/viewmodel/PomodoroViewModel.kt
-          echo "=== MainActivity.kt (FocusBottomNav) ==="
-          sed -n '135,165p' clients/android/app/src/main/java/com/focuscore/MainActivity.kt
       - uses: actions/download-artifact@v4
         with:
           name: focuscore-android-libs
@@ -60,10 +67,6 @@ jobs:
           distribution: "temurin"
       - name: Accept Android SDK licenses
         run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses
-      - name: Install Android SDK platform
-        run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-34" "build-tools;34.0.0"
-      - name: Verify Android SDK platform
-        run: ls -la $ANDROID_HOME/platforms/android-34/
       - name: Install Gradle
         run: |
           curl -sL https://services.gradle.org/distributions/gradle-8.10.2-bin.zip -o gradle.zip
@@ -79,6 +82,7 @@ jobs:
       - name: Assemble Release APK
         working-directory: clients/android
         run: |
+          set -e
           for i in {1..3}; do
             ./gradlew --no-daemon --stacktrace assembleRelease && break || sleep 30
           done
