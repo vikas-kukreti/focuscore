@@ -56,10 +56,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
-import androidx.navigation.compose.navArgument
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.NavController
@@ -119,8 +117,7 @@ fun FocusCoreApp() {
                     InboxScreen(navController, Modifier.fillMaxSize().padding(padding))
                 }
                 composable(
-                    route = "$ROUTE_TASK_DETAIL/{taskId}",
-                    arguments = listOf(navArgument("taskId") { type = NavType.LongType })
+                    route = "$ROUTE_TASK_DETAIL/{taskId}"
                 ) { backStackEntry ->
                     val taskId = backStackEntry.arguments?.getLong("taskId") ?: 0L
                     TaskDetailScreen(taskId, navController, Modifier.fillMaxSize().padding(padding))
