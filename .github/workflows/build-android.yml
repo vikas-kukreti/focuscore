@@ -19,8 +19,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          cache: false
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android,armv7-linux-androideabi
@@ -46,8 +44,6 @@ jobs:
     needs: build-core-android
     steps:
       - uses: actions/checkout@v4
-        with:
-          cache: false
       - name: Verify source files
         run: |
           echo "=== PomodoroViewModel.kt ==="
@@ -77,6 +73,9 @@ jobs:
       - name: Generate Gradle wrapper
         working-directory: clients/android
         run: gradle wrapper
+      - name: Clear Gradle cache
+        working-directory: clients/android
+        run: ./gradlew --no-daemon clean
       - name: Assemble Release APK
         working-directory: clients/android
         run: |
