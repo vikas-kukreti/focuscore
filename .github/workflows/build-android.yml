@@ -19,6 +19,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          cache: false
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android,armv7-linux-androideabi
@@ -44,6 +46,14 @@ jobs:
     needs: build-core-android
     steps:
       - uses: actions/checkout@v4
+        with:
+          cache: false
+      - name: Verify source files
+        run: |
+          echo "=== PomodoroViewModel.kt ==="
+          head -25 clients/android/app/src/main/java/com/focuscore/viewmodel/PomodoroViewModel.kt
+          echo "=== MainActivity.kt (FocusBottomNav) ==="
+          sed -n '135,165p' clients/android/app/src/main/java/com/focuscore/MainActivity.kt
       - uses: actions/download-artifact@v4
         with:
           name: focuscore-android-libs
