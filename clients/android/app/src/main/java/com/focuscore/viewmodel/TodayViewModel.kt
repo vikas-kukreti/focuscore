@@ -5,7 +5,7 @@ import android.content.SharedPreferences
 import androidx.lifecycle.AndroidViewModel
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.State
-import com.focuscore.FocusCoreClient
+import com.focuscore.core.FocusCoreClient
 import com.focuscore.TimeboxReminderReceiver
 import com.focuscore.model.Task
 

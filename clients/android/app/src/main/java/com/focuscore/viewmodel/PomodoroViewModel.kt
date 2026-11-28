@@ -7,7 +7,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.State
-import com.focuscore.FocusCoreClient
+import com.focuscore.core.FocusCoreClient
 import com.focuscore.FocusService
 import com.focuscore.model.Task
 import com.focuscore.model.TimerUiState

@@ -151,12 +151,12 @@ fun FocusBottomNav(navController: NavController) {
                 if (selected) {
                     FilledTonalButton(
                         onClick = { navController.navigate(target) },
-                        modifier = Modifier.fillMaxWidth().weight(buttonWidth)
+                        modifier = Modifier.weight(buttonWidth)
                     ) { Text(text = label) }
                 } else {
                     TextButton(
                         onClick = { navController.navigate(target) },
-                        modifier = Modifier.fillMaxWidth().weight(buttonWidth)
+                        modifier = Modifier.weight(buttonWidth)
                     ) { Text(text = label) }
                 }
             }
