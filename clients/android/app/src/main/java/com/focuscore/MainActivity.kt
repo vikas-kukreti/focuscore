@@ -262,11 +262,10 @@ fun TodayScreen(navController: NavController, modifier: Modifier) {
     }
 }
 
-@OptIn(ExperimentalLifecycleComposeApi::class)
 @Composable
 fun InboxScreen(navController: NavController, modifier: Modifier) {
     val viewModel: TodayViewModel = viewModel()
-    val tasks by viewModel.tasks.collectAsStateWithLifecycle()
+    val tasks by viewModel.tasks
     Column(modifier = modifier) {
         TopAppBar(title = { Text(text = "Inbox") })
         LazyColumn(modifier = Modifier.weight(1f)) {
