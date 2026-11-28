@@ -55,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.ExperimentalLifecycleComposeApi
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -249,6 +250,7 @@ fun TaskRow(task: Task, navController: NavController, viewModel: TodayViewModel)
     Divider()
 }
 
+@OptIn(ExperimentalLifecycleComposeApi::class)
 @Composable
 fun TodayScreen(navController: NavController, modifier: Modifier) {
     val viewModel: TodayViewModel = viewModel()
@@ -263,6 +265,7 @@ fun TodayScreen(navController: NavController, modifier: Modifier) {
     }
 }
 
+@OptIn(ExperimentalLifecycleComposeApi::class)
 @Composable
 fun InboxScreen(navController: NavController, modifier: Modifier) {
     val viewModel: TodayViewModel = viewModel()
@@ -278,6 +281,7 @@ fun InboxScreen(navController: NavController, modifier: Modifier) {
 }
 
 /** Task detail: editable notes and Pomodoro start/pause/stop. */
+@OptIn(ExperimentalLifecycleComposeApi::class)
 @Composable
 fun TaskDetailScreen(taskId: Long, navController: NavController, modifier: Modifier) {
     val viewModel: TodayViewModel = viewModel()
@@ -335,6 +339,7 @@ fun TaskDetailScreen(taskId: Long, navController: NavController, modifier: Modif
 }
 
 /** Timebox schedule: half-hour slots 06:00–23:00, each assignable to a task. */
+@OptIn(ExperimentalLifecycleComposeApi::class)
 @Composable
 fun TimeboxScreen(navController: NavController, modifier: Modifier) {
     val viewModel: TimeboxViewModel = viewModel()
