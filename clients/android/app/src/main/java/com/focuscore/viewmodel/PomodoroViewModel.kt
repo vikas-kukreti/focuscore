@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit
 class PomodoroViewModel(application: Application) : AndroidViewModel(application) {
 
     private val prefs: android.content.SharedPreferences =
-        getApplication().getSharedPreferences("focuscore", Context.MODE_PRIVATE)
+        getApplication<Application>().getSharedPreferences("focuscore", Context.MODE_PRIVATE)
 
     private val _uiState = mutableStateOf(TimerUiState())
     val uiState: State<TimerUiState>
@@ -93,7 +93,7 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun startForegroundService(title: String, totalSeconds: Int) {
-        val context = getApplication()
+        val context = getApplication<Application>()
         val intent = Intent(context, FocusService::class.java).apply {
             action = FocusService.ACTION_CMD_START
             putExtra(FocusService.EXTRA_TASK_TITLE, title)
@@ -107,7 +107,7 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun updateForegroundService(paused: Boolean) {
-        val context = getApplication()
+        val context = getApplication<Application>()
         val intent = Intent(context, FocusService::class.java).apply {
             action = if (paused) FocusService.ACTION_CMD_PAUSE else FocusService.ACTION_CMD_START
         }
@@ -119,7 +119,7 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun stopForegroundService() {
-        val context = getApplication()
+        val context = getApplication<Application>()
         val intent = Intent(context, FocusService::class.java).apply {
             action = FocusService.ACTION_CMD_STOP
         }

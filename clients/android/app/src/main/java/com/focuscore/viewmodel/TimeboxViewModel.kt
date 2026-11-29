@@ -12,7 +12,7 @@ import java.util.Calendar
 class TimeboxViewModel(application: Application) : AndroidViewModel(application) {
 
     private val prefs: SharedPreferences =
-        getApplication().getSharedPreferences("focuscore", android.content.Context.MODE_PRIVATE)
+        getApplication<Application>().getSharedPreferences("focuscore", android.content.Context.MODE_PRIVATE)
 
     private val _slots = mutableStateOf(buildSlots())
     val slots: State<List<TimeboxSlot>>

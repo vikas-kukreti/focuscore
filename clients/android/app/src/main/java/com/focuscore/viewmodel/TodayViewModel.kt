@@ -1,18 +1,15 @@
 package com.focuscore.viewmodel
 
 import android.app.Application
-import android.content.SharedPreferences
-import androidx.lifecycle.AndroidViewModel
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.State
-import com.focuscore.core.FocusCoreClient
+import androidx.compose.runtime.mutableStateOf
+import androidx.lifecycle.AndroidViewModel
 import com.focuscore.TimeboxReminderReceiver
+import com.focuscore.core.FocusCoreClient
 import com.focuscore.model.Task
 
 class TodayViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val prefs: SharedPreferences =
-        getApplication().getSharedPreferences("focuscore", android.content.Context.MODE_PRIVATE)
     private var nextTaskId = System.currentTimeMillis()
 
     private val _tasks = mutableStateOf(listOf<Task>())
@@ -56,9 +53,13 @@ class TodayViewModel(application: Application) : AndroidViewModel(application) {
         _tasks.value = _tasks.value.map { if (it.id == task.id) it.copy(done = !it.done) else it }
     }
 
+    fun updateNotes(taskId: Long, notes: String) {
+        _tasks.value = _tasks.value.map { if (it.id == taskId) it.copy(notes = notes) else it }
+    }
+
     /** Schedules an exact-alarm reminder for the timebox block and tags the task. */
     fun schedule(taskId: Long, title: String, startAtMillis: Long, minutes: Int) {
-        com.focuscore.TimeboxReminderReceiver.scheduleTimeboxReminder(
+        TimeboxReminderReceiver.scheduleTimeboxReminder(
             getApplication(), taskId, title, startAtMillis
         )
         _tasks.value = _tasks.value.map { task ->

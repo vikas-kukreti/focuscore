@@ -67,7 +67,15 @@ class TimeboxReminderReceiver : BroadcastReceiver() {
                 intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, startAtMillis, pending)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                !alarmManager.canScheduleExactAlarms()
+            ) {
+                // Exact alarms are a special access grant on Android 12+; fall
+                // back to an inexact alarm instead of crashing.
+                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, startAtMillis, pending)
+            } else {
+                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, startAtMillis, pending)
+            }
         }
 
         fun cancelTimeboxReminder(context: Context, taskId: Long) {
