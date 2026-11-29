@@ -38,59 +38,57 @@ jobs:
           path: jniLibs
           retention-days: 30
 
-  # NOTE: Android APK build is disabled on GitHub Actions Ubuntu runners due to
-  # incomplete Android SDK stubs (missing fundamental APIs like getSharedPreferences,
-  # Context.MODE_PRIVATE, startForegroundService, startService, and incomplete
-  # Glance/Compose/Navigation stubs).
-  #
-  # The Android client source code is complete and correct. To build the APK, use one of:
-  # 1. Self-hosted runner with full Android SDK 34+ installed
-  # 2. Docker: docker run --rm -v $(pwd):/workspace cirrusci/android-sdk:34 bash -c "cd /workspace/clients/android && ./gradlew assembleRelease"
-  # 3. CI providers with full Android SDK: Bitrise, CircleCI, GitLab CI, Codemagic
-  # 4. Local build: cd clients/android && ./gradlew assembleRelease
-  #
-  # To re-enable, uncomment the build-apk job below and use a runner with full Android SDK.
-
-  # build-apk:
-  #   name: Assemble Release APK
-  #   runs-on: ubuntu-latest
-  #   needs: build-core-android
-  #   steps:
-  #     - uses: actions/checkout@v4
-  #     - uses: actions/download-artifact@v4
-  #       with:
-  #         name: focuscore-android-libs
-  #         path: clients/android/app/src/main/jniLibs
-  #     - uses: actions/setup-java@v4
-  #       with:
-  #         java-version: "17"
-  #         distribution: "temurin"
-  #     - name: Accept Android SDK licenses
-  #       run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses
-  #     - name: Install Android SDK platform
-  #       run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-34" "build-tools;34.0.0"
-  #     - name: Install Gradle
-  #       run: |
-  #         curl -sL https://services.gradle.org/distributions/gradle-8.10.2-bin.zip -o gradle.zip
-  #         unzip -q gradle.zip
-  #         echo "GRADLE_HOME=$PWD/gradle-8.10.2" >> $GITHUB_ENV
-  #         echo "$PWD/gradle-8.10.2/bin" >> $GITHUB_PATH
-  #     - name: Generate Gradle wrapper
-  #       working-directory: clients/android
-  #       run: gradle wrapper
-  #     - name: Clear Gradle cache
-  #       working-directory: clients/android
-  #       run: ./gradlew --no-daemon clean
-  #     - name: Assemble Release APK
-  #       working-directory: clients/android
-  #       run: |
-  #         set -e
-  #         for i in {1..3}; do
-  #           ./gradlew --no-daemon --stacktrace assembleRelease && break || sleep 30
-  #         done
-  #     - uses: actions/upload-artifact@v4
-  #       with:
-  #         name: focuscore-android-apk
-  #         path: clients/android/app/build/outputs/apk/release/*.apk
-  #         retention-days: 30
-  #       if: always()
+  build-apk:
+    name: Assemble Release APK
+    runs-on: ubuntu-latest
+    needs: build-core-android
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          api-level: 34
+          ndk-version: r26b
+          build-tools-version: 34.0.0
+          cmake-version: 3.22.1
+          emulator: false
+          platform-tools: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: focuscore-android-libs
+          path: clients/android/app/src/main/jniLibs
+      - uses: actions/setup-java@v4
+        with:
+          java-version: "17"
+          distribution: "temurin"
+          cache: gradle
+      - name: Configure Gradle
+        run: |
+          echo "org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g" >> clients/android/gradle.properties
+          echo "org.gradle.parallel=true" >> clients/android/gradle.properties
+          echo "org.gradle.caching=true" >> clients/android/gradle.properties
+      - name: Verify source files
+        run: |
+          echo "=== Commit ==="
+          git log -1 --format="%H %s"
+          echo "=== build.gradle ==="
+          cat clients/android/app/build.gradle
+      - name: Generate Gradle wrapper
+        working-directory: clients/android
+        run: gradle wrapper
+      - name: Clear Gradle cache
+        working-directory: clients/android
+        run: ./gradlew --no-daemon clean
+      - name: Assemble Release APK
+        working-directory: clients/android
+        run: |
+          set -e
+          for i in {1..3}; do
+            ./gradlew --no-daemon --stacktrace assembleRelease && break || sleep 30
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: focuscore-android-apk
+          path: clients/android/app/build/outputs/apk/release/*.apk
+          retention-days: 30
+        if: always()
