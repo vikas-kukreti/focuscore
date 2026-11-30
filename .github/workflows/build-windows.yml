@@ -46,6 +46,14 @@ jobs:
         with:
           name: focuscore-windows-core
           path: focuscore\clients\windows\FocusCore.WinUI
+      - name: Stage native core
+        shell: pwsh
+        run: |
+          $src = "focuscore\clients\windows\FocusCore.WinUI\focuscore.dll"
+          $dst = "focuscore\clients\windows\FocusCore.WinUI\focuscore_native.dll"
+          if (-not (Test-Path $src)) { throw "focuscore.dll was not downloaded" }
+          Move-Item $src $dst -Force
+          Get-Item $dst | Format-List FullName,Length
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "11.0.x"
@@ -61,13 +69,19 @@ jobs:
             Where-Object { $_.FullName -match 'publish' } |
             Select-Object -First 1
           if (-not $exe) { throw "FocusCore.exe not found in publish output" }
-          if (-not (Test-Path (Join-Path $exe.DirectoryName "focuscore.dll"))) {
-            throw "focuscore.dll not found next to FocusCore.exe"
+          $native = Join-Path $exe.DirectoryName "focuscore_native.dll"
+          if (-not (Test-Path $native)) {
+            throw "focuscore_native.dll not found next to FocusCore.exe"
           }
-          Get-Item $exe | Format-List FullName,Length
+          $nativeSize = (Get-Item $native).Length
+          if ($nativeSize -lt 1MB) {
+            throw "focuscore_native.dll looks wrong: $nativeSize bytes"
+          }
+          "PUBLISH_DIR=$($exe.DirectoryName)" >> $env:GITHUB_ENV
+          Get-Item $exe, $native | Format-Table FullName,Length
       - uses: actions/upload-artifact@v7
         with:
           name: focuscore-windows-app
-          path: focuscore\clients\windows\FocusCore.WinUI\bin\**\publish\**
+          path: ${{ env.PUBLISH_DIR }}
           retention-days: 30
           if-no-files-found: error

@@ -2,6 +2,7 @@ package com.focuscore.viewmodel
 
 import android.app.Application
 import android.content.SharedPreferences
+import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.State
@@ -49,10 +50,10 @@ class TimeboxViewModel(application: Application) : AndroidViewModel(application)
 
     /** Assigns a task to a slot and schedules an exact-alarm timebox reminder. */
     fun assign(title: String, slot: TimeboxSlot) {
-        prefs.edit()
-            .putLong("timebox_id_${slot.startMillis}", slot.startMillis)
-            .putString("timebox_title_${slot.startMillis}", title)
-            .apply()
+        prefs.edit {
+            putLong("timebox_id_${slot.startMillis}", slot.startMillis)
+            putString("timebox_title_${slot.startMillis}", title)
+        }
         TimeboxReminderReceiver.scheduleTimeboxReminder(
             getApplication(), slot.startMillis, title, slot.startMillis
         )
@@ -61,10 +62,10 @@ class TimeboxViewModel(application: Application) : AndroidViewModel(application)
 
     fun unassign(slot: TimeboxSlot) {
         TimeboxReminderReceiver.cancelTimeboxReminder(getApplication(), slot.startMillis)
-        prefs.edit()
-            .remove("timebox_id_${slot.startMillis}")
-            .remove("timebox_title_${slot.startMillis}")
-            .apply()
+        prefs.edit {
+            remove("timebox_id_${slot.startMillis}")
+            remove("timebox_title_${slot.startMillis}")
+        }
         refresh()
     }
 }

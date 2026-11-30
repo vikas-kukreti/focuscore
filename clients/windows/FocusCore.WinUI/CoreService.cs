@@ -25,7 +25,7 @@ public enum TimerMode { Pomodoro = 0, Stopwatch = 1 }
 public enum TimerStateKind { Idle = 0, Running = 1, Paused = 2 }
 
 /// <summary>
-/// Singleton over the `focuscore.dll` C ABI.
+/// Singleton over the `focuscore_native.dll` C ABI.
 ///
 /// Owns the core database at %LOCALAPPDATA%\FocusCore\focuscore.db and polls the
 /// timer engine once a second on a DispatcherTimer, surfacing state changes so
@@ -223,47 +223,51 @@ public sealed class CoreService : IDisposable
 
 internal static class Native
 {
-    [DllImport("focuscore.dll", CallingConvention = CallingConvention.Cdecl)]
+    // The managed app assembly is FocusCore.dll; Windows paths are
+    // case-insensitive, so the native core must use a distinct file name.
+    private const string LibraryName = "focuscore_native.dll";
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     public static extern IntPtr focuscore_version();
 
-    [DllImport("focuscore.dll", CallingConvention = CallingConvention.Cdecl)]
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     public static extern int focuscore_open(IntPtr dbPath);
 
-    [DllImport("focuscore.dll", CallingConvention = CallingConvention.Cdecl)]
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     public static extern void focuscore_close();
 
-    [DllImport("focuscore.dll", CallingConvention = CallingConvention.Cdecl)]
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     public static extern IntPtr focuscore_quick_add(IntPtr title, IntPtr scheduledDate);
 
-    [DllImport("focuscore.dll", CallingConvention = CallingConvention.Cdecl)]
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     public static extern TimerState focuscore_timer_state();
 
-    [DllImport("focuscore.dll", CallingConvention = CallingConvention.Cdecl)]
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     public static extern void focuscore_timer_start(IntPtr taskId, int mode, int totalSec);
 
-    [DllImport("focuscore.dll", CallingConvention = CallingConvention.Cdecl)]
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     public static extern void focuscore_timer_pause();
 
-    [DllImport("focuscore.dll", CallingConvention = CallingConvention.Cdecl)]
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     public static extern void focuscore_timer_resume();
 
-    [DllImport("focuscore.dll", CallingConvention = CallingConvention.Cdecl)]
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     public static extern int focuscore_timer_stop();
 
-    [DllImport("focuscore.dll", CallingConvention = CallingConvention.Cdecl)]
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     public static extern void focuscore_timer_reset();
 
-    [DllImport("focuscore.dll", CallingConvention = CallingConvention.Cdecl)]
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     public static extern IntPtr focuscore_insert_time_entry(
         IntPtr id, IntPtr taskId, int mode,
         long startedAt, long endedAt, int durationSec, long createdAt, long updatedAt);
 
-    [DllImport("focuscore.dll", CallingConvention = CallingConvention.Cdecl)]
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     public static extern IntPtr focuscore_list_time_entries(IntPtr taskId);
 
-    [DllImport("focuscore.dll", CallingConvention = CallingConvention.Cdecl)]
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     public static extern int focuscore_sync(IntPtr baseUrl, IntPtr token);
 
-    [DllImport("focuscore.dll", CallingConvention = CallingConvention.Cdecl)]
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     public static extern void focuscore_string_free(IntPtr ptr);
 }

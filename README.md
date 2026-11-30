@@ -30,7 +30,7 @@ clients/macos/     Swift + SwiftUI
 
 | Platform | Stack |
 |---|---|
-| Android | API 37.1, AGP 9.5.3, Gradle 9.8.2, Kotlin 2.4.21, JDK 25 |
+| Android | API 37.1, AGP 9.5.3, Gradle 9.9.3, Kotlin 2.4.21, JDK 25 |
 | Windows | .NET 11, Windows App SDK 2.7.0, Windows SDK 10.0.26100 |
 | macOS | Swift 6 / SwiftPM, universal static Rust core |
 | Core | Stable Rust, UniFFI + C ABI |

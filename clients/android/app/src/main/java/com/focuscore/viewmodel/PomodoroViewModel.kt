@@ -3,6 +3,7 @@ package com.focuscore.viewmodel
 import android.app.Application
 import android.content.Context
 import android.content.Intent
+import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.compose.runtime.mutableStateOf
@@ -59,13 +60,13 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun start(task: Task, totalSeconds: Int = task.pomodoroTotalSeconds) {
-        prefs.edit()
-            .putBoolean("timer_running", true)
-            .putLong("current_task_id", task.id)
-            .putString("current_task_title", task.title)
-            .putLong("timer_started_at", System.currentTimeMillis())
-            .putInt("timer_total_seconds", totalSeconds)
-            .apply()
+        prefs.edit {
+            putBoolean("timer_running", true)
+            putLong("current_task_id", task.id)
+            putString("current_task_title", task.title)
+            putLong("timer_started_at", System.currentTimeMillis())
+            putInt("timer_total_seconds", totalSeconds)
+        }
 
         // Delegate to native timer (libfocuscore via generated UniFFI bindings).
         FocusCoreClient.timerStart(task.id, totalSeconds)
@@ -75,18 +76,18 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun pause() {
-        prefs.edit().putBoolean("timer_running", false).apply()
+        prefs.edit { putBoolean("timer_running", false) }
         FocusCoreClient.timerPause()
         updateForegroundService(paused = true)
     }
 
     fun stop() {
-        prefs.edit()
-            .putBoolean("timer_running", false)
-            .remove("current_task_id")
-            .remove("current_task_title")
-            .remove("timer_started_at")
-            .apply()
+        prefs.edit {
+            putBoolean("timer_running", false)
+            remove("current_task_id")
+            remove("current_task_title")
+            remove("timer_started_at")
+        }
 
         FocusCoreClient.timerStop()
         stopForegroundService()

@@ -200,12 +200,13 @@ fun QuickAddFab(viewModel: TodayViewModel) {
     }
 }
 
-private val timeFormatter = SimpleDateFormat("HH:mm", Locale.getDefault())
+private fun formatTime(millis: Long): String =
+    SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(millis))
 
 /** Single task row: done checkbox, title/notes, timebox chip or Schedule button. */
 @Composable
 fun TaskRow(task: Task, navController: NavController, viewModel: TodayViewModel) {
-    val timeLabel = task.timeboxAt?.let { timeFormatter.format(Date(it)) }
+    val timeLabel = task.timeboxAt?.let { formatTime(it) }
     Column {
         Row(
             modifier = Modifier
@@ -366,7 +367,7 @@ fun TimeboxScreen() {
         )
         LazyColumn(modifier = Modifier.weight(1f)) {
             items(items = slots, key = { it.startMillis }) { slot ->
-                val timeLabel = timeFormatter.format(Date(slot.startMillis))
+                val timeLabel = formatTime(slot.startMillis)
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp, horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
