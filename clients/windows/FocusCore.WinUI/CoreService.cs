@@ -15,7 +15,7 @@ namespace FocusCore.WinUI;
 public struct TimerState
 {
     public int kind;        // 0 Idle, 1 Running, 2 Paused
-    public IntPtr task_id;  // null-terminated ANSI string; IntPtr.Zero when none
+    public IntPtr task_id;  // null-terminated UTF-8 string; IntPtr.Zero when none
     public int mode;        // -1 none, else TimerMode discriminant
     public int remaining_sec;
     public int elapsed_sec;
@@ -58,7 +58,7 @@ public sealed class CoreService : IDisposable
         }
         catch { /* best effort; open will report failure if the path is unusable */ }
 
-        IntPtr pathPtr = StringToAnsiPtr(dbPath); // open reads the path synchronously
+        IntPtr pathPtr = StringToUtf8Ptr(dbPath); // open reads the path synchronously
         int rc = Native.focuscore_open(pathPtr);
         FreeString(pathPtr);
         if (rc != 0) return false;
@@ -99,8 +99,8 @@ public sealed class CoreService : IDisposable
     /// <summary>Quick-add a top-level task. Returns the new task id, or null on failure.</summary>
     public string? QuickAdd(string title, string? scheduledDate = null)
     {
-        IntPtr titlePtr = StringToAnsiPtr(title ?? "");
-        IntPtr datePtr = scheduledDate == null ? IntPtr.Zero : StringToAnsiPtr(scheduledDate);
+        IntPtr titlePtr = StringToUtf8Ptr(title ?? "");
+        IntPtr datePtr = scheduledDate == null ? IntPtr.Zero : StringToUtf8Ptr(scheduledDate);
         try
         {
             IntPtr idPtr = Native.focuscore_quick_add(titlePtr, datePtr);
@@ -117,7 +117,7 @@ public sealed class CoreService : IDisposable
 
     public void TimerStart(string taskId, TimerMode mode, int totalSec)
     {
-        IntPtr ptr = StringToAnsiPtr(taskId);
+        IntPtr ptr = StringToUtf8Ptr(taskId);
         try { Native.focuscore_timer_start(ptr, (int)mode, totalSec); }
         finally { FreeString(ptr); }
     }
@@ -138,13 +138,14 @@ public sealed class CoreService : IDisposable
         long createdAt,
         long updatedAt)
     {
-        IntPtr idPtr = StringToAnsiPtr(id);
-        IntPtr tidPtr = StringToAnsiPtr(taskId);
+        IntPtr idPtr = StringToUtf8Ptr(id);
+        IntPtr tidPtr = StringToUtf8Ptr(taskId);
         try
         {
             IntPtr outPtr = Native.focuscore_insert_time_entry(
                 idPtr, tidPtr, (int)mode, startedAt, endedAt, durationSec, createdAt, updatedAt);
             string? idOut = PtrToString(outPtr);
+            if (outPtr != IntPtr.Zero) Native.focuscore_string_free(outPtr);
             return string.IsNullOrEmpty(idOut) ? null : idOut;
         }
         finally
@@ -157,16 +158,22 @@ public sealed class CoreService : IDisposable
     /// <summary>JSON list of time entries for a task (raw string from the core).</summary>
     public string? ListTimeEntriesJson(string taskId)
     {
-        IntPtr tidPtr = StringToAnsiPtr(taskId);
-        try { return PtrToString(Native.focuscore_list_time_entries(tidPtr)); }
+        IntPtr tidPtr = StringToUtf8Ptr(taskId);
+        try
+        {
+            IntPtr jsonPtr = Native.focuscore_list_time_entries(tidPtr);
+            string? json = PtrToString(jsonPtr);
+            if (jsonPtr != IntPtr.Zero) Native.focuscore_string_free(jsonPtr);
+            return json;
+        }
         finally { FreeString(tidPtr); }
     }
 
     /// <summary>One delta-sync round-trip. 0 = ok, non-zero = failure.</summary>
     public int Sync(string baseUrl, string token)
     {
-        IntPtr urlPtr = StringToAnsiPtr(baseUrl);
-        IntPtr tokPtr = StringToAnsiPtr(token);
+        IntPtr urlPtr = StringToUtf8Ptr(baseUrl);
+        IntPtr tokPtr = StringToUtf8Ptr(token);
         try { return Native.focuscore_sync(urlPtr, tokPtr); }
         finally { FreeString(urlPtr); FreeString(tokPtr); }
     }
@@ -205,13 +212,13 @@ public sealed class CoreService : IDisposable
     // ------------------------------------------------------------------
     // String marshaling helpers (C ABI = null-terminated ANSI/UTF-8 strings).
     // ------------------------------------------------------------------
-    private static IntPtr StringToAnsiPtr(string s) => Marshal.StringToHGlobalAnsi(s);
+    private static IntPtr StringToUtf8Ptr(string s) => Marshal.StringToCoTaskMemUTF8(s);
     private static void FreeString(IntPtr ptr)
     {
-        if (ptr != IntPtr.Zero) Marshal.FreeHGlobal(ptr);
+        if (ptr != IntPtr.Zero) Marshal.FreeCoTaskMem(ptr);
     }
 
-    private static string PtrToString(IntPtr ptr) => ptr == IntPtr.Zero ? string.Empty : Marshal.PtrToStringAnsi(ptr)!;
+    private static string PtrToString(IntPtr ptr) => ptr == IntPtr.Zero ? string.Empty : Marshal.PtrToStringUTF8(ptr)!;
 }
 
 internal static class Native

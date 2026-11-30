@@ -12,7 +12,6 @@ import android.os.Build
 import android.os.Build.VERSION_CODES
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
-import androidx.core.app.NotificationManagerCompat
 import com.focuscore.core.FocusCore
 
 class FocusService : Service() {
@@ -111,8 +110,6 @@ class FocusService : Service() {
         builder.addAction(makeAction(R.drawable.ic_done, getString(R.string.done), ACTION_CMD_DONE))
 
         val notification = builder.build()
-        val nm = NotificationManagerCompat.from(this)
-        nm.notify(NOTIFICATION_ID, notification)
 
         if (Build.VERSION.SDK_INT >= VERSION_CODES.Q) {
             startForeground(

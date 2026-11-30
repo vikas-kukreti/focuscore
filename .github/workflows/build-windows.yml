@@ -7,62 +7,67 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
-  RUST_VERSION: "stable"
-  CORE_MANIFEST: core/Cargo.toml
   SOLUTION: clients/windows/FocusCore.WinUI/FocusCore.WinUI.csproj
 
 jobs:
   build-core:
     name: Build Rust core (cdylib)
     runs-on: windows-latest
-    outputs:
-      dll-path: ${{ steps.dll.outputs.path }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: focuscore
       - uses: dtolnay/rust-toolchain@stable
       - name: Build core cdylib
         run: cargo build --release --manifest-path core/Cargo.toml
         working-directory: focuscore
-      - name: Locate dll
-        id: dll
-        run: |
-          $path = Get-ChildItem -Path "focuscore\core\target\release\focuscore.dll" -ErrorAction SilentlyContinue
-          if (-not $path) { $path = Get-ChildItem -Path "focuscore\core\target\release\libfocuscore.dll" -ErrorAction SilentlyContinue }
-          echo "path=$($path.FullName)" >> $env:GITHUB_OUTPUT
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: focuscore-windows-core
           path: focuscore\core\target\release\focuscore.dll
-          retention-days: 30
+          retention-days: 7
+          if-no-files-found: error
 
   build-winui:
     name: Build WinUI 3 client
     runs-on: windows-latest
     needs: build-core
-    continue-on-error: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: focuscore
           fetch-depth: 0
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: focuscore-windows-core
           path: focuscore\clients\windows\FocusCore.WinUI
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: "8.0.x"
-      - uses: microsoft/setup-msbuild@v2
+          dotnet-version: "11.0.x"
+      - uses: microsoft/setup-msbuild@v3
       - name: Restore
-        run: msbuild focuscore\clients\windows\FocusCore.WinUI\FocusCore.WinUI.csproj /t:Restore /p:Configuration=Release
+        run: msbuild focuscore\clients\windows\FocusCore.WinUI\FocusCore.WinUI.csproj /t:Restore /p:Configuration=Release /p:RuntimeIdentifier=win-x64
       - name: Build WinUI 3 app (Publish)
-        run: msbuild focuscore\clients\windows\FocusCore.WinUI\FocusCore.WinUI.csproj /t:Publish /p:Configuration=Release /p:Platform=x64
-      - uses: actions/upload-artifact@v4
+        run: msbuild focuscore\clients\windows\FocusCore.WinUI\FocusCore.WinUI.csproj /t:Publish /p:Configuration=Release /p:Platform=x64 /p:RuntimeIdentifier=win-x64
+      - name: Verify publish output
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Path "focuscore\clients\windows\FocusCore.WinUI\bin" -Recurse -Filter FocusCore.exe |
+            Where-Object { $_.FullName -match 'publish' } |
+            Select-Object -First 1
+          if (-not $exe) { throw "FocusCore.exe not found in publish output" }
+          if (-not (Test-Path (Join-Path $exe.DirectoryName "focuscore.dll"))) {
+            throw "focuscore.dll not found next to FocusCore.exe"
+          }
+          Get-Item $exe | Format-List FullName,Length
+      - uses: actions/upload-artifact@v7
         with:
           name: focuscore-windows-app
-          path: focuscore\clients\windows\FocusCore.WinUI\bin\x64\Release\publish\**
+          path: focuscore\clients\windows\FocusCore.WinUI\bin\**\publish\**
           retention-days: 30
-        if: always()
+          if-no-files-found: error

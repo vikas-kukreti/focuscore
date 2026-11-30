@@ -4,7 +4,6 @@ using System.Runtime.InteropServices;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using WinRT.Interop;
 
 namespace FocusCore.WinUI;
 
@@ -17,10 +16,6 @@ public partial class App : Application
 
     protected override void OnLaunched(Microsoft.UI.Xaml.LaunchActivatedEventArgs args)
     {
-        // Explicit AppUserModelId so toasts, taskbar grouping and Jump Lists bind
-        // to this unpackaged WinAppSDK desktop process.
-        JumpList.SetAppUserModelId();
-
         var window = new MainWindow { Title = "FocusCore" };
         MainWindow = window;
         DispatcherQueue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
@@ -36,13 +31,14 @@ public partial class App : Application
             CoreService.Instance.Initialize("focuscore.db"); // fallback to working directory
         }
 
-        CreateTrayWindow(window);
+        CreateTrayWindow();
 
-        // Keep the tray tooltip in sync with the timer.
+        // Keep the tray tooltip in sync with the timer and notify on completion.
         CoreService.Instance.TimerStateChanged += st => UpdateTrayTip(st);
+        ToastHelper.Initialize();
+        CoreService.Instance.TimerCompleted += ToastHelper.ShowTimerComplete;
 
         window.Activate();
-        JumpList.Initialize(window);
     }
 
     // ------------------------------------------------------------------
@@ -76,7 +72,6 @@ public partial class App : Application
     private const int HOTKEY_ID = 1;
 
     private const int CMD_PAUSE_RESUME = 1001;
-    private const int CMD_COMPLETE_TASK = 1002;
     private const int CMD_QUICK_ADD = 1003;
     private const int CMD_QUIT = 1004;
 
@@ -86,14 +81,12 @@ public partial class App : Application
     private static IntPtr _trayWnd;
     private static IntPtr _trayIcon;
     private static WndProcDelegate _wndProc = null!;
-    private static GCHandle _wndProcHandle;
 
-    private void CreateTrayWindow(MainWindow window)
+    private void CreateTrayWindow()
     {
         _wndProc = WndProc;
-        _wndProcHandle = GCHandle.Alloc(_wndProc);
 
-        IntPtr hInstance = GetModuleHandleW(null);
+        IntPtr hInstance = GetModuleHandleW(IntPtr.Zero);
         var wc = new WNDCLASSW
         {
             lpfnWndProc = Marshal.GetFunctionPointerForDelegate(_wndProc),
@@ -101,7 +94,7 @@ public partial class App : Application
             lpszClassName = "FocusCore.TrayMessageWindow",
         };
         // 1410 = ERROR_CLASS_ALREADY_EXISTS; safe to ignore for a single-instance app.
-        if (RegisterClassW(ref wc) == 0 && GetLastError() != 1410) { }
+        if (RegisterClassW(ref wc) == 0 && Marshal.GetLastWin32Error() != 1410) { }
 
         _trayWnd = CreateWindowExW(
             0, "FocusCore.TrayMessageWindow", "", 0,
@@ -123,6 +116,8 @@ public partial class App : Application
             uCallbackMessage = WM_TRAY,
             hIcon = _trayIcon,
             szTip = "FocusCore — Idle",
+            szInfo = string.Empty,
+            szInfoTitle = string.Empty,
         };
         Shell_NotifyIconW(command, ref nid);
     }
@@ -135,6 +130,9 @@ public partial class App : Application
             cbSize = (uint)Marshal.SizeOf<NOTIFYICONDATAW>(),
             hWnd = _trayWnd,
             uID = 1,
+            szTip = string.Empty,
+            szInfo = string.Empty,
+            szInfoTitle = string.Empty,
         };
         Shell_NotifyIconW(NIM_DELETE, ref nid);
     }
@@ -161,6 +159,8 @@ public partial class App : Application
             uID = 1,
             uFlags = NIF_TIP,
             szTip = tip,
+            szInfo = string.Empty,
+            szInfoTitle = string.Empty,
         };
         Shell_NotifyIconW(NIM_MODIFY, ref nid);
     }
@@ -199,7 +199,6 @@ public partial class App : Application
                 switch (cmd)
                 {
                     case CMD_PAUSE_RESUME: TogglePauseResume(); break;
-                    case CMD_COMPLETE_TASK: MainWindow?.MarkTaskDone(CoreService.Instance.SelectedTaskId); break;
                     case CMD_QUICK_ADD: ShowQuickAddDialog(); break;
                     case CMD_QUIT: QuitApp(); break;
                 }
@@ -230,7 +229,6 @@ public partial class App : Application
         IntPtr hMenu = CreatePopupMenuW();
         string pauseResume = CoreService.Instance.TimerIsPaused ? "Resume" : "Pause";
         AppendMenuW(hMenu, MF_STRING, (IntPtr)CMD_PAUSE_RESUME, pauseResume);
-        AppendMenuW(hMenu, MF_STRING, (IntPtr)CMD_COMPLETE_TASK, "Complete Task");
         AppendMenuW(hMenu, MF_STRING, (IntPtr)CMD_QUICK_ADD, "Quick Add");
         AppendMenuW(hMenu, MF_SEPARATOR, IntPtr.Zero, null);
         AppendMenuW(hMenu, MF_STRING, (IntPtr)CMD_QUIT, "Quit");
@@ -263,9 +261,7 @@ public partial class App : Application
             string? id = CoreService.Instance.QuickAdd(title);
             if (id != null)
             {
-                MainWindow.AddTask(id, title);
                 CoreService.Instance.SelectedTaskId = id;
-                MainWindow.SelectTask(id);
             }
         };
         _ = dialog.ShowAsync();
@@ -373,9 +369,6 @@ public partial class App : Application
     [DllImport("kernel32.dll", EntryPoint = "GetModuleHandleW")]
     private static extern IntPtr GetModuleHandleW(IntPtr lpModuleName);
 
-    [DllImport("kernel32.dll")]
-    private static extern int GetLastError();
-
     [DllImport("shell32.dll", EntryPoint = "Shell_NotifyIconW", CharSet = CharSet.Unicode)]
     private static extern bool Shell_NotifyIconW(uint dwMessage, ref NOTIFYICONDATAW lpnid);
 
@@ -412,5 +405,11 @@ public partial class App : Application
         public uint uCallbackMessage;
         public IntPtr hIcon;
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string szTip;
+        public uint dwState;
+        public uint dwStateMask;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string szInfo;
+        public uint uTimeoutOrVersion;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)] public string szInfoTitle;
+        public uint dwInfoFlags;
     }
 }
