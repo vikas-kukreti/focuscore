@@ -30,6 +30,9 @@ jobs:
             "build-tools;37.0.0" \
             "platform-tools"
       - uses: gradle/actions/setup-gradle@v6
+      - name: Launch test (Robolectric, real Activity lifecycle on the JVM)
+        working-directory: clients/android
+        run: ./gradlew testDebugUnitTest --stacktrace
       - name: Assemble release APK
         working-directory: clients/android
         run: ./gradlew assembleRelease --stacktrace
