@@ -91,6 +91,16 @@ jobs:
           if ($priSize -lt 512) {
             throw "FocusCore.pri looks wrong: $priSize bytes"
           }
+          # Confirm the compiled MainWindow XAML is actually inside the PRI, not
+          # just that some index file exists.
+          $makepri = Get-ChildItem "$env:USERPROFILE\.nuget\packages\microsoft.windows.sdk.buildtools\*\bin\*\x86\makepri.exe" -ErrorAction SilentlyContinue |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $makepri) { throw "makepri.exe not found in the NuGet package cache" }
+          $priDump = Join-Path $env:RUNNER_TEMP "focuscore.pri.xml"
+          & $makepri.FullName Dump -IndexFile $pri -OutputFile $priDump -Overwrite | Out-Null
+          if (-not (Select-String -Path $priDump -Pattern "MainWindow" -Quiet)) {
+            throw "FocusCore.pri does not index MainWindow"
+          }
           "PUBLISH_DIR=$($exe.DirectoryName)" >> $env:GITHUB_ENV
           Get-Item $exe, $native, $pri | Format-Table FullName,Length
       - name: Bundle the MSVC runtime
