@@ -17,11 +17,12 @@ struct FocusCoreApp: App {
     var body: some Scene {
         MenuBarExtra {
             MenuBarView()
+                .environmentObject(FocusCoreService.shared)
+                .environmentObject(PopoverCoordinator.shared)
         } label: {
             MenuBarLabelView()
+                .environmentObject(FocusCoreService.shared)
         }
-        .environmentObject(FocusCoreService.shared)
-        .environmentObject(PopoverCoordinator.shared)
     }
 }
 

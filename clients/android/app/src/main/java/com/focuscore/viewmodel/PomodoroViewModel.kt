@@ -94,40 +94,40 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun startForegroundService(title: String, totalSeconds: Int) {
-        val context = getApplication<Application>()
-        val intent = Intent(context, FocusService::class.java).apply {
+        val intent = Intent(getApplication(), FocusService::class.java).apply {
             action = FocusService.ACTION_CMD_START
             putExtra(FocusService.EXTRA_TASK_TITLE, title)
             putExtra(FocusService.EXTRA_TOTAL_SECONDS, totalSeconds)
         }
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-            context.startForegroundService(intent)
-        } else {
-            context.startService(intent)
-        }
+        startServiceSafely(intent)
     }
 
     private fun updateForegroundService(paused: Boolean) {
-        val context = getApplication<Application>()
-        val intent = Intent(context, FocusService::class.java).apply {
+        val intent = Intent(getApplication(), FocusService::class.java).apply {
             action = if (paused) FocusService.ACTION_CMD_PAUSE else FocusService.ACTION_CMD_START
         }
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-            context.startForegroundService(intent)
-        } else {
-            context.startService(intent)
-        }
+        startServiceSafely(intent)
     }
 
     private fun stopForegroundService() {
-        val context = getApplication<Application>()
-        val intent = Intent(context, FocusService::class.java).apply {
+        val intent = Intent(getApplication(), FocusService::class.java).apply {
             action = FocusService.ACTION_CMD_STOP
         }
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-            context.startForegroundService(intent)
-        } else {
-            context.startService(intent)
+        startServiceSafely(intent)
+    }
+
+    private fun startServiceSafely(intent: Intent) {
+        val context = getApplication<Application>()
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        } catch (e: Exception) {
+            // Foreground starts are restricted in the background. The timer
+            // still runs from SharedPreferences, so keep the UI alive.
+            android.util.Log.w("FocusCore", "Foreground service start failed", e)
         }
     }
 }

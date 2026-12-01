@@ -5,31 +5,52 @@ on:
 
 jobs:
   launch:
-    name: Install and launch release APK
-    runs-on: ubuntu-latest
+    name: Build, install and launch release APK
+    # Apple-silicon runner: the ARM64 emulator has hardware acceleration, so
+    # the app can actually be launched. Linux runners here have no KVM and the
+    # current emulator refuses software CPU emulation.
+    runs-on: macos-14
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
 
-      - name: Download the last release APK
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - uses: actions/setup-java@v6
+        with:
+          java-version: "25"
+          distribution: "temurin"
+          cache: gradle
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: |
+          yes | sdkmanager --licenses > /dev/null
+          sdkmanager "platforms;android-37.1" "build-tools;37.0.0" "platform-tools"
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Assemble release APK
+        working-directory: clients/android
+        run: ./gradlew assembleRelease --stacktrace
+
+      - name: Copy APK for the emulator
         run: |
           mkdir -p apk
-          gh run download 46353202887 -n focuscore-android-apk -D apk
-          ls -lh apk
+          cp clients/android/app/build/outputs/apk/release/app-release.apk apk/
 
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
           target: google_apis
-          arch: x86_64
+          arch: arm64-v8a
           profile: pixel_6
           disable-animations: true
+          emulator-boot-timeout: 900
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
             set -x
             adb shell getprop ro.product.cpu.abi
-            adb install -r apk/*.apk || { echo "INSTALL_FAILED"; exit 1; }
+            adb install -r apk/app-release.apk || { echo "INSTALL_FAILED"; exit 1; }
             adb logcat -c
             adb shell am start -W -n com.focuscore/.MainActivity
             sleep 15
@@ -38,6 +59,10 @@ jobs:
             adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity" || true
             if grep -q "FATAL EXCEPTION" logcat.txt; then
               grep -A 80 -B 10 "FATAL EXCEPTION" logcat.txt
+              exit 1
+            fi
+            if ! adb shell pidof com.focuscore > /dev/null; then
+              echo "FocusCore is not running after launch" >&2
               exit 1
             fi
 

@@ -37,10 +37,14 @@ class FocusTileService : TileService() {
                 putExtra(FocusService.EXTRA_TASK_TITLE, getString(R.string.qs_tile_start))
             }
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            startForegroundService(intent)
-        } else {
-            startService(intent)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(intent)
+            } else {
+                startService(intent)
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("FocusCore", "Tile could not start the timer service", e)
         }
         // Optimistically toggle; onStartListening reconciles against prefs.
         tile.state = if (running) Tile.STATE_INACTIVE else Tile.STATE_ACTIVE

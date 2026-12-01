@@ -83,6 +83,17 @@ jobs:
           }
           "PUBLISH_DIR=$($exe.DirectoryName)" >> $env:GITHUB_ENV
           Get-Item $exe, $native | Format-Table FullName,Length
+      - name: Bundle the MSVC runtime
+        shell: pwsh
+        run: |
+          # focuscore_native.dll contains SQLite's C code, which is compiled
+          # against the dynamic CRT. Ship the matching redistributable DLLs so
+          # the app also runs on machines without the VC++ redist installed.
+          $crt = Get-ChildItem "C:\Program Files\Microsoft Visual Studio\2022\*\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" -Directory -ErrorAction SilentlyContinue |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $crt) { throw "MSVC runtime redistributable not found" }
+          Copy-Item (Join-Path $crt.FullName "*.dll") $env:PUBLISH_DIR -Force
+          Get-ChildItem $env:PUBLISH_DIR -Filter "vcruntime*.dll" | Format-Table Name,Length
       - uses: actions/upload-artifact@v7
         with:
           name: focuscore-windows-app

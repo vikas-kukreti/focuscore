@@ -84,6 +84,7 @@ public final class FocusCoreService: ObservableObject {
     }
 
     public func open() {
+        guard !isOpen else { return }
         do {
             try FileManager.default.createDirectory(
                 at: dbURL.deletingLastPathComponent(),
@@ -113,6 +114,12 @@ public final class FocusCoreService: ObservableObject {
     public func quickAdd(title: String) {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        // Never call into the core unless it opened successfully: the Rust
+        // side panics (and aborts the process) when it has no open core.
+        guard isOpen else {
+            errorMessage = "FocusCore database is not open"
+            return
+        }
         let idPtr = trimmed.withCString { focuscore_quick_add($0, nil) }
         guard let idPtr else {
             errorMessage = "Failed to add task"

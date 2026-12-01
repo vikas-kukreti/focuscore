@@ -50,7 +50,9 @@ impl Core {
     }
 
     fn open() -> Result<Self, String> {
-        Self::open_with_path(None)
+        // A read-only or missing working directory must never make every later
+        // FFI call panic. Fall back to an in-memory database for the session.
+        Self::open_with_path(None).or_else(|_| Self::open_with_path(Some(":memory:")))
     }
 }
 
@@ -58,9 +60,9 @@ fn with_core<F, R>(f: F) -> R
 where
     F: FnOnce(&Core) -> R,
 {
-    let mut guard = CORE.lock().unwrap();
+    let mut guard = CORE.lock().unwrap_or_else(|e| e.into_inner());
     if guard.is_none() {
-        *guard = Some(Core::open().expect("failed to open core"));
+        *guard = Some(Core::open().unwrap_or_else(|e| panic!("failed to open core: {e}")));
     }
     f(guard.as_ref().unwrap())
 }
@@ -79,7 +81,7 @@ pub fn focuscore_version() -> String {
 }
 
 pub fn focuscore_open(db_path: Option<String>) -> Result<String, String> {
-    let mut guard = CORE.lock().unwrap();
+    let mut guard = CORE.lock().unwrap_or_else(|e| e.into_inner());
     if guard.is_some() {
         return Err("core already open".into());
     }
@@ -89,7 +91,7 @@ pub fn focuscore_open(db_path: Option<String>) -> Result<String, String> {
 }
 
 pub fn focuscore_close() {
-    let mut guard = CORE.lock().unwrap();
+    let mut guard = CORE.lock().unwrap_or_else(|e| e.into_inner());
     *guard = None;
 }
 
@@ -291,5 +293,23 @@ mod tests {
         let entries = focuscore_list_time_entries(task_id);
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].duration_sec, 60);
+    }
+
+    /// Regression: `focuscore_quick_add` used to build `CString` from a string
+    /// that already contained a trailing NUL, which panicked across `extern "C"`
+    /// and aborted the host app (macOS/Windows) on every quick-add.
+    #[test]
+    fn abi_quick_add_returns_freeable_c_string() {
+        open_test_db();
+        let title = std::ffi::CString::new("abi quick add").unwrap();
+        let id = crate::abi::focuscore_quick_add(title.as_ptr(), std::ptr::null());
+        assert!(!id.is_null(), "quick_add must return an id");
+        let id_str = unsafe { std::ffi::CStr::from_ptr(id) }
+            .to_str()
+            .unwrap()
+            .to_owned();
+        assert!(!id_str.is_empty());
+        crate::abi::focuscore_string_free(id as *mut std::os::raw::c_void);
+        assert!(focuscore_get_task(id_str).is_some());
     }
 }

@@ -57,6 +57,16 @@ fn cstr_to_string(ptr: *const c_char) -> String {
     unsafe { CStr::from_ptr(ptr).to_string_lossy().into_owned() }
 }
 
+/// Builds a C string that can be handed across the FFI boundary.
+///
+/// User text can contain an interior NUL byte, which `CString::new` rejects.
+/// Dropping those bytes is safer than panicking across `extern "C"` (which
+/// aborts the host process).
+fn to_c_string(s: impl Into<String>) -> CString {
+    let s: String = s.into();
+    CString::new(s.replace('\0', "")).unwrap_or_default()
+}
+
 // ----- timer engine -----
 
 #[no_mangle]
@@ -65,7 +75,7 @@ pub extern "C" fn focuscore_timer_state() -> TimerStateAbi {
     let task_id_ptr = st
         .task_id
         .as_deref()
-        .map(|s| CString::new(s).unwrap().into_raw() as *const c_char)
+        .map(|s| to_c_string(s).into_raw() as *const c_char)
         .unwrap_or(ptr::null());
     let mode = match st.mode {
         Some(TimerMode::Pomodoro) => TimerModeAbi::Pomodoro as c_int,
@@ -154,7 +164,7 @@ pub extern "C" fn focuscore_insert_time_entry(
         )
     });
     match res {
-        Ok(_) => CString::new(id).unwrap().into_raw() as *const c_char,
+        Ok(_) => to_c_string(id).into_raw() as *const c_char,
         Err(_) => std::ptr::null::<c_char>(),
     }
 }
@@ -195,7 +205,7 @@ pub extern "C" fn focuscore_list_time_entries(task_id: *const c_char) -> *const 
         s.push('}');
     }
     s.push(']');
-    CString::new(s).unwrap().into_raw() as *const c_char
+    to_c_string(s).into_raw() as *const c_char
 }
 
 fn escape_json(s: &str) -> String {
@@ -245,7 +255,7 @@ pub extern "C" fn focuscore_open(db_path: *const c_char) -> i32 {
     };
     match Core::open_with_path(path.as_deref()) {
         Ok(core) => {
-            let mut guard = CORE.lock().unwrap();
+            let mut guard = CORE.lock().unwrap_or_else(|e| e.into_inner());
             *guard = Some(core);
             0
         }
@@ -255,7 +265,7 @@ pub extern "C" fn focuscore_open(db_path: *const c_char) -> i32 {
 
 #[no_mangle]
 pub extern "C" fn focuscore_close() {
-    let mut guard = CORE.lock().unwrap();
+    let mut guard = CORE.lock().unwrap_or_else(|e| e.into_inner());
     *guard = None;
 }
 
@@ -298,8 +308,7 @@ pub extern "C" fn focuscore_quick_add(
     let res = with_core(|core| core.store.insert_task(&task));
     match res {
         Ok(_) => {
-            let out = format!("{}\0", id);
-            let cstr = std::ffi::CString::new(out).unwrap();
+            let cstr = to_c_string(id);
             cstr.into_raw() as *const c_char
         }
         Err(_) => std::ptr::null::<c_char>(),

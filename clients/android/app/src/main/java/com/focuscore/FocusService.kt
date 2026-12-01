@@ -12,7 +12,6 @@ import android.os.Build
 import android.os.Build.VERSION_CODES
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
-import com.focuscore.core.FocusCore
 
 class FocusService : Service() {
 
@@ -31,9 +30,8 @@ class FocusService : Service() {
         const val CHANNEL_TIMEBOX = "focuscore_timebox"
     }
 
-    // TODO: replace with generated UniFFI bindings (com.focuscore.core.FocusCore)
-    private val nativeHandle: Long =
-        try { FocusCore.focuscoreOpen() } catch (_: UnsatisfiedLinkError) { 0L }
+    // Timer state is owned by PomodoroViewModel (SharedPreferences); the
+    // service only owns the ongoing notification for that state.
 
     override fun onCreate() {
         super.onCreate()
@@ -45,23 +43,12 @@ class FocusService : Service() {
             ACTION_CMD_START -> {
                 val title = intent.getStringExtra(EXTRA_TASK_TITLE) ?: getString(R.string.app_name)
                 val totalSeconds = intent.getIntExtra(EXTRA_TOTAL_SECONDS, 25 * 60)
-                try {
-                    FocusCore.focuscoreTimerStart(
-                        nativeHandle,
-                        intent.getLongExtra(EXTRA_TASK_ID, 0),
-                        totalSeconds
-                    )
-                } catch (_: UnsatisfiedLinkError) {
-                    // libfocuscore.so is bundled by CI (cargo-ndk); absent in local builds.
-                }
                 showForegroundNotification(title, totalSeconds, running = true)
             }
             ACTION_CMD_PAUSE -> {
-                try { FocusCore.focuscoreTimerPause(nativeHandle) } catch (_: UnsatisfiedLinkError) {}
                 showForegroundNotification(getString(R.string.app_name), 0, running = false)
             }
             ACTION_CMD_STOP, ACTION_CMD_DONE -> {
-                try { FocusCore.focuscoreTimerStop(nativeHandle) } catch (_: UnsatisfiedLinkError) {}
                 stopForeground(true)
                 stopSelf()
             }
@@ -111,14 +98,20 @@ class FocusService : Service() {
 
         val notification = builder.build()
 
-        if (Build.VERSION.SDK_INT >= VERSION_CODES.Q) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        } catch (_: SecurityException) {
+            // The OS can refuse a foreground start when the app is backgrounded
+            // or the FGS type is unavailable. Do not take the whole app down.
+            stopSelf()
         }
     }
 
