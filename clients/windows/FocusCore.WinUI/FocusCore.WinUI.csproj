@@ -29,4 +29,25 @@
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.9457" />
   </ItemGroup>
 
+  <!--
+    Unpackaged WinUI publish drops the app's generated PRI file. The MrtCore
+    path creates FocusCore.pri (with the compiled XAML embedded) but only the
+    MSIX path wires it into ResolvedFileToPublish, so /t:Publish silently
+    leaves it out and the app dies at launch while loading MainWindow.xaml.
+    Wire it back in here; the Exists() guard makes this inert once the SDK
+    fixes the upstream gap.
+  -->
+  <Target Name="AddProjectPriToResolvedFileToPublish"
+          BeforeTargets="ComputeResolvedFilesToPublishList"
+          DependsOnTargets="$(GenerateProjectPriFile)"
+          Condition="'$(WindowsPackageType)' == 'None' and '$(ProjectPriFullPath)' != ''">
+    <ItemGroup>
+      <ResolvedFileToPublish Include="$(ProjectPriFullPath)"
+                             Condition="Exists('$(ProjectPriFullPath)')">
+        <RelativePath>$(ProjectPriFileName)</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
+
 </Project>

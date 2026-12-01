@@ -81,8 +81,18 @@ jobs:
           if ($nativeSize -lt 1MB) {
             throw "focuscore_native.dll looks wrong: $nativeSize bytes"
           }
+          # Unpackaged WinUI publishes its compiled XAML in FocusCore.pri. Without
+          # it the app throws while loading MainWindow.xaml and exits on launch.
+          $pri = Join-Path $exe.DirectoryName "FocusCore.pri"
+          if (-not (Test-Path $pri)) {
+            throw "FocusCore.pri not found next to FocusCore.exe"
+          }
+          $priSize = (Get-Item $pri).Length
+          if ($priSize -lt 512) {
+            throw "FocusCore.pri looks wrong: $priSize bytes"
+          }
           "PUBLISH_DIR=$($exe.DirectoryName)" >> $env:GITHUB_ENV
-          Get-Item $exe, $native | Format-Table FullName,Length
+          Get-Item $exe, $native, $pri | Format-Table FullName,Length
       - name: Bundle the MSVC runtime
         shell: pwsh
         run: |
