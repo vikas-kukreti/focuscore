@@ -51,14 +51,20 @@ public final class GlobalHotkey {
 /// programmatically, so the hotkey opens this separate NSPopover. Both popovers host the same
 /// `MenuBarView` and read from the shared `FocusCoreService`, so state stays consistent.
 @MainActor
-public final class PopoverCoordinator: NSObject, ObservableObject {
+public final class PopoverCoordinator: NSObject, ObservableObject, NSPopoverDelegate {
     public static let shared = PopoverCoordinator()
     public let popover = NSPopover()
+
+    // NSPopover requires an anchor view that belongs to a visible window.
+    // A detached NSView makes AppKit throw when the global hotkey fires.
+    private var anchorWindow: NSWindow?
+    private var anchorView: NSView?
 
     private override init() {
         super.init()
         popover.behavior = .transient
         popover.animates = true
+        popover.delegate = self
         popover.contentViewController = NSHostingController(
             rootView: MenuBarView()
                 .environmentObject(FocusCoreService.shared)
@@ -76,15 +82,41 @@ public final class PopoverCoordinator: NSObject, ObservableObject {
     }
 
     private func anchorAndShow() {
-        // Anchor near the menu bar (top of the main screen). Ideally this would be anchored
-        // to the menu bar status item button; MenuBarExtra does not expose that button, so we
-        // position at the top-center of the screen's visible frame as a fallback.
+        // Anchor near the menu bar (top of the main screen). MenuBarExtra does
+        // not expose its status-item button, so use a retained, invisible
+        // borderless window as the popover's anchor.
         guard let screen = NSScreen.main else { return }
         let barHeight: CGFloat = 26
         let rect = NSRect(x: screen.visibleFrame.midX - 160,
                           y: screen.visibleFrame.maxY - barHeight,
                           width: 320, height: 1)
-        let anchor = NSView(frame: rect)
-        popover.show(relativeTo: rect, of: anchor, preferredEdge: .minY)
+
+        if anchorWindow == nil {
+            let window = NSWindow(contentRect: rect,
+                                  styleMask: .borderless,
+                                  backing: .buffered,
+                                  defer: false)
+            window.isOpaque = false
+            window.backgroundColor = .clear
+            window.hasShadow = false
+            window.ignoresMouseEvents = true
+            window.isReleasedWhenClosed = false
+            window.level = .statusBar
+            window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+            let view = NSView(frame: NSRect(origin: .zero, size: rect.size))
+            window.contentView = view
+            anchorWindow = window
+            anchorView = view
+        }
+
+        anchorWindow?.setFrame(rect, display: false)
+        anchorWindow?.orderFront(nil)
+
+        guard let view = anchorView else { return }
+        popover.show(relativeTo: view.bounds, of: view, preferredEdge: .minY)
+    }
+
+    public func popoverDidClose(_ notification: Notification) {
+        anchorWindow?.orderOut(nil)
     }
 }

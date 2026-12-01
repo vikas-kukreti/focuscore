@@ -117,7 +117,7 @@ struct MenuBarView: View {
                 displaySeconds = service.timerState.remainingSec
             }
         }
-        .onChange(of: service.timerState.remainingSec) { _, newValue in
+        .onChange(of: service.timerState.remainingSec) { newValue in
             displaySeconds = newValue
         }
     }

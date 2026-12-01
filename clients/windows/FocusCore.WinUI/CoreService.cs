@@ -38,6 +38,7 @@ public sealed class CoreService : IDisposable
     private readonly DispatcherTimer _poll;
     private TimerState _last;          // last polled state (task_id already copied/freed)
     private string? _selectedTaskId;
+    private bool _nativeReady;
 
     public event Action<TimerState>? TimerStateChanged;
     public event Action? TimerCompleted; // Raised when the timer transitions Running -> Idle.
@@ -58,22 +59,49 @@ public sealed class CoreService : IDisposable
         }
         catch { /* best effort; open will report failure if the path is unusable */ }
 
-        IntPtr pathPtr = StringToUtf8Ptr(dbPath); // open reads the path synchronously
-        int rc = Native.focuscore_open(pathPtr);
-        FreeString(pathPtr);
-        if (rc != 0) return false;
+        IntPtr pathPtr = IntPtr.Zero;
+        try
+        {
+            pathPtr = StringToUtf8Ptr(dbPath); // open reads the path synchronously
+            int rc = Native.focuscore_open(pathPtr);
+            if (rc != 0) return false;
 
-        _poll.Start();
-        return true;
+            _nativeReady = true;
+            _poll.Start();
+            return true;
+        }
+        catch (Exception ex) when (ex is DllNotFoundException
+                                      or BadImageFormatException
+                                      or EntryPointNotFoundException)
+        {
+            // The native core is optional: keep the managed UI usable even when
+            // the DLL is missing or built for a different architecture/CRT.
+            _nativeReady = false;
+            return false;
+        }
+        finally
+        {
+            FreeString(pathPtr);
+        }
     }
 
     public void Shutdown()
     {
         _poll.Stop();
-        Native.focuscore_close();
+        if (_nativeReady)
+        {
+            try { Native.focuscore_close(); }
+            catch (Exception ex) when (ex is DllNotFoundException
+                                          or BadImageFormatException
+                                          or EntryPointNotFoundException) { }
+            _nativeReady = false;
+        }
         if (_last.task_id != IntPtr.Zero)
         {
-            Native.focuscore_string_free(_last.task_id);
+            try { Native.focuscore_string_free(_last.task_id); }
+            catch (Exception ex) when (ex is DllNotFoundException
+                                          or BadImageFormatException
+                                          or EntryPointNotFoundException) { }
             _last.task_id = IntPtr.Zero;
         }
     }
@@ -99,6 +127,7 @@ public sealed class CoreService : IDisposable
     /// <summary>Quick-add a top-level task. Returns the new task id, or null on failure.</summary>
     public string? QuickAdd(string title, string? scheduledDate = null)
     {
+        if (!_nativeReady) return null;
         IntPtr titlePtr = StringToUtf8Ptr(title ?? "");
         IntPtr datePtr = scheduledDate == null ? IntPtr.Zero : StringToUtf8Ptr(scheduledDate);
         try
@@ -117,15 +146,16 @@ public sealed class CoreService : IDisposable
 
     public void TimerStart(string taskId, TimerMode mode, int totalSec)
     {
+        if (!_nativeReady) return;
         IntPtr ptr = StringToUtf8Ptr(taskId);
         try { Native.focuscore_timer_start(ptr, (int)mode, totalSec); }
         finally { FreeString(ptr); }
     }
 
-    public void TimerStop() => Native.focuscore_timer_stop();
-    public void TimerPause() => Native.focuscore_timer_pause();
-    public void TimerResume() => Native.focuscore_timer_resume();
-    public void TimerReset() => Native.focuscore_timer_reset();
+    public void TimerStop() { if (_nativeReady) Native.focuscore_timer_stop(); }
+    public void TimerPause() { if (_nativeReady) Native.focuscore_timer_pause(); }
+    public void TimerResume() { if (_nativeReady) Native.focuscore_timer_resume(); }
+    public void TimerReset() { if (_nativeReady) Native.focuscore_timer_reset(); }
 
     /// <summary>Log a finished interval. Returns the entry id.</summary>
     public string? InsertTimeEntry(
@@ -138,6 +168,7 @@ public sealed class CoreService : IDisposable
         long createdAt,
         long updatedAt)
     {
+        if (!_nativeReady) return null;
         IntPtr idPtr = StringToUtf8Ptr(id);
         IntPtr tidPtr = StringToUtf8Ptr(taskId);
         try
@@ -158,6 +189,7 @@ public sealed class CoreService : IDisposable
     /// <summary>JSON list of time entries for a task (raw string from the core).</summary>
     public string? ListTimeEntriesJson(string taskId)
     {
+        if (!_nativeReady) return null;
         IntPtr tidPtr = StringToUtf8Ptr(taskId);
         try
         {
@@ -172,6 +204,7 @@ public sealed class CoreService : IDisposable
     /// <summary>One delta-sync round-trip. 0 = ok, non-zero = failure.</summary>
     public int Sync(string baseUrl, string token)
     {
+        if (!_nativeReady) return -1;
         IntPtr urlPtr = StringToUtf8Ptr(baseUrl);
         IntPtr tokPtr = StringToUtf8Ptr(token);
         try { return Native.focuscore_sync(urlPtr, tokPtr); }
@@ -183,10 +216,23 @@ public sealed class CoreService : IDisposable
     // ------------------------------------------------------------------
     private void Poll()
     {
-        TimerState st = Native.focuscore_timer_state();
+        if (!_nativeReady) return;
+
+        TimerState st;
+        try
+        {
+            st = Native.focuscore_timer_state();
+        }
+        catch (Exception ex) when (ex is DllNotFoundException
+                                      or BadImageFormatException
+                                      or EntryPointNotFoundException)
+        {
+            _nativeReady = false;
+            _poll.Stop();
+            return;
+        }
 
         // Copy the task id out of the struct, then release the core-owned string.
-        string? taskId = PtrToString(st.task_id);
         if (st.task_id != IntPtr.Zero)
         {
             Native.focuscore_string_free(st.task_id);

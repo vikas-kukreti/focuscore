@@ -24,6 +24,10 @@ jobs:
           path: focuscore
       - uses: dtolnay/rust-toolchain@stable
       - name: Build core cdylib
+        env:
+          # Statically link the MSVC CRT so the shipped DLL has no dependency
+          # on VCRUNTIME140.dll (which is absent on clean Windows machines).
+          RUSTFLAGS: "-C target-feature=+crt-static"
         run: cargo build --release --manifest-path core/Cargo.toml
         working-directory: focuscore
       - uses: actions/upload-artifact@v7

@@ -22,13 +22,21 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-darwin
-      - name: Build core static lib (Apple silicon)
-        run: cargo build --release --manifest-path ${{ env.CORE_MANIFEST }} --target aarch64-apple-darwin
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - name: Build universal core static lib (Apple silicon + Intel)
+        run: |
+          set -euo pipefail
+          cargo build --release --manifest-path ${{ env.CORE_MANIFEST }} --target aarch64-apple-darwin
+          cargo build --release --manifest-path ${{ env.CORE_MANIFEST }} --target x86_64-apple-darwin
+          lipo -create \
+            core/target/aarch64-apple-darwin/release/libfocuscore.a \
+            core/target/x86_64-apple-darwin/release/libfocuscore.a \
+            -output core/target/libfocuscore.a
+          lipo -info core/target/libfocuscore.a
       - uses: actions/upload-artifact@v7
         with:
           name: focuscore-macos-core
-          path: core/target/aarch64-apple-darwin/release/libfocuscore.a
+          path: core/target/libfocuscore.a
           retention-days: 7
           if-no-files-found: error
 
@@ -42,15 +50,19 @@ jobs:
         with:
           name: focuscore-macos-core
           path: clients/macos/Frameworks
-      - name: Build SwiftPM executable
+      - name: Build universal SwiftPM executable
         working-directory: clients/macos
-        run: swift build -c release
-      - name: Verify executable
-        run: test -x clients/macos/.build/release/FocusCore
+        run: |
+          set -euo pipefail
+          swift build -c release --arch arm64 --arch x86_64
+          BIN_DIR="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)"
+          test -x "$BIN_DIR/FocusCore"
+          lipo -info "$BIN_DIR/FocusCore"
+          echo "FOCUSCORE_BIN=$BIN_DIR/FocusCore" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v7
         with:
           name: focuscore-macos-app
-          path: clients/macos/.build/release/FocusCore
+          path: ${{ env.FOCUSCORE_BIN }}
           retention-days: 7
           if-no-files-found: error
 
@@ -75,6 +87,11 @@ jobs:
           cp "$APP_PATH" "$APP_BUNDLE/Contents/MacOS/FocusCore"
           chmod +x "$APP_BUNDLE/Contents/MacOS/FocusCore"
           cp "clients/macos/Sources/FocusCore/Info.plist" "$APP_BUNDLE/Contents/Info.plist"
+
+          # Ad-hoc sign the bundle. It is not notarized, but a signed bundle
+          # launches cleanly on macOS 13+ without a "damaged app" failure.
+          codesign --force --deep --sign - "$APP_BUNDLE"
+          codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
 
           # Unsigned apps downloaded from CI otherwise trip Gatekeeper quarantine.
           xattr -cr "$APP_BUNDLE"

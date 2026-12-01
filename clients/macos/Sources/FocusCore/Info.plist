@@ -20,6 +20,8 @@
     <string>1</string>
     <key>LSUIElement</key>
     <true/>
+    <key>LSMinimumSystemVersion</key>
+    <string>13.0</string>
     <key>NSHumanReadableCopyright</key>
     <string>© 2026 FocusCore</string>
     <key>NSUserNotificationCenterUsageDescription</key>

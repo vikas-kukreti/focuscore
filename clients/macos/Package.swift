@@ -3,7 +3,9 @@ import PackageDescription
 
 let package = Package(
     name: "FocusCore",
-    platforms: [.macOS(.v15)],
+    // MenuBarExtra needs macOS 13; keep the deployment target broad so the
+    // app also launches on Monterey-era hardware instead of dying in dyld.
+    platforms: [.macOS(.v13)],
     products: [
         .executable(name: "FocusCore", targets: ["FocusCore"]),
     ],

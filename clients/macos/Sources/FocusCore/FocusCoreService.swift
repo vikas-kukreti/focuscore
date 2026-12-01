@@ -104,10 +104,7 @@ public final class FocusCoreService: ObservableObject {
 
     public func close() {
         stopPolling()
-        let rc = focuscore_close()
-        if rc != 0 {
-            errorMessage = "Failed to close FocusCore database (code \(rc))"
-        }
+        focuscore_close()
         isOpen = false
         syncStatus = .disconnected
         timerState = .idle
@@ -116,12 +113,13 @@ public final class FocusCoreService: ObservableObject {
     public func quickAdd(title: String) {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        let rc = trimmed.withCString { focuscore_quick_add($0) }
-        if rc == 0 {
-            Task { await refreshTasks() }
-        } else {
-            errorMessage = "Failed to add task (code \(rc))"
+        let idPtr = trimmed.withCString { focuscore_quick_add($0, nil) }
+        guard let idPtr else {
+            errorMessage = "Failed to add task"
+            return
         }
+        focuscore_string_free(UnsafeMutableRawPointer(mutating: idPtr))
+        Task { await refreshTasks() }
     }
 
     public func startTimer(taskId: UUID, mode: TimerMode) {
@@ -189,11 +187,9 @@ public enum FocusCoreError: LocalizedError {
 
 // MARK: - C ABI (libfocuscore.a)
 //
-// TODO: Import these from the focuscore C header shipped with `libfocuscore.a`
-// (aarch64 + x86_64 static libs built by CI). Link the static lib into this target on CI
-// (e.g. linker flags or an `.systemLibrary` target with a module map).
-//
-// These declarations are placeholders until the real header is available.
+// Keep these declarations byte-for-byte in sync with `core/src/abi.rs` and
+// `clients/macos/Frameworks/focuscore.h`. A mismatch here corrupts the call
+// frame and crashes the app.
 
 @_silgen_name("focuscore_version")
 private func focuscore_version() -> UnsafePointer<Int8>
@@ -202,7 +198,13 @@ private func focuscore_version() -> UnsafePointer<Int8>
 private func focuscore_open(_ dbPath: UnsafePointer<Int8>) -> Int32
 
 @_silgen_name("focuscore_close")
-private func focuscore_close() -> Int32
+private func focuscore_close()
 
 @_silgen_name("focuscore_quick_add")
-private func focuscore_quick_add(_ title: UnsafePointer<Int8>) -> Int32
+private func focuscore_quick_add(
+    _ title: UnsafePointer<Int8>,
+    _ scheduledDate: UnsafePointer<Int8>?
+) -> UnsafePointer<Int8>?
+
+@_silgen_name("focuscore_string_free")
+private func focuscore_string_free(_ ptr: UnsafeMutableRawPointer?)

@@ -1,0 +1,50 @@
+name: Smoke Android
+
+on:
+  workflow_dispatch:
+
+jobs:
+  launch:
+    name: Install and launch release APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download the last release APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p apk
+          gh run download 46353202887 -n focuscore-android-apk -D apk
+          ls -lh apk
+
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            set -x
+            adb shell getprop ro.product.cpu.abi
+            adb install -r apk/*.apk || { echo "INSTALL_FAILED"; exit 1; }
+            adb logcat -c
+            adb shell am start -W -n com.focuscore/.MainActivity
+            sleep 15
+            adb logcat -d > logcat.txt
+            adb shell pidof com.focuscore || echo "APP_NOT_RUNNING"
+            adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity" || true
+            if grep -q "FATAL EXCEPTION" logcat.txt; then
+              grep -A 80 -B 10 "FATAL EXCEPTION" logcat.txt
+              exit 1
+            fi
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: android-smoke-logcat
+          path: logcat.txt
+          retention-days: 7
+          if-no-files-found: warn
