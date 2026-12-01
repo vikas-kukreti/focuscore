@@ -6,11 +6,13 @@ on:
 jobs:
   launch:
     name: Build, install and launch release APK
-    # Apple-silicon runner: the ARM64 emulator has hardware acceleration, so
-    # the app can actually be launched. Linux runners here have no KVM and the
-    # current emulator refuses software CPU emulation.
+    # GitHub-hosted runners are themselves VMs, so neither KVM (Linux) nor HVF
+    # (macOS) is available. Use QEMU TCG software emulation with an ATD image,
+    # which is the lightweight image Google publishes for CI.
     runs-on: macos-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
+    env:
+      ANDROID_I_WANT_MY_TCG: "yes"
     steps:
       - uses: actions/checkout@v7
 
@@ -39,13 +41,13 @@ jobs:
 
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
-          target: google_apis
+          api-level: 34
+          target: aosp_atd
           arch: ${{ runner.arch == 'ARM64' && 'arm64-v8a' || 'x86_64' }}
-          profile: pixel_6
+          cores: 4
           disable-animations: true
-          emulator-boot-timeout: 900
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          emulator-boot-timeout: 2400
+          emulator-options: -no-window -no-snapshot -wipe-data -gpu swiftshader_indirect -noaudio -no-boot-anim -accel off -camera-back none -camera-front none
           script: |
             set -x
             adb shell getprop ro.product.cpu.abi
