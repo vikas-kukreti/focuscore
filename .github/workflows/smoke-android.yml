@@ -62,7 +62,10 @@ jobs:
           disable-animations: true
           disable-linux-hw-accel: true
           emulator-boot-timeout: 2400
-          emulator-options: -no-window -no-snapshot -wipe-data -gpu swiftshader_indirect -noaudio -no-boot-anim -accel off -camera-back none -camera-front none
+          # No -gpu flag on purpose: emulator 37.3 dropped "swiftshader_indirect"
+          # and silently falls back to "auto" when it is passed, so let the
+          # emulator choose the software renderer for this headless runner.
+          emulator-options: -no-window -no-snapshot -wipe-data -noaudio -no-boot-anim -accel off -camera-back none -camera-front none
           script: |
             bash .github/scripts/smoke-android.sh apk/app-release.apk
 
