@@ -7,9 +7,10 @@ jobs:
   launch:
     name: Build, install and launch release APK
     # GitHub-hosted runners are themselves VMs, so neither KVM (Linux) nor HVF
-    # (macOS) is available. Use QEMU TCG software emulation with an ATD image,
-    # which is the lightweight image Google publishes for CI.
-    runs-on: macos-latest
+    # (macOS) is available. macOS arm64 images refuse TCG outright, so use the
+    # Linux x86_64 emulator with QEMU TCG software emulation and the lightweight
+    # ATD image Google publishes for CI.
+    runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
       ANDROID_I_WANT_MY_TCG: "yes"
@@ -24,7 +25,7 @@ jobs:
 
       - name: Install Android SDK packages
         run: |
-          SDKMANAGER="${ANDROID_HOME:-$HOME/Library/Android/sdk}/cmdline-tools/latest/bin/sdkmanager"
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKMANAGER" --licenses > /dev/null
           "$SDKMANAGER" "platforms;android-37.1" "build-tools;37.0.0" "platform-tools"
 
@@ -46,6 +47,7 @@ jobs:
           arch: ${{ runner.arch == 'ARM64' && 'arm64-v8a' || 'x86_64' }}
           cores: 4
           disable-animations: true
+          disable-linux-hw-accel: true
           emulator-boot-timeout: 2400
           emulator-options: -no-window -no-snapshot -wipe-data -gpu swiftshader_indirect -noaudio -no-boot-anim -accel off -camera-back none -camera-front none
           script: |
