@@ -63,7 +63,16 @@ jobs:
           emulator-options: -no-window -no-snapshot -wipe-data -gpu swiftshader_indirect -noaudio -no-boot-anim -accel off -camera-back none -camera-front none
           script: |
             adb shell getprop ro.product.cpu.abi
-            adb install -r apk/app-release.apk
+            # Under QEMU TCG the package verifier can exceed its one-minute
+            # timeout and fail the install outright. This is verification of the
+            # adb install itself (not app integrity), so turn it off explicitly
+            # instead of retrying, and give the freshly booted system time to
+            # settle before installing.
+            adb shell settings put global verifier_verify_adb_installs 0
+            adb shell settings put global package_verifier_enable 0
+            adb shell settings put secure install_non_market_apps 1
+            sleep 30
+            adb install -r -g apk/app-release.apk
             adb shell pm grant com.focuscore android.permission.POST_NOTIFICATIONS
             adb shell svc power stayon true
             adb shell settings put system screen_off_timeout 2147483647
@@ -91,7 +100,8 @@ jobs:
             grep -q "FocusCore" ui-light.xml
             grep -q "Today" ui-light.xml
             mkdir -p screenshots
-            adb exec-out screencap -p > screenshots/today-light.png
+            adb shell screencap -p /sdcard/today-light.png
+            adb pull /sdcard/today-light.png screenshots/today-light.png
             adb shell cmd uimode night yes
             adb shell am force-stop com.focuscore
             adb shell am start -W -n com.focuscore/.MainActivity
@@ -102,7 +112,8 @@ jobs:
             adb shell cat /sdcard/ui-dark.xml > ui-dark.xml || true
             grep -q "FocusCore" ui-dark.xml
             grep -q "Today" ui-dark.xml
-            adb exec-out screencap -p > screenshots/today-dark.png
+            adb shell screencap -p /sdcard/today-dark.png
+            adb pull /sdcard/today-dark.png screenshots/today-dark.png
             adb shell cmd uimode night no
 
       - uses: actions/upload-artifact@v7
