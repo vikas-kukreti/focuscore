@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// SwiftUI popover shown from the menu bar (and from the global hotkey via PopoverCoordinator).
