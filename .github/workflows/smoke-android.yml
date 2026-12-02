@@ -2,6 +2,17 @@ name: Smoke Android
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "clients/android/**"
+      - "core/**"
+      - ".github/workflows/smoke-android.yml"
+  pull_request:
+    paths:
+      - "clients/android/**"
+      - "core/**"
+      - ".github/workflows/smoke-android.yml"
 
 jobs:
   launch:

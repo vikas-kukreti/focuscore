@@ -2,6 +2,17 @@ name: Smoke macOS
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "clients/macos/**"
+      - "core/**"
+      - ".github/workflows/smoke-macos.yml"
+  pull_request:
+    paths:
+      - "clients/macos/**"
+      - "core/**"
+      - ".github/workflows/smoke-macos.yml"
 
 concurrency:
   group: smoke-macos-${{ github.ref }}
