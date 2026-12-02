@@ -67,27 +67,41 @@ jobs:
             adb shell pm grant com.focuscore android.permission.POST_NOTIFICATIONS
             adb shell svc power stayon true
             adb shell settings put system screen_off_timeout 2147483647
+            adb shell settings put global window_animation_scale 0
+            adb shell settings put global transition_animation_scale 0
+            adb shell settings put global animator_duration_scale 0
+            # Under TCG the system server occasionally ANRs; the dialog would
+            # otherwise cover the app and pollute the UI dump.
+            adb shell settings put global hide_error_dialogs 1
             adb shell input keyevent KEYCODE_WAKEUP
             adb shell wm dismiss-keyguard
             adb logcat -c
             adb shell am start -W -n com.focuscore/.MainActivity
-            sleep 45
+            sleep 60
             adb logcat -d > logcat.txt
             adb shell pidof com.focuscore || echo APP_NOT_RUNNING
             adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity" || true
             grep -A 80 -B 5 "FATAL EXCEPTION" logcat.txt && exit 1 || true
             adb shell pidof com.focuscore
             adb shell dumpsys activity activities | grep -q "topResumedActivity=.*com.focuscore"
+            adb shell input keyevent KEYCODE_WAKEUP
+            adb shell wm dismiss-keyguard
             adb shell uiautomator dump /sdcard/ui-light.xml || true
             adb shell cat /sdcard/ui-light.xml > ui-light.xml || true
+            grep -q "FocusCore" ui-light.xml
+            grep -q "Today" ui-light.xml
             mkdir -p screenshots
             adb exec-out screencap -p > screenshots/today-light.png
             adb shell cmd uimode night yes
             adb shell am force-stop com.focuscore
             adb shell am start -W -n com.focuscore/.MainActivity
-            sleep 45
+            sleep 60
+            adb shell input keyevent KEYCODE_WAKEUP
+            adb shell wm dismiss-keyguard
             adb shell uiautomator dump /sdcard/ui-dark.xml || true
             adb shell cat /sdcard/ui-dark.xml > ui-dark.xml || true
+            grep -q "FocusCore" ui-dark.xml
+            grep -q "Today" ui-dark.xml
             adb exec-out screencap -p > screenshots/today-dark.png
             adb shell cmd uimode night no
 

@@ -144,6 +144,27 @@ public sealed class CoreService : IDisposable
         }
     }
 
+    /// <summary>
+    /// Live tasks as JSON (all tasks when <paramref name="scheduledDate"/> is null,
+    /// otherwise a YYYY-MM-DD filter). Null when the core is unavailable.
+    /// </summary>
+    public string? ListTasksJson(string? scheduledDate = null)
+    {
+        if (!_nativeReady) return null;
+        IntPtr datePtr = scheduledDate == null ? IntPtr.Zero : StringToUtf8Ptr(scheduledDate);
+        try
+        {
+            IntPtr jsonPtr = Native.focuscore_list_tasks_json(datePtr);
+            string? json = PtrToString(jsonPtr);
+            if (jsonPtr != IntPtr.Zero) Native.focuscore_string_free(jsonPtr);
+            return string.IsNullOrEmpty(json) ? null : json;
+        }
+        finally
+        {
+            FreeString(datePtr);
+        }
+    }
+
     public void TimerStart(string taskId, TimerMode mode, int totalSec)
     {
         if (!_nativeReady) return;
@@ -284,6 +305,9 @@ internal static class Native
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     public static extern IntPtr focuscore_quick_add(IntPtr title, IntPtr scheduledDate);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern IntPtr focuscore_list_tasks_json(IntPtr scheduledDate);
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     public static extern TimerState focuscore_timer_state();

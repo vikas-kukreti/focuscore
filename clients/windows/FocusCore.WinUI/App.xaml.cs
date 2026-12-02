@@ -31,6 +31,10 @@ public partial class App : Application
             CoreService.Instance.Initialize("focuscore.db"); // fallback to working directory
         }
 
+        // The window is constructed before the core opens, so load the saved
+        // task list once the database is ready.
+        window.LoadTasks();
+
         CreateTrayWindow();
 
         // Keep the tray tooltip in sync with the timer and notify on completion.
@@ -258,10 +262,12 @@ public partial class App : Application
         {
             string title = box.Text?.Trim() ?? string.Empty;
             if (title.Length == 0) return;
-            string? id = CoreService.Instance.QuickAdd(title);
+            string today = DateTime.Now.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+            string? id = CoreService.Instance.QuickAdd(title, today);
             if (id != null)
             {
                 CoreService.Instance.SelectedTaskId = id;
+                MainWindow.LoadTasks();
             }
         };
         _ = dialog.ShowAsync();

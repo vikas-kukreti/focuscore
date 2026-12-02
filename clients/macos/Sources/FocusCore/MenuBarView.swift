@@ -47,7 +47,10 @@ struct MenuBarView: View {
         }
         .padding(16)
         .frame(width: 340)
-        .onAppear { displaySeconds = service.timerState.remainingSec }
+        .onAppear {
+            displaySeconds = service.timerState.remainingSec
+            Task { await service.refreshTasks() }
+        }
         .onReceive(tick) { _ in
             if isRunning {
                 displaySeconds = max(0, displaySeconds - 1)
@@ -110,7 +113,8 @@ struct MenuBarView: View {
                         if isPaused {
                             service.resumeTimer()
                         } else {
-                            service.startTimer(taskId: activeTask?.id, mode: .pomodoro)
+                            let target = activeTask ?? todayTasks.first { $0.status != "done" }
+                            service.startTimer(taskId: target?.id, mode: .pomodoro)
                         }
                     } label: {
                         Label(isPaused ? "Resume" : "Start", systemImage: "play.fill")
@@ -166,7 +170,9 @@ struct MenuBarView: View {
             } else {
                 VStack(spacing: 6) {
                     ForEach(todayTasks) { task in
-                        TodayRow(task: task)
+                        TodayRow(task: task) {
+                            service.startTimer(taskId: task.id, mode: .pomodoro)
+                        }
                     }
                 }
             }
@@ -261,6 +267,7 @@ struct MenuBarView: View {
 
 private struct TodayRow: View {
     let task: TaskModel
+    let onFocus: () -> Void
 
     var body: some View {
         HStack(spacing: 8) {
@@ -280,6 +287,13 @@ private struct TodayRow: View {
                 }
             }
             Spacer()
+            Button(action: onFocus) {
+                Image(systemName: "play.fill")
+                    .font(.system(size: 9, weight: .bold))
+            }
+            .buttonStyle(.borderless)
+            .controlSize(.small)
+            .help("Start a focus session on this task")
         }
         .contentShape(Rectangle())
     }

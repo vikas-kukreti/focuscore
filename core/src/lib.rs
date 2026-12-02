@@ -312,4 +312,25 @@ mod tests {
         crate::abi::focuscore_string_free(id as *mut std::os::raw::c_void);
         assert!(focuscore_get_task(id_str).is_some());
     }
+
+    #[test]
+    fn abi_list_tasks_json_round_trips() {
+        open_test_db();
+        let title = std::ffi::CString::new("abi list task").unwrap();
+        let id = crate::abi::focuscore_quick_add(title.as_ptr(), std::ptr::null());
+        assert!(!id.is_null());
+        crate::abi::focuscore_string_free(id as *mut std::os::raw::c_void);
+
+        let json_ptr = crate::abi::focuscore_list_tasks_json(std::ptr::null());
+        assert!(!json_ptr.is_null(), "list_tasks_json must return a string");
+        let json = unsafe { std::ffi::CStr::from_ptr(json_ptr) }
+            .to_str()
+            .unwrap()
+            .to_owned();
+        crate::abi::focuscore_string_free(json_ptr as *mut std::os::raw::c_void);
+
+        let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let tasks = parsed.as_array().expect("JSON array");
+        assert!(tasks.iter().any(|t| t["title"] == "abi list task"));
+    }
 }

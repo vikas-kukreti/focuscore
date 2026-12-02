@@ -84,6 +84,71 @@
                     </StackPanel>
                 </Border>
 
+                <!-- Today's tasks -->
+                <Border
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="16"
+                    Padding="24">
+                    <StackPanel Spacing="12">
+                        <Grid>
+                            <TextBlock
+                                Text="Today"
+                                FontSize="16"
+                                FontWeight="SemiBold"
+                                Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                            <TextBlock
+                                x:Name="TodayCountText"
+                                Text="0"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center"
+                                FontSize="13"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </Grid>
+                        <TextBlock
+                            x:Name="TodayEmptyText"
+                            Text="No tasks yet. Add one below to start focusing."
+                            FontSize="13"
+                            TextWrapping="Wrap"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <ListView
+                            x:Name="TaskList"
+                            SelectionMode="Single"
+                            SelectionChanged="TaskList_SelectionChanged"
+                            MaxHeight="260"
+                            Visibility="Collapsed">
+                            <ListView.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid ColumnSpacing="10" Padding="0,6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock
+                                            Grid.Column="0"
+                                            Text="{Binding Marker}"
+                                            FontSize="14"
+                                            VerticalAlignment="Center"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        <StackPanel Grid.Column="1" Spacing="1">
+                                            <TextBlock
+                                                Text="{Binding Title}"
+                                                FontSize="14"
+                                                TextTrimming="CharacterEllipsis"
+                                                Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                                            <TextBlock
+                                                Text="{Binding StatusText}"
+                                                FontSize="12"
+                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        </StackPanel>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+                    </StackPanel>
+                </Border>
+
                 <!-- Quick add -->
                 <Border
                     Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"

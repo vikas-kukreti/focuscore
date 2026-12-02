@@ -23,6 +23,11 @@ void focuscore_close(void);
 // focuscore_string_free().
 char* focuscore_quick_add(const char* title, const char* scheduled_date);
 
+// Lists live tasks as a JSON array. `scheduled_date` may be NULL for all tasks
+// or a YYYY-MM-DD string for one day. Returns a newly allocated string that the
+// caller must release with focuscore_string_free().
+char* focuscore_list_tasks_json(const char* scheduled_date);
+
 // Releases a string returned by a focuscore_* function. NULL is ignored.
 void focuscore_string_free(void* ptr);
 

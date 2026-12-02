@@ -361,3 +361,19 @@ pub extern "C" fn focuscore_quick_add(
         Err(_) => std::ptr::null::<c_char>(),
     }
 }
+
+/// Lists tasks as a JSON array (the same shape as the `Task` model).
+///
+/// `scheduled_date` may be NULL to list every live task, or a `YYYY-MM-DD`
+/// string to list one day. Returns NULL only if serialization fails; the caller
+/// owns the returned string and must release it with `focuscore_string_free`.
+#[no_mangle]
+pub extern "C" fn focuscore_list_tasks_json(scheduled_date: *const c_char) -> *const c_char {
+    let date = cstr_to_string(scheduled_date);
+    let filter = if date.is_empty() { None } else { Some(date) };
+    let tasks = with_core(|core| core.store.list_tasks(filter.as_deref()).unwrap_or_default());
+    match serde_json::to_string(&tasks) {
+        Ok(json) => to_c_string(json).into_raw() as *const c_char,
+        Err(_) => std::ptr::null::<c_char>(),
+    }
+}

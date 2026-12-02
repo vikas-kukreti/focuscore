@@ -1,10 +1,31 @@
 using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Windows.System;
 
 namespace FocusCore.WinUI;
+
+/// <summary>Row model for the Today list, matching `focuscore_list_tasks_json`.</summary>
+public sealed class TaskItem
+{
+    [JsonPropertyName("id")] public string Id { get; set; } = string.Empty;
+    [JsonPropertyName("title")] public string Title { get; set; } = string.Empty;
+    [JsonPropertyName("status")] public string Status { get; set; } = "todo";
+    [JsonPropertyName("sort_order")] public int SortOrder { get; set; }
+
+    [JsonIgnore]
+    public string StatusText => Status == "done" ? "Done" : "To do";
+
+    [JsonIgnore]
+    public string Marker => Status == "done" ? "\u2713" : "\u25CB";
+}
 
 public sealed partial class MainWindow : Window
 {
@@ -23,6 +44,7 @@ public sealed partial class MainWindow : Window
 
         UpdateStatus(CoreService.Instance.RemainingSec);
         UpdateControls();
+        LoadTasks();
     }
 
     /// <summary>Mica gives the window the same material as the rest of Windows 11.</summary>
@@ -31,6 +53,8 @@ public sealed partial class MainWindow : Window
         try
         {
             SystemBackdrop = new MicaBackdrop();
+            // Let Mica show through; the cards keep their own opaque surfaces.
+            RootGrid.Background = null;
         }
         catch
         {
@@ -93,6 +117,56 @@ public sealed partial class MainWindow : Window
         StopButton.IsEnabled = running || paused;
     }
 
+    /// <summary>Reloads today's tasks from the core (called again after the DB opens).</summary>
+    public void LoadTasks()
+    {
+        var items = new List<TaskItem>();
+        var json = CoreService.Instance.ListTasksJson(TodayString());
+        if (!string.IsNullOrEmpty(json))
+        {
+            try
+            {
+                items = JsonSerializer.Deserialize<List<TaskItem>>(json) ?? new List<TaskItem>();
+            }
+            catch (JsonException)
+            {
+                MessageText.Text = "Saved tasks could not be read.";
+            }
+        }
+
+        items = items
+            .OrderBy(t => t.SortOrder)
+            .ThenBy(t => t.Title, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        TaskList.ItemsSource = items;
+        var empty = items.Count == 0;
+        TodayEmptyText.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+        TaskList.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
+        TodayCountText.Text = items.Count.ToString(CultureInfo.InvariantCulture);
+
+        if (!string.IsNullOrEmpty(_selectedTaskId))
+        {
+            var match = items.FirstOrDefault(t => t.Id == _selectedTaskId);
+            if (match != null)
+            {
+                TaskList.SelectedItem = match;
+            }
+        }
+    }
+
+    private static string TodayString() =>
+        DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    private void TaskList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (TaskList.SelectedItem is not TaskItem item) return;
+
+        _selectedTaskId = item.Id;
+        _selectedTaskTitle = item.Title;
+        UpdateStatus(CoreService.Instance.RemainingSec);
+    }
+
     private void StartButton_Click(object sender, RoutedEventArgs e)
     {
         if (CoreService.Instance.TimerIsPaused)
@@ -107,6 +181,22 @@ public sealed partial class MainWindow : Window
 
         if (string.IsNullOrEmpty(_selectedTaskId))
         {
+            // Fall back to the first open task so Start always has something to
+            // focus on, then to whatever is typed in the quick-add box.
+            if (TaskList.ItemsSource is IEnumerable<TaskItem> tasks)
+            {
+                var first = tasks.FirstOrDefault(t => t.Status != "done");
+                if (first != null)
+                {
+                    _selectedTaskId = first.Id;
+                    _selectedTaskTitle = first.Title;
+                    TaskList.SelectedItem = first;
+                }
+            }
+        }
+
+        if (string.IsNullOrEmpty(_selectedTaskId))
+        {
             var title = QuickAddBox.Text?.Trim();
             if (string.IsNullOrEmpty(title))
             {
@@ -114,7 +204,7 @@ public sealed partial class MainWindow : Window
                 return;
             }
 
-            var id = CoreService.Instance.QuickAdd(title);
+            var id = CoreService.Instance.QuickAdd(title, TodayString());
             if (id == null)
             {
                 MessageText.Text = "The native core is unavailable, so the timer cannot start.";
@@ -124,6 +214,7 @@ public sealed partial class MainWindow : Window
             _selectedTaskId = id;
             _selectedTaskTitle = title;
             QuickAddBox.Text = string.Empty;
+            LoadTasks();
         }
 
         CoreService.Instance.TimerStart(_selectedTaskId!, TimerMode.Pomodoro, _totalSeconds);
@@ -143,6 +234,7 @@ public sealed partial class MainWindow : Window
         CoreService.Instance.TimerStop();
         _selectedTaskId = null;
         _selectedTaskTitle = string.Empty;
+        TaskList.SelectedItem = null;
         MessageText.Text = string.Empty;
         UpdateStatus(_totalSeconds);
         UpdateControls();
@@ -164,7 +256,7 @@ public sealed partial class MainWindow : Window
         var title = QuickAddBox.Text?.Trim();
         if (string.IsNullOrEmpty(title)) return;
 
-        var id = CoreService.Instance.QuickAdd(title);
+        var id = CoreService.Instance.QuickAdd(title, TodayString());
         if (id == null)
         {
             MessageText.Text = "The native core is unavailable, so the task was not saved.";
@@ -175,6 +267,7 @@ public sealed partial class MainWindow : Window
         _selectedTaskTitle = title;
         QuickAddBox.Text = string.Empty;
         MessageText.Text = $"Added \"{title}\". Press Start to focus.";
+        LoadTasks();
         UpdateStatus(CoreService.Instance.RemainingSec);
     }
 }

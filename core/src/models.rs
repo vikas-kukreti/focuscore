@@ -1,6 +1,8 @@
 //! Shared data models (plain Rust; mirrored by `interface.udl` for UniFFI).
 
-#[derive(Clone, Debug)]
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Task {
     pub id: String,
     pub parent_id: Option<String>,

@@ -52,6 +52,25 @@ public struct TaskModel: Identifiable, Codable, Sendable, Equatable {
 // Swift bindings. Opens the local database and polls timer state, publishing updates
 // to SwiftUI via @Published.
 
+/// Wire format returned by `focuscore_list_tasks_json` (snake_case, millisecond
+/// timestamps and a `YYYY-MM-DD` scheduled date).
+private struct CoreTaskDTO: Decodable {
+    let id: String
+    let parent_id: String?
+    let title: String
+    let notes: String
+    let status: String
+    let scheduled_date: String?
+    let timebox_start_min: Int?
+    let timebox_duration_min: Int?
+    let reminder_enabled: Bool
+    let sort_order: Int
+    let created_at: Int64
+    let updated_at: Int64
+    let deleted_at: Int64?
+}
+
+
 @MainActor
 public final class FocusCoreService: ObservableObject {
     public static let shared = FocusCoreService()
@@ -120,34 +139,15 @@ public final class FocusCoreService: ObservableObject {
             errorMessage = "FocusCore database is not open"
             return
         }
-        let idPtr = trimmed.withCString { focuscore_quick_add($0, nil) }
+        let day = Self.dayString()
+        let idPtr = day.withCString { dayPtr in
+            trimmed.withCString { focuscore_quick_add($0, dayPtr) }
+        }
         guard let idPtr else {
             errorMessage = "Failed to add task"
             return
         }
-        let idString = String(cString: idPtr)
         focuscore_string_free(UnsafeMutableRawPointer(mutating: idPtr))
-
-        // The core has no list-tasks ABI yet, so keep the new task in memory for
-        // this session so the popover reflects it immediately.
-        if let id = UUID(uuidString: idString) {
-            let now = Date()
-            tasks.append(TaskModel(
-                id: id,
-                parentId: nil,
-                title: trimmed,
-                notes: "",
-                status: "open",
-                scheduledDate: now,
-                timeboxStartMin: nil,
-                timeboxDurationMin: nil,
-                reminderEnabled: false,
-                sortOrder: tasks.count,
-                createdAt: now,
-                updatedAt: now,
-                deletedAt: nil
-            ))
-        }
         Task { await refreshTasks() }
     }
 
@@ -181,8 +181,62 @@ public final class FocusCoreService: ObservableObject {
     }
 
     public func refreshTasks() async {
-        // TODO: call UniFFI `list_tasks()` once bindings are generated. Until
-        // then locally quick-added tasks stay in `tasks` for the current session.
+        guard isOpen else { return }
+
+        let jsonPtr = focuscore_list_tasks_json(nil)
+        guard let jsonPtr else {
+            errorMessage = "Failed to load tasks"
+            return
+        }
+        let json = String(cString: jsonPtr)
+        focuscore_string_free(UnsafeMutableRawPointer(mutating: jsonPtr))
+
+        guard let data = json.data(using: .utf8) else { return }
+        do {
+            let decoded = try JSONDecoder().decode([CoreTaskDTO].self, from: data)
+            tasks = decoded.compactMap { dto in
+                guard let id = UUID(uuidString: dto.id) else { return nil }
+                let created = Date(timeIntervalSince1970: Double(dto.created_at) / 1000)
+                let updated = Date(timeIntervalSince1970: Double(dto.updated_at) / 1000)
+                // Quick-added tasks always carry today's date; fall back to the
+                // creation day for rows imported before scheduled dates existed.
+                let scheduled = dto.scheduled_date.flatMap { Self.date(fromDay: $0) } ?? created
+                return TaskModel(
+                    id: id,
+                    parentId: dto.parent_id.flatMap { UUID(uuidString: $0) },
+                    title: dto.title,
+                    notes: dto.notes,
+                    status: dto.status,
+                    scheduledDate: scheduled,
+                    timeboxStartMin: dto.timebox_start_min,
+                    timeboxDurationMin: dto.timebox_duration_min,
+                    reminderEnabled: dto.reminder_enabled,
+                    sortOrder: dto.sort_order,
+                    createdAt: created,
+                    updatedAt: updated,
+                    deletedAt: dto.deleted_at.map { Date(timeIntervalSince1970: Double($0) / 1000) }
+                )
+            }
+            errorMessage = nil
+        } catch {
+            errorMessage = "Failed to read tasks"
+        }
+    }
+
+    private static func dayString(_ date: Date = Date()) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .current
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: date)
+    }
+
+    private static func date(fromDay day: String) -> Date? {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .current
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.date(from: day)
     }
 
     public func refreshTimerState() async {
@@ -282,6 +336,9 @@ private func focuscore_quick_add(
     _ title: UnsafePointer<Int8>,
     _ scheduledDate: UnsafePointer<Int8>?
 ) -> UnsafePointer<Int8>?
+
+@_silgen_name("focuscore_list_tasks_json")
+private func focuscore_list_tasks_json(_ scheduledDate: UnsafePointer<Int8>?) -> UnsafePointer<Int8>?
 
 @_silgen_name("focuscore_string_free")
 private func focuscore_string_free(_ ptr: UnsafeMutableRawPointer?)
