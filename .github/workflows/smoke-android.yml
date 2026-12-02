@@ -53,6 +53,7 @@ jobs:
           script: |
             adb shell getprop ro.product.cpu.abi
             adb install -r apk/app-release.apk
+            adb shell pm grant com.focuscore android.permission.POST_NOTIFICATIONS
             adb logcat -c
             adb shell am start -W -n com.focuscore/.MainActivity
             sleep 20
