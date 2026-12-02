@@ -40,17 +40,17 @@ jobs:
         working-directory: clients/android
         run: |
           CONFIG=app/build/outputs/mapping/release/configuration.txt
-          USAGE=app/build/outputs/mapping/release/usage.txt
+          MAPPING=app/build/outputs/mapping/release/mapping.txt
           test -f "$CONFIG"
-          test -f "$USAGE"
+          test -f "$MAPPING"
           grep -q "com.focuscore.model" "$CONFIG" || {
             echo "proguard-rules.pro was not applied to the release build" >&2
             exit 1
           }
           # Room instantiates its generated database reflectively; if R8 strips
           # the no-arg constructor, WorkManager aborts the process at startup.
-          if awk '/^androidx\.work\.impl\.WorkDatabase_Impl:/{f=1;next} f&&/^[^ ]/{f=0} f&&/<init>/{bad=1} END{exit bad?1:0}' "$USAGE"; then
-            echo "R8 stripped WorkDatabase_Impl.<init>()" >&2
+          if ! sed -n "/^androidx\.work\.impl\.WorkDatabase_Impl ->/,/^[^ #]/p" "$MAPPING" | grep -q "<init>"; then
+            echo "R8 removed WorkDatabase_Impl.<init>()" >&2
             exit 1
           fi
       - name: Verify APK
