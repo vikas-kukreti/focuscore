@@ -23,6 +23,9 @@ struct FocusCoreApp: App {
             MenuBarLabelView()
                 .environmentObject(FocusCoreService.shared)
         }
+        // A window-style extra renders the custom SwiftUI layout (timer card,
+        // task list, quick add) instead of collapsing it into a native menu.
+        .menuBarExtraStyle(.window)
     }
 }
 

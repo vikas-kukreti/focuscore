@@ -4,14 +4,148 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Title="FocusCore">
 
-    <Grid Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
-        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
-            <TextBlock Text="FocusCore" FontSize="40" HorizontalAlignment="Center" />
-            <TextBlock x:Name="StatusText"
-                       Text="Idle"
-                       FontSize="18"
-                       HorizontalAlignment="Center"
-                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+    <Grid x:Name="RootGrid" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Header -->
+        <StackPanel Grid.Row="0" Padding="32,28,32,16" Spacing="4">
+            <TextBlock
+                Text="FocusCore"
+                FontSize="30"
+                FontWeight="SemiBold"
+                Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+            <TextBlock
+                Text="Focus on one thing at a time."
+                FontSize="14"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
         </StackPanel>
+
+        <ScrollViewer
+            Grid.Row="1"
+            Padding="32,0,32,32"
+            HorizontalScrollBarVisibility="Disabled"
+            HorizontalContentAlignment="Stretch"
+            VerticalScrollBarVisibility="Auto">
+            <StackPanel MaxWidth="760" HorizontalAlignment="Center" Spacing="16">
+
+                <!-- Timer card -->
+                <Border
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="16"
+                    Padding="24">
+                    <StackPanel Spacing="12">
+                        <StackPanel Spacing="2">
+                            <TextBlock
+                                x:Name="TimerStatusText"
+                                Text="Idle"
+                                FontSize="12"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <TextBlock
+                                x:Name="TimerTaskText"
+                                Text="No active task"
+                                FontSize="16"
+                                FontWeight="SemiBold"
+                                TextTrimming="CharacterEllipsis"
+                                Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                        </StackPanel>
+                        <TextBlock
+                            x:Name="TimerText"
+                            Text="25:00"
+                            FontSize="64"
+                            FontWeight="Bold"
+                            FontFamily="Consolas"
+                            Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                        <ProgressBar
+                            x:Name="TimerProgress"
+                            Minimum="0"
+                            Maximum="1"
+                            Value="0"
+                            Height="4" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button
+                                x:Name="StartButton"
+                                Content="Start"
+                                Style="{StaticResource AccentButtonStyle}"
+                                Click="StartButton_Click" />
+                            <Button
+                                x:Name="PauseButton"
+                                Content="Pause"
+                                Click="PauseButton_Click" />
+                            <Button
+                                x:Name="StopButton"
+                                Content="Stop"
+                                Click="StopButton_Click" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- Quick add -->
+                <Border
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="16"
+                    Padding="24">
+                    <StackPanel Spacing="12">
+                        <TextBlock
+                            Text="Quick add"
+                            FontSize="16"
+                            FontWeight="SemiBold"
+                            Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox
+                                x:Name="QuickAddBox"
+                                Grid.Column="0"
+                                PlaceholderText="What do you want to focus on?"
+                                KeyDown="QuickAddBox_KeyDown" />
+                            <Button
+                                Grid.Column="1"
+                                Content="Add"
+                                Style="{StaticResource AccentButtonStyle}"
+                                Click="AddButton_Click" />
+                        </Grid>
+                        <TextBlock
+                            x:Name="MessageText"
+                            Text=""
+                            FontSize="13"
+                            TextWrapping="Wrap"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Shortcuts -->
+                <Border
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="16"
+                    Padding="24">
+                    <StackPanel Spacing="6">
+                        <TextBlock
+                            Text="Shortcuts"
+                            FontSize="16"
+                            FontWeight="SemiBold"
+                            Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                        <TextBlock
+                            Text="Ctrl+Shift+Space  ·  Quick add from anywhere"
+                            FontSize="13"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <TextBlock
+                            Text="Left-click the tray icon  ·  Quick controls"
+                            FontSize="13"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
     </Grid>
 </Window>

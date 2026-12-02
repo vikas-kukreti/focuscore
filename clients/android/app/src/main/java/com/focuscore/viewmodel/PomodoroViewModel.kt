@@ -43,10 +43,12 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
         val startedAt = prefs.getLong("timer_started_at", 0L)
         val total = prefs.getInt("timer_total_seconds", 25 * 60)
         val running = prefs.getBoolean("timer_running", false)
-        val elapsed = if (startedAt > 0) {
+        // While running, derive elapsed from the wall-clock start. While paused,
+        // fall back to the elapsed value captured by pause().
+        val elapsed = if (running && startedAt > 0) {
             TimeUnit.MILLISECONDS.toSeconds(System.currentTimeMillis() - startedAt).coerceAtLeast(0)
         } else {
-            0L
+            prefs.getInt("timer_elapsed_seconds", 0).toLong()
         }
         val remaining = (total - elapsed).coerceAtLeast(0)
         return TimerUiState(
@@ -66,6 +68,7 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
             putString("current_task_title", task.title)
             putLong("timer_started_at", System.currentTimeMillis())
             putInt("timer_total_seconds", totalSeconds)
+            putInt("timer_elapsed_seconds", 0)
         }
 
         // Delegate to native timer (libfocuscore via generated UniFFI bindings).
@@ -76,9 +79,34 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun pause() {
-        prefs.edit { putBoolean("timer_running", false) }
+        val startedAt = prefs.getLong("timer_started_at", 0L)
+        val elapsed = if (startedAt > 0) {
+            TimeUnit.MILLISECONDS.toSeconds(System.currentTimeMillis() - startedAt)
+                .coerceAtLeast(0).toInt()
+        } else {
+            prefs.getInt("timer_elapsed_seconds", 0)
+        }
+        prefs.edit {
+            putBoolean("timer_running", false)
+            putInt("timer_elapsed_seconds", elapsed)
+            remove("timer_started_at")
+        }
         FocusCoreClient.timerPause()
         updateForegroundService(paused = true)
+    }
+
+    /** Resumes a paused session from where it stopped instead of restarting it. */
+    fun resume() {
+        val taskId = prefs.getLong("current_task_id", 0L)
+        if (taskId == 0L) return
+        val total = prefs.getInt("timer_total_seconds", 25 * 60)
+        val elapsed = prefs.getInt("timer_elapsed_seconds", 0)
+        prefs.edit {
+            putBoolean("timer_running", true)
+            putLong("timer_started_at", System.currentTimeMillis() - elapsed * 1000L)
+        }
+        FocusCoreClient.timerStart(taskId, total)
+        startForegroundService(prefs.getString("current_task_title", "") ?: "", total)
     }
 
     fun stop() {
@@ -87,6 +115,7 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
             remove("current_task_id")
             remove("current_task_title")
             remove("timer_started_at")
+            remove("timer_elapsed_seconds")
         }
 
         FocusCoreClient.timerStop()

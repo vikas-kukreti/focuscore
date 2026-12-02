@@ -125,33 +125,103 @@ public final class FocusCoreService: ObservableObject {
             errorMessage = "Failed to add task"
             return
         }
+        let idString = String(cString: idPtr)
         focuscore_string_free(UnsafeMutableRawPointer(mutating: idPtr))
+
+        // The core has no list-tasks ABI yet, so keep the new task in memory for
+        // this session so the popover reflects it immediately.
+        if let id = UUID(uuidString: idString) {
+            let now = Date()
+            tasks.append(TaskModel(
+                id: id,
+                parentId: nil,
+                title: trimmed,
+                notes: "",
+                status: "open",
+                scheduledDate: now,
+                timeboxStartMin: nil,
+                timeboxDurationMin: nil,
+                reminderEnabled: false,
+                sortOrder: tasks.count,
+                createdAt: now,
+                updatedAt: now,
+                deletedAt: nil
+            ))
+        }
         Task { await refreshTasks() }
     }
 
-    public func startTimer(taskId: UUID, mode: TimerMode) {
-        // TODO: call UniFFI `start_timer(taskId, mode)` once bindings are generated.
+    public func startTimer(taskId: UUID? = nil, mode: TimerMode = .pomodoro, totalSeconds: Int = 25 * 60) {
+        guard isOpen else {
+            errorMessage = "FocusCore database is not open"
+            return
+        }
+        let id = (taskId ?? UUID()).uuidString
+        let modeValue: Int32 = mode == .pomodoro ? 0 : 1
+        id.withCString { focuscore_timer_start($0, modeValue, Int32(totalSeconds)) }
         Task { await refreshTimerState() }
     }
 
     public func pauseTimer() {
-        // TODO: call UniFFI `pause_timer()`.
+        guard isOpen else { return }
+        focuscore_timer_pause()
+        Task { await refreshTimerState() }
+    }
+
+    public func resumeTimer() {
+        guard isOpen else { return }
+        focuscore_timer_resume()
         Task { await refreshTimerState() }
     }
 
     public func stopTimer() {
-        // TODO: call UniFFI `stop_timer()`.
+        guard isOpen else { return }
+        _ = focuscore_timer_stop()
         timerState = .idle
     }
 
     public func refreshTasks() async {
-        // TODO: call UniFFI `list_tasks()` and assign to `self.tasks`.
-        // Placeholder: tasks remain empty until bindings are wired.
+        // TODO: call UniFFI `list_tasks()` once bindings are generated. Until
+        // then locally quick-added tasks stay in `tasks` for the current session.
     }
 
     public func refreshTimerState() async {
-        // TODO: call UniFFI `timer_state()` and assign to `self.timerState`.
-        // Placeholder: state is unchanged until bindings are wired.
+        guard isOpen else { return }
+
+        var kind: Int32 = 0
+        var taskIdPtr: UnsafePointer<Int8>? = nil
+        var mode: Int32 = -1
+        var remaining: Int32 = 0
+        var elapsed: Int32 = 0
+        focuscore_timer_state_into(&kind, &taskIdPtr, &mode, &remaining, &elapsed)
+
+        var taskId: UUID? = nil
+        if let ptr = taskIdPtr {
+            taskId = UUID(uuidString: String(cString: ptr))
+            focuscore_string_free(UnsafeMutableRawPointer(mutating: ptr))
+        }
+
+        let timerKind: TimerKind
+        switch kind {
+        case 1: timerKind = .running
+        case 2: timerKind = .paused
+        default: timerKind = .idle
+        }
+
+        let timerMode: TimerMode?
+        switch mode {
+        case 0: timerMode = .pomodoro
+        case 1: timerMode = .timebox
+        default: timerMode = nil
+        }
+
+        timerState = TimerState(
+            kind: timerKind,
+            taskId: taskId,
+            mode: timerMode,
+            remainingSec: Int(remaining),
+            elapsedSec: Int(elapsed)
+        )
     }
 
     // MARK: - Private
@@ -215,3 +285,28 @@ private func focuscore_quick_add(
 
 @_silgen_name("focuscore_string_free")
 private func focuscore_string_free(_ ptr: UnsafeMutableRawPointer?)
+
+@_silgen_name("focuscore_timer_start")
+private func focuscore_timer_start(
+    _ taskId: UnsafePointer<Int8>,
+    _ mode: Int32,
+    _ totalSec: Int32
+)
+
+@_silgen_name("focuscore_timer_pause")
+private func focuscore_timer_pause()
+
+@_silgen_name("focuscore_timer_resume")
+private func focuscore_timer_resume()
+
+@_silgen_name("focuscore_timer_stop")
+private func focuscore_timer_stop() -> Int32
+
+@_silgen_name("focuscore_timer_state_into")
+private func focuscore_timer_state_into(
+    _ kind: UnsafeMutablePointer<Int32>,
+    _ taskId: UnsafeMutablePointer<UnsafePointer<Int8>?>,
+    _ mode: UnsafeMutablePointer<Int32>,
+    _ remainingSec: UnsafeMutablePointer<Int32>,
+    _ elapsedSec: UnsafeMutablePointer<Int32>
+)

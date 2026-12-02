@@ -96,6 +96,53 @@ pub extern "C" fn focuscore_timer_state() -> TimerStateAbi {
     }
 }
 
+/// Same data as `focuscore_timer_state`, written through out-parameters.
+///
+/// Swift cannot see the C struct layout without a bridging header, so the macOS
+/// client uses this variant instead of relying on a struct-return ABI match.
+#[no_mangle]
+pub extern "C" fn focuscore_timer_state_into(
+    kind: *mut c_int,
+    task_id: *mut *const c_char,
+    mode: *mut c_int,
+    remaining_sec: *mut c_int,
+    elapsed_sec: *mut c_int,
+) {
+    let st = with_core(|core| core.timer.lock().unwrap().state());
+    let kind_value = match st.kind {
+        TimerStateKind::Idle => TimerStateKindAbi::Idle as c_int,
+        TimerStateKind::Running => TimerStateKindAbi::Running as c_int,
+        TimerStateKind::Paused => TimerStateKindAbi::Paused as c_int,
+    };
+    let mode_value = match st.mode {
+        Some(TimerMode::Pomodoro) => TimerModeAbi::Pomodoro as c_int,
+        Some(TimerMode::Stopwatch) => TimerModeAbi::Stopwatch as c_int,
+        None => -1,
+    };
+    let task_id_ptr = st
+        .task_id
+        .as_deref()
+        .map(|s| to_c_string(s).into_raw() as *const c_char)
+        .unwrap_or(ptr::null());
+    unsafe {
+        if !kind.is_null() {
+            *kind = kind_value;
+        }
+        if !task_id.is_null() {
+            *task_id = task_id_ptr;
+        }
+        if !mode.is_null() {
+            *mode = mode_value;
+        }
+        if !remaining_sec.is_null() {
+            *remaining_sec = st.remaining_sec;
+        }
+        if !elapsed_sec.is_null() {
+            *elapsed_sec = st.elapsed_sec;
+        }
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn focuscore_timer_start(task_id: *const c_char, mode: c_int, total_sec: c_int) {
     let task_id = cstr_to_string(task_id);

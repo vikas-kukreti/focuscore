@@ -6,37 +6,60 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -44,7 +67,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
@@ -54,6 +86,9 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.focuscore.model.Task
 import com.focuscore.model.TimeboxSlot
+import com.focuscore.model.TimerUiState
+import com.focuscore.ui.FocusIcons
+import com.focuscore.ui.theme.FocusCoreTheme
 import com.focuscore.viewmodel.PomodoroViewModel
 import com.focuscore.viewmodel.TimeboxViewModel
 import com.focuscore.viewmodel.TodayViewModel
@@ -67,6 +102,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         com.focuscore.core.FocusCoreClient.init()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -89,34 +125,61 @@ private const val ROUTE_INBOX = "inbox"
 private const val ROUTE_TIMEBOX = "timebox"
 private const val ROUTE_TASK_DETAIL = "task_detail"
 
+private data class NavItem(val route: String, val label: String, val icon: ImageVector)
+
 @Composable
 fun FocusCoreApp() {
     val navController = rememberNavController()
     val todayViewModel: TodayViewModel = viewModel()
-    MaterialTheme {
+    val pomodoroViewModel: PomodoroViewModel = viewModel()
+    val timerState by pomodoroViewModel.uiState
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val route = backStackEntry?.destination?.route
+
+    FocusCoreTheme {
         Scaffold(
-            bottomBar = { FocusBottomNav(navController) },
+            containerColor = MaterialTheme.colorScheme.background,
+            bottomBar = { FocusBottomNav(navController, route) },
             floatingActionButton = {
-                val backStackEntry by navController.currentBackStackEntryAsState()
-                if (backStackEntry?.destination?.route == ROUTE_TODAY) {
+                if (route == ROUTE_TODAY || route == ROUTE_INBOX) {
                     QuickAddFab(todayViewModel)
                 }
-            }
-        ) { padding ->
+            },
+        ) { innerPadding ->
             NavHost(
                 navController = navController,
                 startDestination = ROUTE_TODAY,
-                modifier = Modifier.fillMaxSize().padding(padding)
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
             ) {
                 composable(ROUTE_TODAY) {
-                    TodayScreen(navController, todayViewModel)
+                    TodayScreen(
+                        navController = navController,
+                        viewModel = todayViewModel,
+                        timerState = timerState,
+                        onPause = pomodoroViewModel::pause,
+                        onResume = pomodoroViewModel::resume,
+                        onStop = pomodoroViewModel::stop,
+                        onStartFocus = { pomodoroViewModel.start(it) },
+                    )
                 }
                 composable(ROUTE_INBOX) {
-                    InboxScreen(navController, todayViewModel)
+                    InboxScreen(
+                        navController = navController,
+                        viewModel = todayViewModel,
+                        timerState = timerState,
+                        onStartFocus = { pomodoroViewModel.start(it) },
+                    )
                 }
-                composable("$ROUTE_TASK_DETAIL/{taskId}") { backStackEntry ->
-                    val taskId = backStackEntry.arguments?.getString("taskId")?.toLongOrNull() ?: 0L
-                    TaskDetailScreen(taskId, navController, todayViewModel)
+                composable("$ROUTE_TASK_DETAIL/{taskId}") { entry ->
+                    val taskId = entry.arguments?.getString("taskId")?.toLongOrNull() ?: 0L
+                    TaskDetailScreen(
+                        taskId = taskId,
+                        navController = navController,
+                        viewModel = todayViewModel,
+                        pomodoro = pomodoroViewModel,
+                    )
                 }
                 composable(ROUTE_TIMEBOX) {
                     TimeboxScreen()
@@ -126,300 +189,796 @@ fun FocusCoreApp() {
     }
 }
 
-/** Bottom navigation: Today / Inbox / Timebox. */
+// ---------------------------------------------------------------------------
+// Navigation
+// ---------------------------------------------------------------------------
+
 @Composable
-fun FocusBottomNav(navController: NavController) {
-    val backStackEntry by navController.currentBackStackEntryAsState()
-    val route = backStackEntry?.destination?.route ?: ""
-    Surface(tonalElevation = 3.dp) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            listOf(ROUTE_TODAY to "Today", ROUTE_INBOX to "Inbox", ROUTE_TIMEBOX to "Timebox")
-                .forEach { (target, label) ->
-                    val modifier = Modifier.weight(1f)
-                    if (route == target) {
-                        FilledTonalButton(
-                            onClick = { navController.navigate(target) },
-                            modifier = modifier
-                        ) { Text(text = label) }
-                    } else {
-                        TextButton(
-                            onClick = { navController.navigate(target) },
-                            modifier = modifier
-                        ) { Text(text = label) }
-                    }
-                }
-        }
-    }
-}
-
-/** FAB that opens the quick-add task dialog on the Today screen. */
-@Composable
-fun QuickAddFab(viewModel: TodayViewModel) {
-    var open by remember { mutableStateOf(false) }
-    var title by remember { mutableStateOf("") }
-
-    FloatingActionButton(onClick = { open = true }) {
-        Text(text = "+", style = MaterialTheme.typography.headlineSmall)
-    }
-
-    if (open) {
-        AlertDialog(
-            onDismissRequest = { open = false },
-            title = { Text(text = "Quick add") },
-            text = {
-                TextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    placeholder = { Text(text = "New task…") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        if (title.isNotBlank()) {
-                            viewModel.quickAdd(title)
-                            title = ""
-                            open = false
-                        }
-                    }
-                ) { Text(text = "Add") }
-            },
-            dismissButton = {
-                TextButton(onClick = { open = false }) { Text(text = "Cancel") }
-            }
-        )
-    }
-}
-
-private fun formatTime(millis: Long): String =
-    SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(millis))
-
-/** Single task row: done checkbox, title/notes, timebox chip or Schedule button. */
-@Composable
-fun TaskRow(task: Task, navController: NavController, viewModel: TodayViewModel) {
-    val timeLabel = task.timeboxAt?.let { formatTime(it) }
-    Column {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { navController.navigate("$ROUTE_TASK_DETAIL/${task.id}") }
-                .padding(vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Checkbox(
-                checked = task.done,
-                onCheckedChange = { viewModel.toggleDone(task) }
-            )
-            Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                Text(
-                    text = task.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (task.done) 0.5f else 1f)
-                )
-                if (task.notes.isNotEmpty()) {
-                    Text(text = task.notes, style = MaterialTheme.typography.bodySmall, maxLines = 1)
-                }
-                timeLabel?.let {
-                    Text(
-                        text = "Timebox • $it",
-                        style = MaterialTheme.typography.labelSmall
+fun FocusBottomNav(navController: NavController, route: String?) {
+    val items = listOf(
+        NavItem(ROUTE_TODAY, "Today", Icons.Filled.Home),
+        NavItem(ROUTE_INBOX, "Inbox", Icons.AutoMirrored.Filled.List),
+        NavItem(ROUTE_TIMEBOX, "Timebox", Icons.Filled.DateRange),
+    )
+    Surface(color = MaterialTheme.colorScheme.surface) {
+        Column {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            NavigationBar(
+                containerColor = MaterialTheme.colorScheme.surface,
+                tonalElevation = 0.dp,
+            ) {
+                items.forEach { item ->
+                    NavigationBarItem(
+                        selected = route == item.route,
+                        onClick = {
+                            if (route != item.route) {
+                                navController.navigate(item.route) {
+                                    popUpTo(ROUTE_TODAY) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            }
+                        },
+                        icon = { Icon(item.icon, contentDescription = item.label) },
+                        label = { Text(item.label) },
                     )
                 }
             }
-            if (task.timeboxAt == null) {
-                Button(onClick = { navController.navigate(ROUTE_TIMEBOX) }) {
-                    Text(text = "Schedule")
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Quick add
+// ---------------------------------------------------------------------------
+
+@Composable
+fun QuickAddFab(viewModel: TodayViewModel) {
+    var open by remember { mutableStateOf(false) }
+    FloatingActionButton(
+        onClick = { open = true },
+        containerColor = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+        shape = RoundedCornerShape(18.dp),
+    ) {
+        Icon(Icons.Filled.Add, contentDescription = "Add task")
+    }
+
+    if (open) {
+        QuickAddDialog(
+            onDismiss = { open = false },
+            onAdd = { title ->
+                viewModel.quickAdd(title)
+                open = false
+            },
+        )
+    }
+}
+
+@Composable
+private fun QuickAddDialog(onDismiss: () -> Unit, onAdd: (String) -> Unit) {
+    var title by remember { mutableStateOf("") }
+    val focusRequester = remember { FocusRequester() }
+    val submit = {
+        if (title.isNotBlank()) onAdd(title.trim())
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("New task") },
+        text = {
+            OutlinedTextField(
+                value = title,
+                onValueChange = { title = it },
+                placeholder = { Text("What do you want to focus on?") },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { submit() }),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focusRequester),
+            )
+        },
+        confirmButton = {
+            Button(onClick = submit, enabled = title.isNotBlank()) { Text("Add") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+    LaunchedEffect(Unit) { focusRequester.requestFocus() }
+}
+
+// ---------------------------------------------------------------------------
+// Today
+// ---------------------------------------------------------------------------
+
+@Composable
+fun TodayScreen(
+    navController: NavController,
+    viewModel: TodayViewModel,
+    timerState: TimerUiState,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onStop: () -> Unit,
+    onStartFocus: (Task) -> Unit,
+) {
+    val tasks by viewModel.tasks
+    val done = tasks.count { it.done }
+    val remaining = tasks.size - done
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 104.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            HeaderBlock(
+                eyebrow = todayLabel(),
+                title = "Today",
+                subtitle = when {
+                    tasks.isEmpty() -> "A clean slate. Add a task to begin."
+                    remaining == 0 -> "All done. Nicely focused."
+                    else -> "$done of ${tasks.size} done · $remaining left"
+                },
+            )
+        }
+
+        if (timerState.taskId != 0L) {
+            item {
+                FocusCard(
+                    state = timerState,
+                    onPause = onPause,
+                    onResume = onResume,
+                    onStop = onStop,
+                )
+            }
+        }
+
+        item {
+            SectionHeader(
+                title = "Tasks",
+                trailing = if (tasks.isEmpty()) null else "$done/${tasks.size}",
+            )
+        }
+
+        if (tasks.isEmpty()) {
+            item {
+                EmptyState(
+                    icon = Icons.Filled.CheckCircle,
+                    title = "Nothing scheduled",
+                    body = "Tap the + button to capture your first task for today.",
+                )
+            }
+        } else {
+            items(tasks, key = { it.id }) { task ->
+                TaskCard(
+                    task = task,
+                    isFocusing = timerState.taskId == task.id,
+                    onToggle = { viewModel.toggleDone(task) },
+                    onOpen = { navController.navigate("$ROUTE_TASK_DETAIL/${task.id}") },
+                    onStartFocus = { onStartFocus(task) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun InboxScreen(
+    navController: NavController,
+    viewModel: TodayViewModel,
+    timerState: TimerUiState,
+    onStartFocus: (Task) -> Unit,
+) {
+    val tasks by viewModel.tasks
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 104.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            HeaderBlock(
+                eyebrow = "Capture",
+                title = "Inbox",
+                subtitle = "Everything you have not scheduled yet.",
+            )
+        }
+        item { SectionHeader(title = "All tasks", trailing = tasks.size.toString()) }
+        if (tasks.isEmpty()) {
+            item {
+                EmptyState(
+                    icon = Icons.AutoMirrored.Filled.List,
+                    title = "Inbox is empty",
+                    body = "Quick-add a task and it will land here.",
+                )
+            }
+        } else {
+            items(tasks, key = { it.id }) { task ->
+                TaskCard(
+                    task = task,
+                    isFocusing = timerState.taskId == task.id,
+                    onToggle = { viewModel.toggleDone(task) },
+                    onOpen = { navController.navigate("$ROUTE_TASK_DETAIL/${task.id}") },
+                    onStartFocus = { onStartFocus(task) },
+                )
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Shared components
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun HeaderBlock(eyebrow: String, title: String, subtitle: String) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = eyebrow.uppercase(Locale.getDefault()),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.headlineLarge,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun SectionHeader(title: String, trailing: String?) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            modifier = Modifier.weight(1f),
+        )
+        if (trailing != null) {
+            Text(
+                text = trailing,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun EmptyState(icon: ImageVector, title: String, body: String) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 48.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.primaryContainer,
+            modifier = Modifier.size(64.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(28.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        Text(text = title, style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = body,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun FocusCard(
+    state: TimerUiState,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onStop: () -> Unit,
+) {
+    val running = state.isRunning
+    val fraction = if (state.totalSeconds > 0) {
+        (state.remainingSeconds.toFloat() / state.totalSeconds).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    val contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+
+    Card(
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+    ) {
+        Column(modifier = Modifier.padding(20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (running) "Focusing" else "Paused",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = contentColor.copy(alpha = 0.7f),
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = state.taskTitle.ifBlank { "Focus session" },
+                        style = MaterialTheme.typography.titleMedium,
+                        color = contentColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = formatClock(state.remainingSeconds),
+                        style = MaterialTheme.typography.headlineLarge,
+                        fontFamily = FontFamily.Monospace,
+                        color = contentColor,
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilledTonalIconButton(onClick = if (running) onPause else onResume) {
+                        Icon(
+                            imageVector = if (running) FocusIcons.Pause else Icons.Filled.PlayArrow,
+                            contentDescription = if (running) "Pause" else "Resume",
+                        )
+                    }
+                    FilledTonalIconButton(onClick = onStop) {
+                        Icon(FocusIcons.Stop, contentDescription = "Stop")
+                    }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(contentColor.copy(alpha = 0.15f)),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(fraction)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(MaterialTheme.colorScheme.primary),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TaskCard(
+    task: Task,
+    isFocusing: Boolean,
+    onToggle: () -> Unit,
+    onOpen: () -> Unit,
+    onStartFocus: () -> Unit,
+) {
+    val dimmed = task.done
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpen),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = BorderStroke(
+            1.dp,
+            if (isFocusing) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+        ),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Checkbox(checked = task.done, onCheckedChange = { onToggle() })
+            Column(modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 8.dp)) {
+                Text(
+                    text = task.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    textDecoration = if (task.done) TextDecoration.LineThrough else null,
+                    color = if (dimmed) {
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (task.notes.isNotBlank()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = task.notes,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                task.timeboxAt?.let { at ->
+                    Spacer(Modifier.height(4.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.DateRange,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Text(
+                            text = formatTime(at),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+            }
+            if (!task.done) {
+                FilledTonalIconButton(onClick = onStartFocus) {
+                    Icon(Icons.Filled.PlayArrow, contentDescription = "Start focus")
                 }
             }
         }
-        HorizontalDivider()
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun TodayScreen(navController: NavController, viewModel: TodayViewModel) {
-    val tasks by viewModel.tasks
-    Column(modifier = Modifier.fillMaxSize()) {
-        TopAppBar(title = { Text(text = "Today") })
-        LazyColumn(modifier = Modifier.weight(1f)) {
-            items(items = tasks, key = { it.id }) { task ->
-                TaskRow(task, navController, viewModel)
-            }
-        }
-    }
-}
+// ---------------------------------------------------------------------------
+// Task detail
+// ---------------------------------------------------------------------------
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun InboxScreen(navController: NavController, viewModel: TodayViewModel) {
-    val tasks by viewModel.tasks
-    Column(modifier = Modifier.fillMaxSize()) {
-        TopAppBar(title = { Text(text = "Inbox") })
-        LazyColumn(modifier = Modifier.weight(1f)) {
-            items(items = tasks, key = { it.id }) { task ->
-                TaskRow(task, navController, viewModel)
-            }
-        }
-    }
-}
-
-/** Task detail: editable notes and Pomodoro start/pause/stop. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun TaskDetailScreen(taskId: Long, navController: NavController, viewModel: TodayViewModel) {
-    val pomodoro: PomodoroViewModel = viewModel()
+fun TaskDetailScreen(
+    taskId: Long,
+    navController: NavController,
+    viewModel: TodayViewModel,
+    pomodoro: PomodoroViewModel,
+) {
     val tasks by viewModel.tasks
     val uiState by pomodoro.uiState
-    val task = tasks.firstOrNull { it.id == taskId } ?: Task(id = taskId, title = "")
-    var notes by remember(task) { mutableStateOf(task.notes) }
-    var totalSeconds by remember(task) { mutableIntStateOf(task.pomodoroTotalSeconds) }
+    val task = tasks.firstOrNull { it.id == taskId }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        TopAppBar(
-            title = { Text(text = task.title) },
-            navigationIcon = {
-                IconButton(onClick = { navController.popBackStack() }) {
-                    Text(text = "←", style = MaterialTheme.typography.titleLarge)
-                }
-            }
-        )
-        Text(
-            text = "Notes",
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.padding(16.dp)
-        )
-        OutlinedTextField(
-            value = notes,
-            onValueChange = { notes = it },
-            label = { Text(text = "Notes") },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-        )
-        Button(
-            onClick = { viewModel.updateNotes(task.id, notes) },
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-        ) { Text(text = "Save notes") }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = "Pomodoro",
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.padding(16.dp)
-        )
-        Text(
-            text = "%02d:%02d".format(uiState.remainingSeconds / 60, uiState.remainingSeconds % 60),
-            style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(horizontal = 16.dp)
-        )
-        Spacer(Modifier.height(8.dp))
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+    if (task == null) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
         ) {
-            Button(enabled = !uiState.isRunning, onClick = { pomodoro.start(task, totalSeconds) }) {
-                Text(text = "Start")
-            }
-            Button(enabled = uiState.isRunning, onClick = { pomodoro.pause() }) {
-                Text(text = "Pause")
-            }
-            Button(enabled = uiState.isRunning, onClick = { pomodoro.stop() }) {
-                Text(text = "Stop")
+            Text("Task not found", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(12.dp))
+            Button(onClick = { navController.popBackStack() }) { Text("Go back") }
+        }
+        return
+    }
+
+    var title by remember(task.id) { mutableStateOf(task.title) }
+    var notes by remember(task.id) { mutableStateOf(task.notes) }
+    var totalSeconds by remember(task.id) { mutableIntStateOf(task.pomodoroTotalSeconds) }
+
+    val active = uiState.taskId == task.id
+    val running = active && uiState.isRunning
+    val displaySeconds = if (active) uiState.remainingSeconds else totalSeconds.toLong()
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 40.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { navController.popBackStack() }) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                }
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = "Task",
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.weight(1f),
+                )
+                if (!task.done) {
+                    TextButton(onClick = { viewModel.toggleDone(task) }) { Text("Complete") }
+                }
             }
         }
-        Spacer(Modifier.height(12.dp))
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            listOf(25 * 60, 5 * 60, 15 * 60).forEach { seconds ->
-                Button(onClick = { totalSeconds = seconds }) {
-                    Text(text = "${seconds / 60}m")
+
+        item {
+            Card(
+                shape = RoundedCornerShape(24.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                ),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = when {
+                            running -> "Focusing"
+                            active -> "Paused"
+                            else -> "Ready to focus"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = formatClock(displaySeconds),
+                        style = MaterialTheme.typography.headlineLarge,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    Spacer(Modifier.height(20.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            enabled = !running,
+                            onClick = {
+                                if (active) {
+                                    pomodoro.resume()
+                                } else {
+                                    pomodoro.start(
+                                        task.copy(title = title.trim().ifBlank { task.title }),
+                                        totalSeconds,
+                                    )
+                                }
+                            },
+                        ) { Text(if (active) "Resume" else "Start") }
+                        Button(enabled = running, onClick = { pomodoro.pause() }) { Text("Pause") }
+                        Button(
+                            enabled = active,
+                            onClick = { pomodoro.stop() },
+                        ) { Text("Stop") }
+                    }
                 }
             }
+        }
+
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(15 * 60, 25 * 60, 45 * 60, 60 * 60).forEach { seconds ->
+                    FilterChip(
+                        selected = totalSeconds == seconds,
+                        onClick = {
+                            totalSeconds = seconds
+                            if (active && !running) pomodoro.stop()
+                        },
+                        label = { Text("${seconds / 60}m") },
+                    )
+                }
+            }
+        }
+
+        item {
+            OutlinedTextField(
+                value = title,
+                onValueChange = { title = it },
+                label = { Text("Title") },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        item {
+            OutlinedTextField(
+                value = notes,
+                onValueChange = { notes = it },
+                label = { Text("Notes") },
+                minLines = 3,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        item {
+            Button(
+                onClick = {
+                    viewModel.updateTask(
+                        taskId = task.id,
+                        title = title.trim().ifBlank { task.title },
+                        notes = notes,
+                    )
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Save changes") }
         }
     }
 }
 
-/** Timebox schedule: half-hour slots 06:00–23:00, each assignable to a task. */
-@OptIn(ExperimentalMaterial3Api::class)
+// ---------------------------------------------------------------------------
+// Timebox
+// ---------------------------------------------------------------------------
+
 @Composable
 fun TimeboxScreen() {
     val viewModel: TimeboxViewModel = viewModel()
     val slots by viewModel.slots
     var assignSlot by remember { mutableStateOf<TimeboxSlot?>(null) }
     var slotTitle by remember { mutableStateOf("") }
+    val now = System.currentTimeMillis()
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        TopAppBar(title = { Text(text = "Timebox") })
-        Text(
-            text = "Schedule focus blocks 06:00–23:00",
-            style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.padding(horizontal = 16.dp)
-        )
-        LazyColumn(modifier = Modifier.weight(1f)) {
-            items(items = slots, key = { it.startMillis }) { slot ->
-                val timeLabel = formatTime(slot.startMillis)
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp, horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = timeLabel,
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.width(72.dp)
-                    )
-                    if (slot.taskId != 0L) {
-                        Text(text = slot.taskTitle, modifier = Modifier.weight(1f))
-                    } else {
-                        Text(
-                            text = "Empty slot",
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    Button(onClick = { slotTitle = slot.taskTitle; assignSlot = slot }) {
-                        Text(text = if (slot.taskId != 0L) "Change" else "Assign")
-                    }
-                }
-                HorizontalDivider()
-            }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 40.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        item {
+            HeaderBlock(
+                eyebrow = todayLabel(),
+                title = "Timebox",
+                subtitle = "Plan your day in 30-minute blocks.",
+            )
+            Spacer(Modifier.height(8.dp))
+            SectionHeader(title = "06:00 – 23:00", trailing = null)
         }
 
-        assignSlot?.let { slot ->
-            AlertDialog(
-                onDismissRequest = { assignSlot = null },
-                title = { Text(text = "Schedule task") },
-                text = {
-                    TextField(
-                        value = slotTitle,
-                        onValueChange = { slotTitle = it },
-                        placeholder = { Text(text = "Task name") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+        items(slots, key = { it.startMillis }) { slot ->
+            val isNow = now in slot.startMillis until (slot.startMillis + 30 * 60 * 1000L)
+            TimeboxRow(
+                slot = slot,
+                isNow = isNow,
+                onAssign = {
+                    slotTitle = if (slot.taskId != 0L) slot.taskTitle else ""
+                    assignSlot = slot
                 },
-                confirmButton = {
-                    TextButton(onClick = {
-                        if (slotTitle.isNotBlank()) {
-                            viewModel.assign(slotTitle, slot)
-                            slotTitle = ""
-                            assignSlot = null
-                        }
-                    }) { Text(text = "Schedule") }
-                },
-                dismissButton = {
-                    TextButton(onClick = { assignSlot = null }) { Text(text = "Cancel") }
-                }
+                onClear = { viewModel.unassign(slot) },
             )
         }
     }
+
+    assignSlot?.let { slot ->
+        var title by remember(slot.startMillis) { mutableStateOf(slotTitle) }
+        AlertDialog(
+            onDismissRequest = { assignSlot = null },
+            title = { Text(if (slot.taskId != 0L) "Edit block" else "Schedule block") },
+            text = {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    placeholder = { Text("Task name") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = title.isNotBlank(),
+                    onClick = {
+                        viewModel.assign(title.trim(), slot)
+                        assignSlot = null
+                    },
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { assignSlot = null }) { Text("Cancel") }
+            },
+        )
+    }
 }
+
+@Composable
+private fun TimeboxRow(
+    slot: TimeboxSlot,
+    isNow: Boolean,
+    onAssign: () -> Unit,
+    onClear: () -> Unit,
+) {
+    val assigned = slot.taskId != 0L
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = formatTime(slot.startMillis),
+            style = MaterialTheme.typography.labelLarge,
+            color = if (isNow) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(56.dp),
+        )
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(
+                    if (isNow) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.outlineVariant,
+                ),
+        )
+        Spacer(Modifier.width(12.dp))
+        Card(
+            modifier = Modifier.weight(1f),
+            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = if (assigned) {
+                    MaterialTheme.colorScheme.surface
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                },
+            ),
+            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+            border = BorderStroke(
+                1.dp,
+                if (isNow) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+            ),
+        ) {
+            Row(
+                modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (assigned) slot.taskTitle else "Free",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = if (assigned) MaterialTheme.colorScheme.onSurface
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = if (isNow) "Now · 30 min" else "30 min",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isNow) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (assigned) {
+                    TextButton(onClick = onClear) { Text("Clear") }
+                }
+                TextButton(onClick = onAssign) { Text(if (assigned) "Edit" else "Assign") }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Formatting helpers
+// ---------------------------------------------------------------------------
+
+private fun formatTime(millis: Long): String =
+    SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(millis))
+
+private fun formatClock(seconds: Long): String {
+    val safe = seconds.coerceAtLeast(0)
+    return String.format(Locale.getDefault(), "%02d:%02d", safe / 60, safe % 60)
+}
+
+private fun todayLabel(): String =
+    SimpleDateFormat("EEEE, MMMM d", Locale.getDefault()).format(Date())

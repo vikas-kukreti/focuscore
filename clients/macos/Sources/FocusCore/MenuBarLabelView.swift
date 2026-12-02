@@ -6,13 +6,13 @@ struct MenuBarLabelView: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: "timer")
+            Image(systemName: service.timerState.kind == .paused ? "pause.circle" : "timer")
                 .font(.system(size: 12, weight: .semibold))
 
-            if service.timerState.kind != .idle, let task = activeTask {
+            if service.timerState.kind != .idle {
                 Text(formatted(seconds: service.timerState.remainingSec))
                     .font(.system(size: 11, weight: .bold, design: .monospaced))
-                Text(task.title)
+                Text(activeTask?.title ?? "Focus")
                     .font(.caption2)
                     .lineLimit(1)
                     .truncationMode(.middle)

@@ -26,6 +26,23 @@ char* focuscore_quick_add(const char* title, const char* scheduled_date);
 // Releases a string returned by a focuscore_* function. NULL is ignored.
 void focuscore_string_free(void* ptr);
 
+// Timer engine. `mode` is 0 for Pomodoro and 1 for Stopwatch.
+void focuscore_timer_start(const char* task_id, int32_t mode, int32_t total_sec);
+void focuscore_timer_pause(void);
+void focuscore_timer_resume(void);
+void focuscore_timer_reset(void);
+int32_t focuscore_timer_stop(void);
+
+// Reads the current timer state through out-parameters. `*task_id` is a newly
+// allocated string (or NULL) that the caller must free with
+// focuscore_string_free(). This variant avoids a struct-return ABI dependency
+// for Swift clients.
+void focuscore_timer_state_into(int32_t* kind,
+                                const char** task_id,
+                                int32_t* mode,
+                                int32_t* remaining_sec,
+                                int32_t* elapsed_sec);
+
 #ifdef __cplusplus
 }
 #endif
