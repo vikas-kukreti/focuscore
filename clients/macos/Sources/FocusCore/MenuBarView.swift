@@ -168,13 +168,17 @@ struct MenuBarView: View {
                     .font(.caption)
                     .foregroundColor(.secondary)
             } else {
-                VStack(spacing: 6) {
-                    ForEach(todayTasks) { task in
-                        TodayRow(task: task) {
-                            service.startTimer(taskId: task.id, mode: .pomodoro)
+                ScrollView {
+                    VStack(spacing: 6) {
+                        ForEach(todayTasks) { task in
+                            TodayRow(task: task) {
+                                service.startTimer(taskId: task.id, mode: .pomodoro)
+                            }
                         }
                     }
+                    .padding(.vertical, 1)
                 }
+                .frame(maxHeight: 220)
             }
         }
     }
