@@ -7,11 +7,13 @@ on:
     paths:
       - "clients/android/**"
       - "core/**"
+      - ".github/scripts/smoke-android.sh"
       - ".github/workflows/smoke-android.yml"
   pull_request:
     paths:
       - "clients/android/**"
       - "core/**"
+      - ".github/scripts/smoke-android.sh"
       - ".github/workflows/smoke-android.yml"
 
 jobs:
