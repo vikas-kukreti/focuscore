@@ -67,16 +67,16 @@ restart_app() {
 
 assert_app_ui() {
   local xml="$1"
-  grep -q "FocusCore" "$xml" || {
-    echo "::error::FocusCore UI text missing from $xml"
-    head -c 2000 "$xml" || true
-    exit 1
-  }
-  grep -q "Today" "$xml" || {
-    echo "::error::Today section missing from $xml"
-    head -c 2000 "$xml" || true
-    exit 1
-  }
+  # The redesign intentionally has no "FocusCore" title in the body: the header
+  # shows the date and the section, and the app name lives in the launcher. Assert
+  # on stable UI text that only renders when Compose has drawn the real screens.
+  for needle in "Today" "Tasks" "Inbox" "Timebox"; do
+    if ! grep -q "\"$needle\"" "$xml"; then
+      echo "::error::$needle missing from $xml (app UI did not render)"
+      head -c 2000 "$xml" || true
+      exit 1
+    fi
+  done
 }
 
 echo "abi: $(adb shell getprop ro.product.cpu.abi)"
