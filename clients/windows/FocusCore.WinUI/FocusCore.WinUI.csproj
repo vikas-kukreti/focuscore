@@ -28,13 +28,14 @@
     <!-- If the Windows App Runtime is missing, prompt to install it instead of
          dying silently with "Class not registered". -->
     <WindowsAppSDKBootstrapAutoInitializeOptions_OnNoMatch_ShowUI>true</WindowsAppSDKBootstrapAutoInitializeOptions_OnNoMatch_ShowUI>
-    <!-- Required by WindowsAppSDK single-file publishing for resources.pri. -->
+    <!-- Required so the generated FocusCore.pri lands in the publish folder. -->
     <EnableMsixTooling>true</EnableMsixTooling>
-    <PublishSingleFile>true</PublishSingleFile>
-    <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
-    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
-    <!-- NETSDK1176: compression is only valid for self-contained bundles. -->
-    <EnableCompressionInSingleFile>false</EnableCompressionInSingleFile>
+    <!-- Do not self-extract. The app, native core, PRI and CRT DLLs are shipped
+         as a small framework-dependent folder. .NET and WinAppSDK are installed
+         once by the user and are not copied here. -->
+    <PublishSingleFile>false</PublishSingleFile>
+    <IncludeAllContentForSelfExtract>false</IncludeAllContentForSelfExtract>
+    <IncludeNativeLibrariesForSelfExtract>false</IncludeNativeLibrariesForSelfExtract>
     <DebugType>none</DebugType>
   </PropertyGroup>
 

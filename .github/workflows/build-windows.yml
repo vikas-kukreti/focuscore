@@ -90,24 +90,20 @@ jobs:
             Where-Object { $_.FullName -match 'publish' } |
             Select-Object -First 1
           if (-not $exe) { throw "FocusCore.exe not found in publish output" }
-          $size = (Get-Item $exe).Length
-          $files = Get-ChildItem (Split-Path $exe.FullName) -Recurse -File |
+          $publishDir = Split-Path $exe.FullName
+          $files = Get-ChildItem $publishDir -Recurse -File
+          $total = ($files | Measure-Object Length -Sum).Sum
+          $fileReport = ($files |
             Sort-Object Length -Descending |
             Select-Object -First 40 |
-            ForEach-Object { "{0,12} {1}" -f $_.Length, $_.FullName }
-          $fileReport = ($files -join "`n")
+            ForEach-Object { "{0,12} {1}" -f $_.Length, $_.FullName }) -join "`n"
           Write-Host "Publish contents (largest first):`n$fileReport"
-          if ($size -gt 10MB) {
-            throw "FocusCore.exe exceeds the 10 MB target: $size bytes`n$fileReport"
+          if ($total -gt 10MB) {
+            throw "Windows publish folder exceeds the 10 MB target: $total bytes`n$fileReport"
           }
-          # The single-file manifest embeds these paths; if they are missing from
-          # the bundle the app cannot load the native core, PRI or CRT fallback.
-          # .NET and the Windows App SDK are framework-dependent prerequisites.
-          $bytes = [IO.File]::ReadAllBytes($exe.FullName)
-          $text = [Text.Encoding]::ASCII.GetString($bytes)
           foreach ($needle in "focuscore_native.dll", "FocusCore.pri", "vcruntime140.dll") {
-            if ($text.IndexOf($needle) -lt 0) {
-              throw "FocusCore.exe does not embed $needle"
+            if (-not (Get-ChildItem $publishDir -Recurse -Filter $needle | Select-Object -First 1)) {
+              throw "Windows publish folder is missing $needle"
             }
           }
           $version = (Get-Item $exe).VersionInfo
@@ -119,12 +115,21 @@ jobs:
           if ($version.FileVersion -notmatch "^$([regex]::Escape($expected))") {
             throw "unexpected FileVersion: $($version.FileVersion), expected $expected"
           }
+          $zip = Join-Path $env:RUNNER_TEMP "FocusCore-$expected-windows-x64.zip"
+          if (Test-Path $zip) { Remove-Item $zip -Force }
+          Compress-Archive -Path (Join-Path $publishDir "*") -DestinationPath $zip -CompressionLevel Optimal
+          $zipSize = (Get-Item $zip).Length
+          if ($zipSize -gt 10MB) {
+            throw "Windows release zip exceeds the 10 MB target: $zipSize bytes`n$fileReport"
+          }
           "EXE_PATH=$($exe.FullName)" >> $env:GITHUB_ENV
+          "ZIP_PATH=$zip" >> $env:GITHUB_ENV
           Get-Item $exe | Format-List FullName,Length,VersionInfo
+          Get-Item $zip | Format-List FullName,Length
 
       - uses: actions/upload-artifact@v7
         with:
           name: focuscore-windows-app
-          path: ${{ env.EXE_PATH }}
+          path: ${{ env.ZIP_PATH }}
           retention-days: 30
           if-no-files-found: error

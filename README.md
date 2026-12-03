@@ -59,7 +59,7 @@ Latest release: **v0.3.5**
 | Platform | Download |
 |---|---|
 | Android (7.0+) | [FocusCore-0.3.5-release.apk](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.5/FocusCore-0.3.5-release.apk) |
-| Windows x64 | [FocusCore-0.3.5-windows-x64.exe](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.5/FocusCore-0.3.5-windows-x64.exe) |
+| Windows x64 | [FocusCore-0.3.5-windows-x64.zip](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.5/FocusCore-0.3.5-windows-x64.zip) |
 | macOS 13+ (universal) | [FocusCore-0.3.5-macos.dmg](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.5/FocusCore-0.3.5-macos.dmg) |
 
 Checksums are listed in the [release notes](https://github.com/vikas-kukreti/focuscore/releases/tag/v0.3.5).
