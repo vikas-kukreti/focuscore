@@ -167,7 +167,17 @@ jobs:
           sync
           ls -la "$MOUNT_DIR"
 
-          hdiutil detach "$MOUNT_DIR" -force >/dev/null
+          # Finder keeps the volume open after the window closes; ask it to eject
+          # and retry, because a busy volume cannot be converted.
+          osascript -e 'tell application "Finder" to eject disk "FocusCore"' 2>/dev/null || true
+          for _ in $(seq 1 10); do
+            hdiutil detach "$MOUNT_DIR" -force >/dev/null 2>&1 && break
+            sleep 2
+          done
+          if mount | grep -q "on $MOUNT_DIR "; then
+            echo "Could not detach $MOUNT_DIR"
+            exit 1
+          fi
           hdiutil convert "$RW_DMG" -format UDZO -o "$DMG_DIR/FocusCore.dmg" >/dev/null
 
       - name: Verify DMG
