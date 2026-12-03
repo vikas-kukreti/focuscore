@@ -120,10 +120,6 @@ jobs:
           mkdir -p "$STAGE/.background"
           tiffutil -cathidpicheck "$BG1" "$BG2" -out "$STAGE/.background/background.tiff"
 
-          # Give the volume the app icon in Finder.
-          cp "$ICNS" "$STAGE/.VolumeIcon.icns"
-          SetFile -a C "$STAGE" 2>/dev/null || true
-
           # Build a writable image so Finder can record the window layout in
           # .DS_Store, then convert it to the compressed read-only DMG.
           hdiutil create -volname "FocusCore" -srcfolder "$STAGE" \
@@ -136,6 +132,12 @@ jobs:
             sleep 1
           done
           [ -d "$MOUNT_DIR" ] || { echo "DMG volume did not mount"; exit 1; }
+
+          # Give the mounted volume the app icon in Finder. Doing this after
+          # mounting is what persists it inside the image (the flag is stored on
+          # the volume root itself).
+          cp "$ICNS" "$MOUNT_DIR/.VolumeIcon.icns"
+          SetFile -a C "$MOUNT_DIR" 2>/dev/null || true
 
           # Finder writes .DS_Store when the window closes; that file is what
           # gives the disk its icon positions, size and background.
