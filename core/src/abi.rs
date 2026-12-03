@@ -384,6 +384,16 @@ pub extern "C" fn focuscore_quick_add_with_repeat(
     }
 }
 
+/// Soft-deletes a task. Returns 0 on success, non-zero when the id is unknown
+/// or the write fails.
+#[no_mangle]
+pub extern "C" fn focuscore_delete_task(task_id: *const c_char) -> c_int {
+    match crate::focuscore_delete_task(cstr_to_string(task_id)) {
+        Ok(_) => 0,
+        Err(_) => 1,
+    }
+}
+
 /// Completes a task. Repeating tasks advance to the next occurrence instead of
 /// closing; `today` is the caller's local `YYYY-MM-DD`. Returns 0 on success.
 #[no_mangle]

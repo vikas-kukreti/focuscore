@@ -99,24 +99,51 @@ mod tests {
 
     #[test]
     fn daily_and_weekly_advance() {
-        assert_eq!(next_date("daily", "2026-12-03").as_deref(), Some("2026-12-04"));
-        assert_eq!(next_date("weekly", "2026-12-03").as_deref(), Some("2026-12-10"));
+        assert_eq!(
+            next_date("daily", "2026-12-03").as_deref(),
+            Some("2026-12-04")
+        );
+        assert_eq!(
+            next_date("weekly", "2026-12-03").as_deref(),
+            Some("2026-12-10")
+        );
     }
 
     #[test]
     fn weekdays_skip_the_weekend() {
         // Friday -> Monday, Saturday -> Monday, Sunday -> Monday.
-        assert_eq!(next_date("weekdays", "2026-12-04").as_deref(), Some("2026-12-07"));
-        assert_eq!(next_date("weekdays", "2026-12-05").as_deref(), Some("2026-12-07"));
-        assert_eq!(next_date("weekdays", "2026-12-06").as_deref(), Some("2026-12-07"));
-        assert_eq!(next_date("weekdays", "2026-12-07").as_deref(), Some("2026-12-08"));
+        assert_eq!(
+            next_date("weekdays", "2026-12-04").as_deref(),
+            Some("2026-12-07")
+        );
+        assert_eq!(
+            next_date("weekdays", "2026-12-05").as_deref(),
+            Some("2026-12-07")
+        );
+        assert_eq!(
+            next_date("weekdays", "2026-12-06").as_deref(),
+            Some("2026-12-07")
+        );
+        assert_eq!(
+            next_date("weekdays", "2026-12-07").as_deref(),
+            Some("2026-12-08")
+        );
     }
 
     #[test]
     fn monthly_clamps_short_months_and_year_rollover() {
-        assert_eq!(next_date("monthly", "2026-01-31").as_deref(), Some("2026-02-28"));
-        assert_eq!(next_date("monthly", "2028-01-31").as_deref(), Some("2028-02-29"));
-        assert_eq!(next_date("monthly", "2026-12-15").as_deref(), Some("2027-01-15"));
+        assert_eq!(
+            next_date("monthly", "2026-01-31").as_deref(),
+            Some("2026-02-28")
+        );
+        assert_eq!(
+            next_date("monthly", "2028-01-31").as_deref(),
+            Some("2028-02-29")
+        );
+        assert_eq!(
+            next_date("monthly", "2026-12-15").as_deref(),
+            Some("2027-01-15")
+        );
     }
 
     #[test]

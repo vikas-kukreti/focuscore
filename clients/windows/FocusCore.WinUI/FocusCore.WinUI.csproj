@@ -22,6 +22,8 @@
     <!-- One clickable FocusCore.exe: bundle managed code, native core, PRI and
          the WinAppSDK/CRT bits, then extract them beside the process at
          launch. No installer, no admin rights. -->
+    <!-- Required by WindowsAppSDK single-file publishing for resources.pri. -->
+    <EnableMsixTooling>true</EnableMsixTooling>
     <PublishSingleFile>true</PublishSingleFile>
     <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>

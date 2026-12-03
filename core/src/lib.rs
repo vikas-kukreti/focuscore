@@ -180,7 +180,10 @@ pub fn focuscore_complete_task(id: String, today: String) -> Result<(), String> 
             task.status = "done".into();
         }
         task.updated_at = time_now_ms();
-        core.store.update_task(&task).map(|_| ()).map_err(|e| e.to_string())
+        core.store
+            .update_task(&task)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
     })
 }
 
