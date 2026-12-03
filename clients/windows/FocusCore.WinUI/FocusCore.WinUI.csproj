@@ -12,16 +12,22 @@
     <WindowsPackageType>None</WindowsPackageType>
     <EnableXamlDiagnostics>false</EnableXamlDiagnostics>
     <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
-    <Version>0.3.4</Version>
-    <FileVersion>0.3.4.0</FileVersion>
-    <AssemblyVersion>0.3.4.0</AssemblyVersion>
+    <Version>0.3.5</Version>
+    <FileVersion>0.3.5.0</FileVersion>
+    <AssemblyVersion>0.3.5.0</AssemblyVersion>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
-    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
-    <SelfContained>true</SelfContained>
-    <PublishSelfContained>true</PublishSelfContained>
-    <!-- One clickable FocusCore.exe: bundle managed code, native core, PRI and
-         the WinAppSDK/CRT bits, then extract them beside the process at
-         launch. No installer, no admin rights. -->
+    <!-- Framework-dependent publish: carry only FocusCore + the native core,
+         not .NET or the whole Windows App SDK. This keeps the download under
+         10 MB. The .NET 11 Desktop Runtime and Windows App SDK 2.7 Runtime are
+         prerequisites; the generated bootstrap shows a clear error if either
+         is missing. -->
+    <WindowsAppSDKSelfContained>false</WindowsAppSDKSelfContained>
+    <SelfContained>false</SelfContained>
+    <PublishSelfContained>false</PublishSelfContained>
+    <WindowsAppSdkBootstrapInitialize>true</WindowsAppSdkBootstrapInitialize>
+    <!-- If the Windows App Runtime is missing, prompt to install it instead of
+         dying silently with "Class not registered". -->
+    <WindowsAppSDKBootstrapAutoInitializeOptions_OnNoMatch_ShowUI>true</WindowsAppSDKBootstrapAutoInitializeOptions_OnNoMatch_ShowUI>
     <!-- Required by WindowsAppSDK single-file publishing for resources.pri. -->
     <EnableMsixTooling>true</EnableMsixTooling>
     <PublishSingleFile>true</PublishSingleFile>

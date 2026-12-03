@@ -91,14 +91,15 @@ jobs:
             Select-Object -First 1
           if (-not $exe) { throw "FocusCore.exe not found in publish output" }
           $size = (Get-Item $exe).Length
-          if ($size -lt 20MB) {
-            throw "FocusCore.exe looks too small for a single-file bundle: $size bytes"
+          if ($size -gt 10MB) {
+            throw "FocusCore.exe exceeds the 10 MB target: $size bytes"
           }
           # The single-file manifest embeds these paths; if they are missing from
-          # the bundle the app cannot load the native core, PRI or WinAppSDK.
+          # the bundle the app cannot load the native core, PRI or CRT fallback.
+          # .NET and the Windows App SDK are framework-dependent prerequisites.
           $bytes = [IO.File]::ReadAllBytes($exe.FullName)
           $text = [Text.Encoding]::ASCII.GetString($bytes)
-          foreach ($needle in "focuscore_native.dll", "FocusCore.pri", "Microsoft.ui.xaml.dll", "vcruntime140.dll") {
+          foreach ($needle in "focuscore_native.dll", "FocusCore.pri", "vcruntime140.dll") {
             if ($text.IndexOf($needle) -lt 0) {
               throw "FocusCore.exe does not embed $needle"
             }

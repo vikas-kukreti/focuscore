@@ -54,15 +54,26 @@ See `.github/workflows/`. Releases attach platform artifacts; download from the
 
 ## Download
 
-Latest release: **v0.3.4**
+Latest release: **v0.3.5**
 
 | Platform | Download |
 |---|---|
-| Android (7.0+) | [FocusCore-0.3.4-release.apk](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.4/FocusCore-0.3.4-release.apk) |
-| Windows x64 | [FocusCore-0.3.4-windows-x64.exe](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.4/FocusCore-0.3.4-windows-x64.exe) |
-| macOS 13+ (universal) | [FocusCore-0.3.4-macos.dmg](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.4/FocusCore-0.3.4-macos.dmg) |
+| Android (7.0+) | [FocusCore-0.3.5-release.apk](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.5/FocusCore-0.3.5-release.apk) |
+| Windows x64 | [FocusCore-0.3.5-windows-x64.exe](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.5/FocusCore-0.3.5-windows-x64.exe) |
+| macOS 13+ (universal) | [FocusCore-0.3.5-macos.dmg](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.5/FocusCore-0.3.5-macos.dmg) |
 
-Checksums are listed in the [release notes](https://github.com/vikas-kukreti/focuscore/releases/tag/v0.3.4).
+Checksums are listed in the [release notes](https://github.com/vikas-kukreti/focuscore/releases/tag/v0.3.5).
+
+### Windows prerequisites
+
+The Windows download is a small framework-dependent executable. Install these
+once before launching it on a clean PC:
+
+- [.NET 11 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/11.0)
+- [Windows App SDK 2.7 Runtime](https://learn.microsoft.com/windows/apps/windows-app-sdk/downloads)
+
+Most Windows 10 and 11 development machines already have them. Without them the
+app shows a runtime-missing message instead of starting.
 
 ## License
 
