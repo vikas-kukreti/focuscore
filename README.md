@@ -41,6 +41,18 @@ Each platform builds on GitHub Actions runners (this host has no macOS/Windows t
 See `.github/workflows/`. Releases attach platform artifacts; download from the
 [Releases](https://github.com/vikas-kukreti/focuscore/releases) page to test.
 
+## Download
+
+Latest release: **v0.1.1**
+
+| Platform | Download |
+|---|---|
+| Android (7.0+) | [FocusCore-0.1.1-release.apk](https://github.com/vikas-kukreti/focuscore/releases/download/v0.1.1/FocusCore-0.1.1-release.apk) |
+| Windows x64 | [FocusCore-0.1.1-windows-x64.zip](https://github.com/vikas-kukreti/focuscore/releases/download/v0.1.1/FocusCore-0.1.1-windows-x64.zip) |
+| macOS 13+ (universal) | [FocusCore-0.1.1-macos.dmg](https://github.com/vikas-kukreti/focuscore/releases/download/v0.1.1/FocusCore-0.1.1-macos.dmg) |
+
+Checksums are listed in the [release notes](https://github.com/vikas-kukreti/focuscore/releases/tag/v0.1.1).
+
 ## License
 
 MIT
