@@ -59,6 +59,7 @@ type taskRow struct {
 	TimeboxDurationMin *int    `json:"timebox_duration_min,omitempty"`
 	ReminderEnabled    int     `json:"reminder_enabled"`
 	SortOrder          int     `json:"sort_order"`
+	RepeatRule         string  `json:"repeat_rule"`
 	CreatedAt          int64   `json:"created_at"`
 	UpdatedAt          int64   `json:"updated_at"`
 	DeletedAt          *int64  `json:"deleted_at,omitempty"`
@@ -221,12 +222,12 @@ func pushTasks(tx *sql.Tx, rows []taskRow) error {
 				UPDATE tasks SET
 					parent_id = ?, title = ?, notes = ?, status = ?,
 					scheduled_date = ?, timebox_start_min = ?, timebox_duration_min = ?,
-					reminder_enabled = ?, sort_order = ?, created_at = ?,
+					reminder_enabled = ?, sort_order = ?, repeat_rule = ?, created_at = ?,
 					updated_at = ?, deleted_at = ?, is_dirty = 0
 				WHERE id = ?`,
 				nullString(row.ParentID), row.Title, row.Notes, row.Status,
 				nullString(row.ScheduledDate), nullPtrInt(row.TimeboxStartMin), nullPtrInt(row.TimeboxDurationMin),
-				row.ReminderEnabled, row.SortOrder, row.CreatedAt, row.UpdatedAt,
+				row.ReminderEnabled, row.SortOrder, row.RepeatRule, row.CreatedAt, row.UpdatedAt,
 				nullInt64(row.DeletedAt), row.ID); err != nil {
 				return err
 			}
@@ -234,12 +235,12 @@ func pushTasks(tx *sql.Tx, rows []taskRow) error {
 			if _, err := tx.Exec(`
 				INSERT INTO tasks
 				(id, parent_id, title, notes, status, scheduled_date, timebox_start_min,
-				 timebox_duration_min, reminder_enabled, sort_order, created_at, updated_at,
-				 deleted_at, is_dirty)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+				 timebox_duration_min, reminder_enabled, sort_order, repeat_rule, created_at,
+				 updated_at, deleted_at, is_dirty)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
 				row.ID, nullString(row.ParentID), row.Title, row.Notes, row.Status,
 				nullString(row.ScheduledDate), nullPtrInt(row.TimeboxStartMin), nullPtrInt(row.TimeboxDurationMin),
-				row.ReminderEnabled, row.SortOrder, row.CreatedAt, row.UpdatedAt,
+				row.ReminderEnabled, row.SortOrder, row.RepeatRule, row.CreatedAt, row.UpdatedAt,
 				nullInt64(row.DeletedAt)); err != nil {
 				return err
 			}
@@ -295,7 +296,8 @@ func pushTimeEntries(tx *sql.Tx, rows []timeEntryRow) error {
 func pullTasks(db *sql.DB, lastSync int64) ([]taskRow, error) {
 	rows, err := db.Query(`
 		SELECT id, parent_id, title, notes, status, scheduled_date, timebox_start_min,
-			timebox_duration_min, reminder_enabled, sort_order, created_at, updated_at, deleted_at
+			timebox_duration_min, reminder_enabled, sort_order, repeat_rule, created_at,
+			updated_at, deleted_at
 		FROM tasks WHERE updated_at > ? ORDER BY updated_at`, lastSync)
 	if err != nil {
 		return nil, err
@@ -308,7 +310,8 @@ func pullTasks(db *sql.DB, lastSync int64) ([]taskRow, error) {
 		var tsm, tdm sql.NullInt64
 		var da sql.NullInt64
 		if err := rows.Scan(&r.ID, &pid, &r.Title, &r.Notes, &r.Status, &sd,
-			&tsm, &tdm, &r.ReminderEnabled, &r.SortOrder, &r.CreatedAt, &r.UpdatedAt, &da); err != nil {
+			&tsm, &tdm, &r.ReminderEnabled, &r.SortOrder, &r.RepeatRule,
+			&r.CreatedAt, &r.UpdatedAt, &da); err != nil {
 			return nil, err
 		}
 		r.ParentID = scanNullString(pid)

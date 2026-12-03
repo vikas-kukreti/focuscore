@@ -23,6 +23,19 @@ void focuscore_close(void);
 // focuscore_string_free().
 char* focuscore_quick_add(const char* title, const char* scheduled_date);
 
+// Quick-adds a task with an explicit recurrence rule
+// ("none" | "daily" | "weekdays" | "weekly" | "monthly").
+char* focuscore_quick_add_with_repeat(const char* title,
+                                      const char* scheduled_date,
+                                      const char* repeat_rule);
+
+// Completes a task. Repeating tasks advance to their next occurrence; `today`
+// is the local YYYY-MM-DD. Returns 0 on success.
+int32_t focuscore_complete_task(const char* task_id, const char* today);
+
+// Soft-deletes a task. Returns 0 on success.
+int32_t focuscore_delete_task(const char* task_id);
+
 // Lists live tasks as a JSON array. `scheduled_date` may be NULL for all tasks
 // or a YYYY-MM-DD string for one day. Returns a newly allocated string that the
 // caller must release with focuscore_string_free().

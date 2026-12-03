@@ -7,6 +7,7 @@ import androidx.lifecycle.AndroidViewModel
 import com.focuscore.TimeboxReminderReceiver
 import com.focuscore.core.FocusCoreClient
 import com.focuscore.data.TaskStore
+import com.focuscore.model.RepeatRules
 import com.focuscore.model.Task
 import com.focuscore.widget.WidgetUpdater
 
@@ -52,16 +53,34 @@ class TodayViewModel(application: Application) : AndroidViewModel(application) {
         return nextTaskId
     }
 
-    fun quickAdd(title: String) {
+    fun quickAdd(title: String, repeatRule: String = RepeatRules.NONE) {
         if (title.isBlank()) return
-        val task = Task(id = nextId(), title = title.trim())
+        val task = Task(
+            id = nextId(),
+            title = title.trim(),
+            scheduledDate = java.util.Date(),
+            repeatRule = repeatRule,
+        )
         FocusCoreClient.quickAdd(title)
         _tasks.value = _tasks.value + listOf(task)
         save()
     }
 
     fun toggleDone(task: Task) {
-        _tasks.value = _tasks.value.map { if (it.id == task.id) it.copy(done = !it.done) else it }
+        if (task.done) {
+            _tasks.value = _tasks.value.map {
+                if (it.id == task.id) it.copy(done = false) else it
+            }
+            save()
+        } else {
+            // Repeating tasks advance to their next occurrence instead of closing.
+            TaskStore.complete(getApplication(), task.id)
+            _tasks.value = TaskStore.load(getApplication())
+        }
+    }
+
+    fun deleteTask(taskId: Long) {
+        _tasks.value = _tasks.value.filterNot { it.id == taskId }
         save()
     }
 
@@ -70,9 +89,13 @@ class TodayViewModel(application: Application) : AndroidViewModel(application) {
         save()
     }
 
-    fun updateTask(taskId: Long, title: String, notes: String) {
+    fun updateTask(taskId: Long, title: String, notes: String, repeatRule: String) {
         _tasks.value = _tasks.value.map {
-            if (it.id == taskId) it.copy(title = title.ifBlank { it.title }, notes = notes) else it
+            if (it.id == taskId) {
+                it.copy(title = title.ifBlank { it.title }, notes = notes, repeatRule = repeatRule)
+            } else {
+                it
+            }
         }
         save()
     }

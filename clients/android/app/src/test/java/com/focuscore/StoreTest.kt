@@ -73,6 +73,37 @@ class StoreTest {
     }
 
     @Test
+    fun repeatingTasksRoundTripAndAdvanceOnCompletion() {
+        TaskStore.save(
+            context,
+            listOf(
+                Task(id = 31L, title = "Daily standup", scheduledDate = TaskStore.parseDayPublic("2026-12-03"), repeatRule = "daily"),
+                Task(id = 32L, title = "One off", scheduledDate = TaskStore.parseDayPublic("2026-12-03")),
+            )
+        )
+
+        val loaded = TaskStore.load(context)
+        assertEquals("daily", loaded.first { it.id == 31L }.repeatRule)
+        assertEquals("none", loaded.first { it.id == 32L }.repeatRule)
+
+        TaskStore.complete(context, 31L, today = "2026-12-03")
+        val repeating = TaskStore.find(context, 31L)!!
+        assertFalse(repeating.done)
+        assertEquals("2026-12-04", TaskStore.dayStringPublic(repeating.scheduledDate!!))
+
+        TaskStore.complete(context, 32L, today = "2026-12-03")
+        assertTrue(TaskStore.find(context, 32L)!!.done)
+    }
+
+    @Test
+    fun repeatDateMathMatchesTheCore() {
+        assertEquals("2026-12-07", TaskStore.nextRepeatDate("weekdays", "2026-12-04"))
+        assertEquals("2026-02-28", TaskStore.nextRepeatDate("monthly", "2026-01-31"))
+        assertEquals("2027-01-15", TaskStore.nextRepeatDate("monthly", "2026-12-15"))
+        assertEquals(null, TaskStore.nextRepeatDate("none", "2026-12-03"))
+    }
+
+    @Test
     fun stopClearsTheActiveTask() {
         TaskStore.prefs(context).edit {
             putBoolean("timer_running", true)

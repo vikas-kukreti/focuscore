@@ -12,6 +12,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,6 +39,7 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
@@ -89,6 +92,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.focuscore.model.RepeatRules
 import com.focuscore.model.Task
 import com.focuscore.model.TimeboxSlot
 import com.focuscore.model.TimerUiState
@@ -263,8 +267,8 @@ fun QuickAddFab(viewModel: TodayViewModel) {
     if (open) {
         QuickAddDialog(
             onDismiss = { open = false },
-            onAdd = { title ->
-                viewModel.quickAdd(title)
+            onAdd = { title, repeatRule ->
+                viewModel.quickAdd(title, repeatRule)
                 open = false
             },
         )
@@ -272,29 +276,43 @@ fun QuickAddFab(viewModel: TodayViewModel) {
 }
 
 @Composable
-private fun QuickAddDialog(onDismiss: () -> Unit, onAdd: (String) -> Unit) {
+private fun QuickAddDialog(onDismiss: () -> Unit, onAdd: (String, String) -> Unit) {
     var title by remember { mutableStateOf("") }
+    var repeatRule by remember { mutableStateOf(RepeatRules.NONE) }
     val focusRequester = remember { FocusRequester() }
     val submit = {
-        if (title.isNotBlank()) onAdd(title.trim())
+        if (title.isNotBlank()) onAdd(title.trim(), repeatRule)
     }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("New task") },
         text = {
-            OutlinedTextField(
-                value = title,
-                onValueChange = { title = it },
-                placeholder = { Text("What do you want to focus on?") },
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { submit() }),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .focusRequester(focusRequester),
-            )
+            Column {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    placeholder = { Text("What do you want to focus on?") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { submit() }),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focusRequester),
+                )
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = "Repeat",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(6.dp))
+                RepeatRuleChips(
+                    selected = repeatRule,
+                    onSelect = { repeatRule = it },
+                )
+            }
         },
         confirmButton = {
             Button(onClick = submit, enabled = title.isNotBlank()) { Text("Add") }
@@ -639,6 +657,14 @@ private fun TaskCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                if (task.repeatRule != RepeatRules.NONE) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = RepeatRules.badge(task.repeatRule),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
                 task.timeboxAt?.let { at ->
                     Spacer(Modifier.height(4.dp))
                     Row(
@@ -702,6 +728,8 @@ fun TaskDetailScreen(
     var title by remember(task.id) { mutableStateOf(task.title) }
     var notes by remember(task.id) { mutableStateOf(task.notes) }
     var totalSeconds by remember(task.id) { mutableIntStateOf(task.pomodoroTotalSeconds) }
+    var repeatRule by remember(task.id) { mutableStateOf(task.repeatRule) }
+    var confirmDelete by remember { mutableStateOf(false) }
 
     val active = uiState.taskId == task.id
     val running = active && uiState.isRunning
@@ -725,6 +753,9 @@ fun TaskDetailScreen(
                 )
                 if (!task.done) {
                     TextButton(onClick = { viewModel.toggleDone(task) }) { Text("Complete") }
+                }
+                IconButton(onClick = { confirmDelete = true }) {
+                    Icon(Icons.Filled.Delete, contentDescription = "Delete task")
                 }
             }
         }
@@ -801,6 +832,21 @@ fun TaskDetailScreen(
         }
 
         item {
+            Column {
+                Text(
+                    text = "Repeat",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(6.dp))
+                RepeatRuleChips(
+                    selected = repeatRule,
+                    onSelect = { repeatRule = it },
+                )
+            }
+        }
+
+        item {
             OutlinedTextField(
                 value = title,
                 onValueChange = { title = it },
@@ -829,10 +875,47 @@ fun TaskDetailScreen(
                         taskId = task.id,
                         title = title.trim().ifBlank { task.title },
                         notes = notes,
+                        repeatRule = repeatRule,
                     )
                 },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Save changes") }
+        }
+    }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete task?") },
+            text = { Text("“${task.title}” will be removed from your list.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    viewModel.deleteTask(task.id)
+                    navController.popBackStack()
+                }) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) { Text("Cancel") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun RepeatRuleChips(selected: String, onSelect: (String) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        RepeatRules.options.forEach { rule ->
+            FilterChip(
+                selected = selected == rule,
+                onClick = { onSelect(rule) },
+                label = { Text(RepeatRules.label(rule)) },
+            )
         }
     }
 }

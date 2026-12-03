@@ -41,6 +41,8 @@ public struct TaskModel: Identifiable, Codable, Sendable, Equatable {
     public var timeboxDurationMin: Int?
     public var reminderEnabled: Bool
     public var sortOrder: Int
+    /// `none` | `daily` | `weekdays` | `weekly` | `monthly`
+    public var repeatRule: String
     public var createdAt: Date
     public var updatedAt: Date
     public var deletedAt: Date?
@@ -65,6 +67,7 @@ private struct CoreTaskDTO: Decodable {
     let timebox_duration_min: Int?
     let reminder_enabled: Bool
     let sort_order: Int
+    let repeat_rule: String?
     let created_at: Int64
     let updated_at: Int64
     let deleted_at: Int64?
@@ -195,23 +198,44 @@ public final class FocusCoreService: ObservableObject {
         }
     }
 
-    /// Flips a task between todo and done through the core.
+    /// Flips a task between todo and done through the core. Repeating tasks are
+    /// rolled forward to their next occurrence instead of being closed.
     public func setDone(task: TaskModel, done: Bool) async {
         guard isOpen else { return }
-        let status = done ? "done" : "todo"
-        let rc = task.id.uuidString.withCString { idPtr in
-            status.withCString { statusPtr in
-                focuscore_set_task_status(idPtr, statusPtr)
+        let rc: Int32
+        if done {
+            let today = Self.dayString()
+            rc = task.id.uuidString.withCString { idPtr in
+                today.withCString { todayPtr in
+                    focuscore_complete_task(idPtr, todayPtr)
+                }
+            }
+        } else {
+            rc = task.id.uuidString.withCString { idPtr in
+                "todo".withCString { statusPtr in
+                    focuscore_set_task_status(idPtr, statusPtr)
+                }
             }
         }
         if rc != 0 {
-            errorMessage = "Could not update the task"
+            errorMessage = "Could not update the task (\(rc))"
             return
         }
         await refreshTasks()
     }
 
-    public func quickAdd(title: String) {
+    /// Soft-deletes a task through the core. No admin or network involved.
+    public func deleteTask(task: TaskModel) async {
+        guard isOpen else { return }
+        let rc = task.id.uuidString.withCString { focuscore_delete_task($0) }
+        if rc != 0 {
+            errorMessage = "Could not delete the task (\(rc))"
+            return
+        }
+        await refreshTasks()
+    }
+
+    public func quickAdd(title: String, repeatRule: String = "none") {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         // Never call into the core unless it opened successfully: the Rust
@@ -222,7 +246,11 @@ public final class FocusCoreService: ObservableObject {
         }
         let day = Self.dayString()
         let idPtr = day.withCString { dayPtr in
-            trimmed.withCString { focuscore_quick_add($0, dayPtr) }
+            repeatRule.withCString { rulePtr in
+                trimmed.withCString {
+                    focuscore_quick_add_with_repeat($0, dayPtr, rulePtr)
+                }
+            }
         }
         guard let idPtr else {
             errorMessage = "Failed to add task"
@@ -293,6 +321,7 @@ public final class FocusCoreService: ObservableObject {
                     timeboxDurationMin: dto.timebox_duration_min,
                     reminderEnabled: dto.reminder_enabled,
                     sortOrder: dto.sort_order,
+                    repeatRule: dto.repeat_rule ?? "none",
                     createdAt: created,
                     updatedAt: updated,
                     deletedAt: dto.deleted_at.map { Date(timeIntervalSince1970: Double($0) / 1000) }
@@ -417,6 +446,22 @@ private func focuscore_quick_add(
     _ title: UnsafePointer<Int8>,
     _ scheduledDate: UnsafePointer<Int8>?
 ) -> UnsafePointer<Int8>?
+
+@_silgen_name("focuscore_quick_add_with_repeat")
+private func focuscore_quick_add_with_repeat(
+    _ title: UnsafePointer<Int8>,
+    _ scheduledDate: UnsafePointer<Int8>?,
+    _ repeatRule: UnsafePointer<Int8>
+) -> UnsafePointer<Int8>?
+
+@_silgen_name("focuscore_delete_task")
+private func focuscore_delete_task(_ taskId: UnsafePointer<Int8>) -> Int32
+
+@_silgen_name("focuscore_complete_task")
+private func focuscore_complete_task(
+    _ taskId: UnsafePointer<Int8>,
+    _ today: UnsafePointer<Int8>
+) -> Int32
 
 @_silgen_name("focuscore_list_tasks_json")
 private func focuscore_list_tasks_json(_ scheduledDate: UnsafePointer<Int8>?) -> UnsafePointer<Int8>?

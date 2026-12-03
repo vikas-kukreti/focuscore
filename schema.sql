@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     timebox_duration_min INTEGER NULL,              -- planned duration in minutes
     reminder_enabled INTEGER NOT NULL DEFAULT 1,
     sort_order INTEGER NOT NULL DEFAULT 0,
+    repeat_rule TEXT NOT NULL DEFAULT 'none',     -- 'none' | 'daily' | 'weekdays' | 'weekly' | 'monthly'
     created_at INTEGER NOT NULL,                    -- epoch ms
     updated_at INTEGER NOT NULL,                    -- epoch ms
     deleted_at INTEGER NULL,                        -- soft delete, epoch ms

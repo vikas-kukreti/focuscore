@@ -16,6 +16,7 @@
 
 mod abi;
 mod models;
+mod recurrence;
 mod store;
 mod sync;
 mod timer;
@@ -24,6 +25,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 
 use crate::models::{SyncResult, Task, TimeEntry, TimerMode, TimerState};
+use crate::recurrence::next_date;
 use crate::store::Store;
 use crate::sync::SyncClient;
 use crate::timer::TimerEngine;
@@ -99,6 +101,16 @@ pub fn focuscore_quick_add(
     title: String,
     scheduled_date: Option<String>,
 ) -> Result<String, String> {
+    focuscore_quick_add_with_repeat(title, scheduled_date, "none".into())
+}
+
+/// Quick-add with an explicit recurrence rule
+/// (`none` | `daily` | `weekdays` | `weekly` | `monthly`).
+pub fn focuscore_quick_add_with_repeat(
+    title: String,
+    scheduled_date: Option<String>,
+    repeat_rule: String,
+) -> Result<String, String> {
     let now = time_now_ms();
     let id = uuid::Uuid::now_v7().to_string();
     let task = crate::models::Task {
@@ -112,6 +124,7 @@ pub fn focuscore_quick_add(
         timebox_duration_min: None,
         reminder_enabled: true,
         sort_order: 0,
+        repeat_rule,
         created_at: now,
         updated_at: now,
         deleted_at: None,
@@ -138,6 +151,37 @@ pub fn focuscore_update_task(task: Task) -> Result<(), String> {
 
 pub fn focuscore_delete_task(id: String) -> Result<(), String> {
     with_core(|core| core.store.delete_task(&id).map(|_| ())).map_err(|e| e.to_string())
+}
+
+/// Completes a task. Repeating tasks advance to their next occurrence and stay
+/// open; one-off tasks are marked done. `today` is the client's local
+/// `YYYY-MM-DD` so the core never has to guess a time zone.
+pub fn focuscore_complete_task(id: String, today: String) -> Result<(), String> {
+    with_core(|core| {
+        let mut task = core
+            .store
+            .get_task(&id)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| "task not found".to_string())?;
+
+        if task.repeat_rule != "none" {
+            // Never schedule backwards: if the client completes an overdue task,
+            // continue from today rather than from the stale date.
+            let anchor = task
+                .scheduled_date
+                .clone()
+                .filter(|d| d.as_str() >= today.as_str())
+                .unwrap_or_else(|| today.clone());
+            let next = next_date(&task.repeat_rule, &anchor)
+                .ok_or_else(|| format!("unknown repeat rule: {}", task.repeat_rule))?;
+            task.scheduled_date = Some(next);
+            task.status = "todo".into();
+        } else {
+            task.status = "done".into();
+        }
+        task.updated_at = time_now_ms();
+        core.store.update_task(&task).map(|_| ()).map_err(|e| e.to_string())
+    })
 }
 
 pub fn focuscore_insert_time_entry(
@@ -210,7 +254,12 @@ mod tests {
     use super::*;
 
     /// Close any open core and open a fresh temp database for this test.
-    fn open_test_db() {
+    static TEST_DB_LOCK: Mutex<()> = Mutex::new(());
+
+    /// Serializes tests: the whole crate shares one global `CORE`, so parallel
+    /// tests used to open/close the database under each other.
+    fn open_test_db() -> std::sync::MutexGuard<'static, ()> {
+        let guard = TEST_DB_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         focuscore_close();
         let nano = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -218,6 +267,7 @@ mod tests {
             .as_nanos();
         let path = std::env::temp_dir().join(format!("focuscore-test-{}.db", nano));
         focuscore_open(Some(path.to_string_lossy().to_string())).unwrap();
+        guard
     }
 
     #[test]
@@ -227,7 +277,7 @@ mod tests {
 
     #[test]
     fn quick_add_and_list_task() {
-        open_test_db();
+        let _db = open_test_db();
         let id = focuscore_quick_add("Buy milk".into(), None).unwrap();
         assert!(!id.is_empty());
         let tasks = focuscore_list_tasks(None);
@@ -254,7 +304,7 @@ mod tests {
 
     #[test]
     fn timer_lifecycle() {
-        open_test_db();
+        let _db = open_test_db();
         focuscore_timer_start("t1".into(), TimerMode::Pomodoro, 60);
         let st = focuscore_timer_state();
         assert!(matches!(st.kind, crate::models::TimerStateKind::Running));
@@ -276,7 +326,7 @@ mod tests {
 
     #[test]
     fn time_entry_round_trip() {
-        open_test_db();
+        let _db = open_test_db();
         let task_id = focuscore_quick_add("parent task".into(), None).unwrap();
         let id = focuscore_insert_time_entry(
             "e1".into(),
@@ -300,7 +350,7 @@ mod tests {
     /// and aborted the host app (macOS/Windows) on every quick-add.
     #[test]
     fn abi_quick_add_returns_freeable_c_string() {
-        open_test_db();
+        let _db = open_test_db();
         let title = std::ffi::CString::new("abi quick add").unwrap();
         let id = crate::abi::focuscore_quick_add(title.as_ptr(), std::ptr::null());
         assert!(!id.is_null(), "quick_add must return an id");
@@ -314,8 +364,51 @@ mod tests {
     }
 
     #[test]
+    fn repeating_task_advances_instead_of_closing() {
+        let _db = open_test_db();
+        let id = focuscore_quick_add_with_repeat(
+            "Daily standup".into(),
+            Some("2026-12-03".into()),
+            "daily".into(),
+        )
+        .unwrap();
+
+        let inserted = focuscore_get_task(id.clone()).unwrap();
+        assert_eq!(inserted.repeat_rule, "daily");
+
+        focuscore_complete_task(id.clone(), "2026-12-03".into()).unwrap();
+        let next = focuscore_get_task(id).unwrap();
+        assert_eq!(next.status, "todo");
+        assert_eq!(next.scheduled_date.as_deref(), Some("2026-12-04"));
+    }
+
+    #[test]
+    fn overdue_repeating_task_continues_from_today() {
+        let _db = open_test_db();
+        let id = focuscore_quick_add_with_repeat(
+            "Weekly review".into(),
+            Some("2026-01-01".into()),
+            "weekly".into(),
+        )
+        .unwrap();
+
+        focuscore_complete_task(id.clone(), "2026-12-03".into()).unwrap();
+        let next = focuscore_get_task(id).unwrap();
+        assert_eq!(next.scheduled_date.as_deref(), Some("2026-12-10"));
+    }
+
+    #[test]
+    fn completing_one_off_task_marks_it_done() {
+        let _db = open_test_db();
+        let id = focuscore_quick_add("One off".into(), Some("2026-12-03".into())).unwrap();
+        focuscore_complete_task(id.clone(), "2026-12-03".into()).unwrap();
+        let task = focuscore_get_task(id).unwrap();
+        assert_eq!(task.status, "done");
+    }
+
+    #[test]
     fn abi_set_task_status_marks_done() {
-        open_test_db();
+        let _db = open_test_db();
         let title = std::ffi::CString::new("abi status task").unwrap();
         let id = crate::abi::focuscore_quick_add(title.as_ptr(), std::ptr::null());
         assert!(!id.is_null());
@@ -338,7 +431,7 @@ mod tests {
 
     #[test]
     fn abi_list_tasks_json_round_trips() {
-        open_test_db();
+        let _db = open_test_db();
         let title = std::ffi::CString::new("abi list task").unwrap();
         let id = crate::abi::focuscore_quick_add(title.as_ptr(), std::ptr::null());
         assert!(!id.is_null());

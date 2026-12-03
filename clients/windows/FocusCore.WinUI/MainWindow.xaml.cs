@@ -19,9 +19,30 @@ public sealed class TaskItem
     [JsonPropertyName("title")] public string Title { get; set; } = string.Empty;
     [JsonPropertyName("status")] public string Status { get; set; } = "todo";
     [JsonPropertyName("sort_order")] public int SortOrder { get; set; }
+    [JsonPropertyName("repeat_rule")] public string RepeatRule { get; set; } = "none";
 
     [JsonIgnore]
     public string StatusText => Status == "done" ? "Done" : "To do";
+
+    [JsonIgnore]
+    public bool Done => Status == "done";
+
+    [JsonIgnore]
+    public string CompleteHint => Done ? "Mark as not done" : "Complete task";
+
+    [JsonIgnore]
+    public string RepeatLabel => RepeatRule switch
+    {
+        "daily" => "\u21BB Daily",
+        "weekdays" => "\u21BB Weekdays",
+        "weekly" => "\u21BB Weekly",
+        "monthly" => "\u21BB Monthly",
+        _ => string.Empty,
+    };
+
+    [JsonIgnore]
+    public Visibility RepeatVisibility =>
+        string.IsNullOrEmpty(RepeatLabel) ? Visibility.Collapsed : Visibility.Visible;
 
     [JsonIgnore]
     public string Marker => Status == "done" ? "\u2713" : "\u25CB";
@@ -45,6 +66,11 @@ public sealed partial class MainWindow : Window
         UpdateStatus(CoreService.Instance.RemainingSec);
         UpdateControls();
         LoadTasks();
+
+        // Per-user Start menu shortcut on first run; never prompts for admin.
+        SystemIntegration.EnsureStartMenuShortcut();
+        StartMenuButton.IsEnabled = !SystemIntegration.HasStartMenuShortcut();
+        AutostartToggle.IsChecked = SystemIntegration.IsAutostartEnabled();
     }
 
     /// <summary>Mica gives the window the same material as the rest of Windows 11.</summary>
@@ -167,6 +193,67 @@ public sealed partial class MainWindow : Window
         UpdateStatus(CoreService.Instance.RemainingSec);
     }
 
+    private void TaskCheck_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox check || check.Tag is not string id) return;
+        e.Handled = true;
+        var task = (TaskList.ItemsSource as IEnumerable<TaskItem>)?.FirstOrDefault(t => t.Id == id);
+        if (task == null) return;
+
+        if (check.IsChecked == true)
+        {
+            CoreService.Instance.CompleteTask(id, TodayString());
+        }
+        else
+        {
+            CoreService.Instance.SetTaskStatus(id, "todo");
+        }
+        LoadTasks();
+    }
+
+    private async void TaskDelete_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is not Button button || button.Tag is not string id) return;
+        var task = (TaskList.ItemsSource as IEnumerable<TaskItem>)?.FirstOrDefault(t => t.Id == id);
+        var dialog = new ContentDialog
+        {
+            XamlRoot = this.Content.XamlRoot,
+            Title = "Delete task?",
+            Content = task == null
+                ? "This task will be removed from your list."
+                : $"\u201C{task.Title}\u201D will be removed from your list.",
+            PrimaryButtonText = "Delete",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close,
+        };
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        {
+            CoreService.Instance.DeleteTask(id);
+            LoadTasks();
+        }
+    }
+
+    private void StartMenuButton_Click(object sender, RoutedEventArgs e)
+    {
+        var added = SystemIntegration.AddStartMenuShortcut();
+        SystemIntegration.SetStartMenuShortcutDisabled(!added);
+        StartMenuButton.IsEnabled = !added;
+        MessageText.Text = added
+            ? "Added FocusCore to the Start menu."
+            : "Could not add the Start menu shortcut.";
+    }
+
+    private void AutostartToggle_Click(object sender, RoutedEventArgs e)
+    {
+        var enabled = AutostartToggle.IsChecked == true;
+        SystemIntegration.SetAutostart(enabled);
+        AutostartToggle.IsChecked = SystemIntegration.IsAutostartEnabled();
+        MessageText.Text = enabled
+            ? "FocusCore will start with Windows."
+            : "FocusCore will no longer start with Windows.";
+    }
+
     private void StartButton_Click(object sender, RoutedEventArgs e)
     {
         if (CoreService.Instance.TimerIsPaused)
@@ -251,12 +338,18 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private static readonly string[] RepeatValues =
+        { "none", "daily", "weekdays", "weekly", "monthly" };
+
+    private string SelectedRepeatRule() =>
+        RepeatValues[Math.Clamp(QuickAddRepeat.SelectedIndex, 0, RepeatValues.Length - 1)];
+
     private void AddQuickTask()
     {
         var title = QuickAddBox.Text?.Trim();
         if (string.IsNullOrEmpty(title)) return;
 
-        var id = CoreService.Instance.QuickAdd(title, TodayString());
+        var id = CoreService.Instance.QuickAdd(title, TodayString(), SelectedRepeatRule());
         if (id == null)
         {
             MessageText.Text = "The native core is unavailable, so the task was not saved.";
@@ -266,6 +359,7 @@ public sealed partial class MainWindow : Window
         _selectedTaskId = id;
         _selectedTaskTitle = title;
         QuickAddBox.Text = string.Empty;
+        QuickAddRepeat.SelectedIndex = 0;
         MessageText.Text = $"Added \"{title}\". Press Start to focus.";
         LoadTasks();
         UpdateStatus(CoreService.Instance.RemainingSec);

@@ -348,6 +348,7 @@ pub extern "C" fn focuscore_quick_add(
         timebox_duration_min: None,
         reminder_enabled: true,
         sort_order: 0,
+        repeat_rule: "none".into(),
         created_at: now,
         updated_at: now,
         deleted_at: None,
@@ -359,6 +360,37 @@ pub extern "C" fn focuscore_quick_add(
             cstr.into_raw() as *const c_char
         }
         Err(_) => std::ptr::null::<c_char>(),
+    }
+}
+
+/// Quick-adds a task with an explicit recurrence rule. Same ownership and return
+/// conventions as `focuscore_quick_add`.
+#[no_mangle]
+pub extern "C" fn focuscore_quick_add_with_repeat(
+    title: *const c_char,
+    scheduled_date: *const c_char,
+    repeat_rule: *const c_char,
+) -> *const c_char {
+    let title = cstr_to_string(title);
+    let date = if scheduled_date.is_null() {
+        None
+    } else {
+        Some(cstr_to_string(scheduled_date))
+    };
+    let rule = cstr_to_string(repeat_rule);
+    match crate::focuscore_quick_add_with_repeat(title, date, rule) {
+        Ok(id) => to_c_string(id).into_raw() as *const c_char,
+        Err(_) => std::ptr::null::<c_char>(),
+    }
+}
+
+/// Completes a task. Repeating tasks advance to the next occurrence instead of
+/// closing; `today` is the caller's local `YYYY-MM-DD`. Returns 0 on success.
+#[no_mangle]
+pub extern "C" fn focuscore_complete_task(task_id: *const c_char, today: *const c_char) -> c_int {
+    match crate::focuscore_complete_task(cstr_to_string(task_id), cstr_to_string(today)) {
+        Ok(_) => 0,
+        Err(_) => 1,
     }
 }
 

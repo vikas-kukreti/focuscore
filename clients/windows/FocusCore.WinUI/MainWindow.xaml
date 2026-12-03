@@ -124,13 +124,16 @@
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock
+                                        <CheckBox
                                             Grid.Column="0"
-                                            Text="{Binding Marker}"
-                                            FontSize="14"
-                                            VerticalAlignment="Center"
-                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                            MinWidth="0"
+                                            Padding="0"
+                                            IsChecked="{Binding Done, Mode=OneWay}"
+                                            Click="TaskCheck_Click"
+                                            Tag="{Binding Id}"
+                                            ToolTipService.ToolTip="{Binding CompleteHint}" />
                                         <StackPanel Grid.Column="1" Spacing="1">
                                             <TextBlock
                                                 Text="{Binding Title}"
@@ -141,7 +144,22 @@
                                                 Text="{Binding StatusText}"
                                                 FontSize="12"
                                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                            <TextBlock
+                                                Text="{Binding RepeatLabel}"
+                                                FontSize="12"
+                                                Visibility="{Binding RepeatVisibility}"
+                                                Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
                                         </StackPanel>
+                                        <Button
+                                            Grid.Column="2"
+                                            Background="Transparent"
+                                            BorderThickness="0"
+                                            Padding="4"
+                                            Click="TaskDelete_Click"
+                                            Tag="{Binding Id}"
+                                            ToolTipService.ToolTip="Delete task">
+                                            <FontIcon Glyph="&#xE74D;" FontSize="12" />
+                                        </Button>
                                     </Grid>
                                 </DataTemplate>
                             </ListView.ItemTemplate>
@@ -178,6 +196,29 @@
                                 Style="{StaticResource AccentButtonStyle}"
                                 Click="AddButton_Click" />
                         </Grid>
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock
+                                Grid.Column="0"
+                                Text="Repeat"
+                                VerticalAlignment="Center"
+                                FontSize="12"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <ComboBox
+                                x:Name="QuickAddRepeat"
+                                Grid.Column="1"
+                                SelectedIndex="0"
+                                HorizontalAlignment="Stretch">
+                                <ComboBoxItem Content="No repeat" />
+                                <ComboBoxItem Content="Daily" />
+                                <ComboBoxItem Content="Weekdays" />
+                                <ComboBoxItem Content="Weekly" />
+                                <ComboBoxItem Content="Monthly" />
+                            </ComboBox>
+                        </Grid>
                         <TextBlock
                             x:Name="MessageText"
                             Text=""
@@ -208,6 +249,20 @@
                             Text="Left-click the tray icon  ·  Quick controls"
                             FontSize="13"
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,6,0,0">
+                            <Button
+                                x:Name="StartMenuButton"
+                                Content="Add to Start Menu"
+                                Click="StartMenuButton_Click" />
+                            <ToggleButton
+                                x:Name="AutostartToggle"
+                                Content="Start with Windows"
+                                Click="AutostartToggle_Click" />
+                        </StackPanel>
+                        <TextBlock
+                            Text="Both are per-user and need no administrator rights."
+                            FontSize="12"
+                            Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
                     </StackPanel>
                 </Border>
             </StackPanel>

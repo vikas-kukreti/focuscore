@@ -35,6 +35,7 @@ import com.focuscore.MainActivity
 import com.focuscore.R
 import com.focuscore.data.TaskStore
 import com.focuscore.data.TimerStore
+import com.focuscore.model.RepeatRules
 import com.focuscore.model.Task
 import com.focuscore.model.TimerUiState
 
@@ -172,6 +173,10 @@ private fun TaskRow(
                 style = if (task.done) metaStyle else bodyStyle,
                 maxLines = 1,
             )
+            val repeat = RepeatRules.badge(task.repeatRule)
+            if (repeat.isNotEmpty() && !task.done) {
+                Text(repeat, style = metaStyle, maxLines = 1)
+            }
             if (task.notes.isNotBlank() && !task.done) {
                 Text(task.notes, style = metaStyle, maxLines = 1)
             }

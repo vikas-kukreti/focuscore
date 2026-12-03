@@ -125,14 +125,17 @@ public sealed class CoreService : IDisposable
     public int RemainingSec => _last.remaining_sec;
 
     /// <summary>Quick-add a top-level task. Returns the new task id, or null on failure.</summary>
-    public string? QuickAdd(string title, string? scheduledDate = null)
+    public string? QuickAdd(string title, string? scheduledDate = null, string repeatRule = "none")
     {
         if (!_nativeReady) return null;
         IntPtr titlePtr = StringToUtf8Ptr(title ?? "");
         IntPtr datePtr = scheduledDate == null ? IntPtr.Zero : StringToUtf8Ptr(scheduledDate);
+        IntPtr rulePtr = StringToUtf8Ptr(repeatRule);
         try
         {
-            IntPtr idPtr = Native.focuscore_quick_add(titlePtr, datePtr);
+            IntPtr idPtr = repeatRule == "none"
+                ? Native.focuscore_quick_add(titlePtr, datePtr)
+                : Native.focuscore_quick_add_with_repeat(titlePtr, datePtr, rulePtr);
             string? id = PtrToString(idPtr);
             if (idPtr != IntPtr.Zero) Native.focuscore_string_free(idPtr); // returned CString is owned by the caller
             return string.IsNullOrEmpty(id) ? null : id;
@@ -141,6 +144,53 @@ public sealed class CoreService : IDisposable
         {
             FreeString(titlePtr);
             FreeString(datePtr);
+            FreeString(rulePtr);
+        }
+    }
+
+    /// <summary>Soft-deletes a task through the core.</summary>
+    public bool DeleteTask(string taskId)
+    {
+        if (!_nativeReady) return false;
+        IntPtr idPtr = StringToUtf8Ptr(taskId);
+        try { return Native.focuscore_delete_task(idPtr) == 0; }
+        finally { FreeString(idPtr); }
+    }
+
+    /// <summary>Sets a task status directly ("todo" / "done").</summary>
+    public bool SetTaskStatus(string taskId, string status)
+    {
+        if (!_nativeReady) return false;
+        IntPtr idPtr = StringToUtf8Ptr(taskId);
+        IntPtr statusPtr = StringToUtf8Ptr(status);
+        try
+        {
+            return Native.focuscore_set_task_status(idPtr, statusPtr) == 0;
+        }
+        finally
+        {
+            FreeString(idPtr);
+            FreeString(statusPtr);
+        }
+    }
+
+    /// <summary>
+    /// Completes a task. Repeating tasks advance to their next occurrence and stay
+    /// open; one-off tasks are marked done. `today` is the local YYYY-MM-DD.
+    /// </summary>
+    public bool CompleteTask(string taskId, string today)
+    {
+        if (!_nativeReady) return false;
+        IntPtr idPtr = StringToUtf8Ptr(taskId);
+        IntPtr todayPtr = StringToUtf8Ptr(today);
+        try
+        {
+            return Native.focuscore_complete_task(idPtr, todayPtr) == 0;
+        }
+        finally
+        {
+            FreeString(idPtr);
+            FreeString(todayPtr);
         }
     }
 
@@ -308,6 +358,19 @@ internal static class Native
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     public static extern IntPtr focuscore_list_tasks_json(IntPtr scheduledDate);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern IntPtr focuscore_quick_add_with_repeat(
+        IntPtr title, IntPtr scheduledDate, IntPtr repeatRule);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int focuscore_complete_task(IntPtr taskId, IntPtr today);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int focuscore_set_task_status(IntPtr taskId, IntPtr status);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int focuscore_delete_task(IntPtr taskId);
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     public static extern TimerState focuscore_timer_state();

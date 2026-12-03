@@ -11,6 +11,7 @@ struct MenuBarView: View {
     @EnvironmentObject var coordinator: PopoverCoordinator
 
     @State private var quickAddTitle = ""
+    @State private var quickAddRepeat = "none"
     @State private var scope: TaskScope = .today
     @State private var showingSettings = false
     @State private var tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
@@ -273,6 +274,8 @@ struct MenuBarView: View {
                         } onToggle: {
                             let done = task.status != "done"
                             Task { await service.setDone(task: task, done: done) }
+                        } onDelete: {
+                            Task { await service.deleteTask(task: task) }
                         }
                     }
                 }
@@ -312,6 +315,7 @@ struct MenuBarView: View {
                 TextField("Quick-add a task", text: $quickAddTitle)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit { addTask() }
+                RepeatMenu(selected: $quickAddRepeat)
                 Button {
                     addTask()
                 } label: {
@@ -331,8 +335,9 @@ struct MenuBarView: View {
     private func addTask() {
         let title = quickAddTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return }
-        service.quickAdd(title: title)
+        service.quickAdd(title: title, repeatRule: quickAddRepeat)
         quickAddTitle = ""
+        quickAddRepeat = "none"
     }
 
     // MARK: Footer
@@ -405,6 +410,7 @@ private struct TaskRow: View {
     let task: TaskModel
     let onFocus: () -> Void
     let onToggle: () -> Void
+    let onDelete: () -> Void
 
     private var isDone: Bool { task.status == "done" }
 
@@ -454,10 +460,17 @@ private struct TaskRow: View {
                 .fill(Color.primary.opacity(0.025))
         )
         .contentShape(Rectangle())
+        .contextMenu {
+            Button(role: .destructive, action: onDelete) {
+                Label("Delete task", systemImage: "trash")
+            }
+        }
     }
 
     private var detailText: String? {
         var parts: [String] = []
+        let repeatLabel = RepeatMenu.label(for: task.repeatRule)
+        if !repeatLabel.isEmpty { parts.append(repeatLabel) }
         if let startMin = task.timeboxStartMin {
             parts.append(String(format: "%d:%02d", startMin / 60, startMin % 60)
                 + (task.timeboxDurationMin.map { " · \($0) min" } ?? ""))
@@ -467,5 +480,51 @@ private struct TaskRow: View {
             parts.append(day.formatted(date: .abbreviated, time: .omitted))
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+}
+
+
+// MARK: - Recurrence picker
+
+/// Compact menu-style repeat picker shared by the quick-add row (and available
+/// for future task detail edits).
+private struct RepeatMenu: View {
+    @Binding var selected: String
+
+    static let options = ["none", "daily", "weekdays", "weekly", "monthly"]
+
+    static func label(for rule: String) -> String {
+        switch rule {
+        case "daily": return "\u{21BB} Daily"
+        case "weekdays": return "\u{21BB} Weekdays"
+        case "weekly": return "\u{21BB} Weekly"
+        case "monthly": return "\u{21BB} Monthly"
+        default: return ""
+        }
+    }
+
+    var body: some View {
+        Menu {
+            ForEach(Self.options, id: \.self) { rule in
+                Button {
+                    selected = rule
+                } label: {
+                    if selected == rule {
+                        Label(rule == "none" ? "No repeat" : String(Self.label(for: rule).dropFirst(2)),
+                              systemImage: "checkmark")
+                    } else {
+                        Text(rule == "none" ? "No repeat" : String(Self.label(for: rule).dropFirst(2)))
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: "repeat")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(selected == "none" ? Color.secondary : Color.accentColor)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(selected == "none" ? "Repeat: none" : "Repeat: " + String(Self.label(for: selected).dropFirst(2)))
     }
 }

@@ -11,6 +11,7 @@ struct SyncSettingsView: View {
     @State private var message: String?
     @State private var messageIsError = false
     @State private var isSyncing = false
+    @State private var launchAtLogin = LaunchAgent.isEnabled
 
     private var trimmedURL: String { url.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var trimmedToken: String { token.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -30,11 +31,35 @@ struct SyncSettingsView: View {
                     .font(.system(size: 26))
                     .foregroundStyle(Color.accentColor)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Sync")
+                    Text("Settings")
                         .font(.headline)
-                    Text("Optional. Tasks stay on this Mac until you connect a server.")
+                    Text("FocusCore is local-first. Sync is optional.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
+                }
+            }
+
+            Divider()
+
+            Toggle(isOn: $launchAtLogin) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Launch at login")
+                        .font(.callout)
+                    Text("Adds a per-user LaunchAgent (no admin required).")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .toggleStyle(.switch)
+            .onChange(of: launchAtLogin) { enabled in
+                do {
+                    try LaunchAgent.setEnabled(enabled)
+                    message = enabled ? "Added to login items." : "Removed from login items."
+                    messageIsError = false
+                } catch {
+                    launchAtLogin = LaunchAgent.isEnabled
+                    message = error.localizedDescription
+                    messageIsError = true
                 }
             }
 

@@ -2,6 +2,10 @@
 
 use serde::{Deserialize, Serialize};
 
+pub fn default_repeat_rule() -> String {
+    "none".to_string()
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Task {
     pub id: String,
@@ -14,6 +18,9 @@ pub struct Task {
     pub timebox_duration_min: Option<i32>,
     pub reminder_enabled: bool,
     pub sort_order: i32,
+    /// `none` | `daily` | `weekdays` | `weekly` | `monthly`
+    #[serde(default = "default_repeat_rule")]
+    pub repeat_rule: String,
     pub created_at: i64,
     pub updated_at: i64,
     pub deleted_at: Option<i64>,

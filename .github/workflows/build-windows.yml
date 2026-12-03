@@ -58,6 +58,23 @@ jobs:
           if (-not (Test-Path $src)) { throw "focuscore.dll was not downloaded" }
           Move-Item $src $dst -Force
           Get-Item $dst | Format-List FullName,Length
+      - name: Stage MSVC runtime for the single-file bundle
+        shell: pwsh
+        run: |
+          # The native core is compiled against the dynamic CRT. Place the
+          # redistributable DLLs in the project before publish so they are
+          # embedded into FocusCore.exe instead of shipping loose files.
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -property installationPath
+          if (-not $vs) { throw "vswhere could not locate Visual Studio" }
+          $crt = Get-ChildItem (Join-Path $vs "VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT") -Directory -ErrorAction SilentlyContinue |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $crt) { throw "MSVC runtime redistributable not found under $vs" }
+          $dest = "focuscore\clients\windows\FocusCore.WinUI"
+          foreach ($name in "vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll") {
+            $file = Join-Path $crt.FullName $name
+            if (Test-Path $file) { Copy-Item $file $dest -Force }
+          }
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "11.0.x"
@@ -73,53 +90,29 @@ jobs:
             Where-Object { $_.FullName -match 'publish' } |
             Select-Object -First 1
           if (-not $exe) { throw "FocusCore.exe not found in publish output" }
-          $native = Join-Path $exe.DirectoryName "focuscore_native.dll"
-          if (-not (Test-Path $native)) {
-            throw "focuscore_native.dll not found next to FocusCore.exe"
+          $size = (Get-Item $exe).Length
+          if ($size -lt 20MB) {
+            throw "FocusCore.exe looks too small for a single-file bundle: $size bytes"
           }
-          $nativeSize = (Get-Item $native).Length
-          if ($nativeSize -lt 1MB) {
-            throw "focuscore_native.dll looks wrong: $nativeSize bytes"
+          # The single-file manifest embeds these paths; if they are missing from
+          # the bundle the app cannot load the native core, PRI or WinAppSDK.
+          $bytes = [IO.File]::ReadAllBytes($exe.FullName)
+          $text = [Text.Encoding]::ASCII.GetString($bytes)
+          foreach ($needle in "focuscore_native.dll", "FocusCore.pri", "Microsoft.ui.xaml.dll", "vcruntime140.dll") {
+            if ($text.IndexOf($needle) -lt 0) {
+              throw "FocusCore.exe does not embed $needle"
+            }
           }
-          # Unpackaged WinUI publishes its compiled XAML in FocusCore.pri. Without
-          # it the app throws while loading MainWindow.xaml and exits on launch.
-          $pri = Join-Path $exe.DirectoryName "FocusCore.pri"
-          if (-not (Test-Path $pri)) {
-            throw "FocusCore.pri not found next to FocusCore.exe"
+          $version = (Get-Item $exe).VersionInfo
+          if ($version.FileVersion -notmatch '^0\.3\.1') {
+            throw "unexpected FileVersion: $($version.FileVersion)"
           }
-          $priSize = (Get-Item $pri).Length
-          if ($priSize -lt 512) {
-            throw "FocusCore.pri looks wrong: $priSize bytes"
-          }
-          # Confirm the compiled MainWindow XAML is actually inside the PRI, not
-          # just that some index file exists.
-          $makepri = Get-ChildItem "$env:USERPROFILE\.nuget\packages\microsoft.windows.sdk.buildtools\*\bin\*\x86\makepri.exe" -ErrorAction SilentlyContinue |
-            Sort-Object FullName -Descending | Select-Object -First 1
-          if (-not $makepri) { throw "makepri.exe not found in the NuGet package cache" }
-          $priDump = Join-Path $env:RUNNER_TEMP "focuscore.pri.xml"
-          & $makepri.FullName Dump -IndexFile $pri -OutputFile $priDump -Overwrite | Out-Null
-          if (-not (Select-String -Path $priDump -Pattern "MainWindow" -Quiet)) {
-            throw "FocusCore.pri does not index MainWindow"
-          }
-          "PUBLISH_DIR=$($exe.DirectoryName)" >> $env:GITHUB_ENV
-          Get-Item $exe, $native, $pri | Format-Table FullName,Length
-      - name: Bundle the MSVC runtime
-        shell: pwsh
-        run: |
-          # focuscore_native.dll contains SQLite's C code, which is compiled
-          # against the dynamic CRT. Ship the matching redistributable DLLs so
-          # the app also runs on machines without the VC++ redist installed.
-          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          $vs = & $vswhere -latest -products * -property installationPath
-          if (-not $vs) { throw "vswhere could not locate Visual Studio" }
-          $crt = Get-ChildItem (Join-Path $vs "VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT") -Directory -ErrorAction SilentlyContinue |
-            Sort-Object FullName -Descending | Select-Object -First 1
-          if (-not $crt) { throw "MSVC runtime redistributable not found under $vs" }
-          Copy-Item (Join-Path $crt.FullName "*.dll") $env:PUBLISH_DIR -Force
-          Get-ChildItem $env:PUBLISH_DIR -Filter "vcruntime*.dll" | Format-Table Name,Length
+          "EXE_PATH=$($exe.FullName)" >> $env:GITHUB_ENV
+          Get-Item $exe | Format-List FullName,Length,VersionInfo
+
       - uses: actions/upload-artifact@v7
         with:
           name: focuscore-windows-app
-          path: ${{ env.PUBLISH_DIR }}
+          path: ${{ env.EXE_PATH }}
           retention-days: 30
           if-no-files-found: error

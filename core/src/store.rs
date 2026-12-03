@@ -32,8 +32,8 @@ impl Store {
         self.conn().execute(
             "INSERT INTO tasks (id, parent_id, title, notes, status, scheduled_date, \
              timebox_start_min, timebox_duration_min, reminder_enabled, sort_order, \
-             created_at, updated_at, deleted_at, is_dirty)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,NULL,1)",
+             repeat_rule, created_at, updated_at, deleted_at, is_dirty)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,NULL,1)",
             params![
                 task.id,
                 task.parent_id,
@@ -45,6 +45,7 @@ impl Store {
                 task.timebox_duration_min,
                 task.reminder_enabled as i32,
                 task.sort_order,
+                task.repeat_rule,
                 task.created_at,
                 task.updated_at,
             ],
@@ -57,15 +58,16 @@ impl Store {
         let (sql, params) = match scheduled_date {
             Some(d) => (
                 "SELECT id, parent_id, title, notes, status, scheduled_date, timebox_start_min, \
-                 timebox_duration_min, reminder_enabled, sort_order, created_at, updated_at, \
-                 deleted_at FROM tasks WHERE scheduled_date = ?1 AND (deleted_at IS NULL) \
+                 timebox_duration_min, reminder_enabled, sort_order, repeat_rule, created_at, \
+                 updated_at, deleted_at FROM tasks WHERE scheduled_date = ?1 AND (deleted_at IS NULL) \
                  ORDER BY sort_order, created_at",
                 vec![d.to_string()],
             ),
             None => (
                 "SELECT id, parent_id, title, notes, status, scheduled_date, timebox_start_min, \
-                 timebox_duration_min, reminder_enabled, sort_order, created_at, updated_at, \
-                 deleted_at FROM tasks WHERE (deleted_at IS NULL) ORDER BY sort_order, created_at",
+                 timebox_duration_min, reminder_enabled, sort_order, repeat_rule, created_at, \
+                 updated_at, deleted_at FROM tasks WHERE (deleted_at IS NULL) \
+                 ORDER BY sort_order, created_at",
                 vec![],
             ),
         };
@@ -82,9 +84,10 @@ impl Store {
                 timebox_duration_min: r.get(7)?,
                 reminder_enabled: r.get::<_, i32>(8)? != 0,
                 sort_order: r.get(9)?,
-                created_at: r.get(10)?,
-                updated_at: r.get(11)?,
-                deleted_at: r.get(12)?,
+                repeat_rule: r.get(10)?,
+                created_at: r.get(11)?,
+                updated_at: r.get(12)?,
+                deleted_at: r.get(13)?,
             })
         })?;
         let mut out = Vec::new();
@@ -98,8 +101,8 @@ impl Store {
         let conn = self.conn();
         let result: Result<Task, rusqlite::Error> = conn.query_row(
             "SELECT id, parent_id, title, notes, status, scheduled_date, timebox_start_min, \
-             timebox_duration_min, reminder_enabled, sort_order, created_at, updated_at, \
-             deleted_at FROM tasks WHERE id = ?1",
+             timebox_duration_min, reminder_enabled, sort_order, repeat_rule, created_at, \
+             updated_at, deleted_at FROM tasks WHERE id = ?1",
             params![id],
             |r| {
                 Ok(Task {
@@ -113,9 +116,10 @@ impl Store {
                     timebox_duration_min: r.get(7)?,
                     reminder_enabled: r.get::<_, i32>(8)? != 0,
                     sort_order: r.get(9)?,
-                    created_at: r.get(10)?,
-                    updated_at: r.get(11)?,
-                    deleted_at: r.get(12)?,
+                    repeat_rule: r.get(10)?,
+                    created_at: r.get(11)?,
+                    updated_at: r.get(12)?,
+                    deleted_at: r.get(13)?,
                 })
             },
         );
@@ -131,7 +135,8 @@ impl Store {
         self.conn().execute(
             "UPDATE tasks SET title = ?2, notes = ?3, status = ?4, scheduled_date = ?5, \
              timebox_start_min = ?6, timebox_duration_min = ?7, reminder_enabled = ?8, \
-             sort_order = ?9, updated_at = ?10, deleted_at = ?11, is_dirty = 1 WHERE id = ?1",
+             sort_order = ?9, repeat_rule = ?10, updated_at = ?11, deleted_at = ?12, \
+             is_dirty = 1 WHERE id = ?1",
             params![
                 task.id,
                 task.title,
@@ -142,6 +147,7 @@ impl Store {
                 task.timebox_duration_min,
                 task.reminder_enabled as i32,
                 task.sort_order,
+                task.repeat_rule,
                 now,
                 task.deleted_at,
             ],
@@ -241,9 +247,10 @@ impl Store {
                 timebox_duration_min: r.get(7)?,
                 reminder_enabled: r.get::<_, i32>(8)? != 0,
                 sort_order: r.get(9)?,
-                created_at: r.get(10)?,
-                updated_at: r.get(11)?,
-                deleted_at: r.get(12)?,
+                repeat_rule: r.get(10)?,
+                created_at: r.get(11)?,
+                updated_at: r.get(12)?,
+                deleted_at: r.get(13)?,
             })
         })?;
         let mut out = Vec::new();
