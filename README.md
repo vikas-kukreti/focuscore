@@ -43,15 +43,15 @@ See `.github/workflows/`. Releases attach platform artifacts; download from the
 
 ## Download
 
-Latest release: **v0.2.0**
+Latest release: **v0.3.0**
 
 | Platform | Download |
 |---|---|
-| Android (7.0+) | [FocusCore-0.2.0-release.apk](https://github.com/vikas-kukreti/focuscore/releases/download/v0.2.0/FocusCore-0.2.0-release.apk) |
-| Windows x64 | [FocusCore-0.2.0-windows-x64.zip](https://github.com/vikas-kukreti/focuscore/releases/download/v0.2.0/FocusCore-0.2.0-windows-x64.zip) |
-| macOS 13+ (universal) | [FocusCore-0.2.0-macos.dmg](https://github.com/vikas-kukreti/focuscore/releases/download/v0.2.0/FocusCore-0.2.0-macos.dmg) |
+| Android (7.0+) | [FocusCore-0.3.0-release.apk](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.0/FocusCore-0.3.0-release.apk) |
+| Windows x64 | [FocusCore-0.3.0-windows-x64.zip](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.0/FocusCore-0.3.0-windows-x64.zip) |
+| macOS 13+ (universal) | [FocusCore-0.3.0-macos.dmg](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.0/FocusCore-0.3.0-macos.dmg) |
 
-Checksums are listed in the [release notes](https://github.com/vikas-kukreti/focuscore/releases/tag/v0.2.0).
+Checksums are listed in the [release notes](https://github.com/vikas-kukreti/focuscore/releases/tag/v0.3.0).
 
 ## License
 
