@@ -168,11 +168,12 @@ jobs:
 
       - name: Verify DMG
         run: |
-          set -euo pipefail
+          set -euxo pipefail
           test -f dmg/FocusCore.dmg
           ls -lh dmg/FocusCore.dmg
 
-          hdiutil attach dmg/FocusCore.dmg -nobrowse -readonly >/dev/null
+          hdiutil attach dmg/FocusCore.dmg -nobrowse -readonly
+          ls -la /Volumes/FocusCore
           test -d /Volumes/FocusCore/FocusCore.app
           test -L /Volumes/FocusCore/Applications
           test "$(readlink /Volumes/FocusCore/Applications)" = "/Applications"
