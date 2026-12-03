@@ -82,7 +82,7 @@ jobs:
       - name: Restore
         run: msbuild focuscore\clients\windows\FocusCore.WinUI\FocusCore.WinUI.csproj /t:Restore /p:Configuration=Release /p:RuntimeIdentifier=win-x64
       - name: Build WinUI 3 app (Publish)
-        run: msbuild focuscore\clients\windows\FocusCore.WinUI\FocusCore.WinUI.csproj /t:Publish /p:Configuration=Release /p:Platform=x64 /p:RuntimeIdentifier=win-x64
+        run: msbuild focuscore\clients\windows\FocusCore.WinUI\FocusCore.WinUI.csproj /t:Publish /p:Configuration=Release /p:Platform=x64 /p:RuntimeIdentifier=win-x64 /p:SelfContained=false /p:PublishSelfContained=false /p:WindowsAppSDKSelfContained=false /p:EnableCompressionInSingleFile=false
       - name: Verify publish output
         shell: pwsh
         run: |
@@ -91,6 +91,11 @@ jobs:
             Select-Object -First 1
           if (-not $exe) { throw "FocusCore.exe not found in publish output" }
           $size = (Get-Item $exe).Length
+          "Publish contents (largest first):"
+          Get-ChildItem (Split-Path $exe.FullName) -Recurse -File |
+            Sort-Object Length -Descending |
+            Select-Object -First 30 FullName,Length |
+            Format-Table -AutoSize | Out-String | Write-Host
           if ($size -gt 10MB) {
             throw "FocusCore.exe exceeds the 10 MB target: $size bytes"
           }
