@@ -5,6 +5,7 @@ import Foundation
 /// A hundred in each list keeps the app from feeling repetitive without adding
 /// meaningfully to binary size. Selection is random per appearance and never
 /// repeats the previous quote in the same session.
+@MainActor
 enum Quotes {
     private static var lastBreakIndex = -1
     private static var lastEndIndex = -1

@@ -136,6 +136,9 @@ public sealed class CoreService : IDisposable
     /// <summary>True when no work/break session is active.</summary>
     public bool TimerIsIdle => _last.kind == (int)TimerStateKind.Idle;
 
+    /// <summary>True while the current session is a break.</summary>
+    public bool TimerIsBreak => PtrToString(_last.phase) == "break";
+
     /// <summary>True when the timer is paused.</summary>
     public bool TimerIsPaused => _last.kind == (int)TimerStateKind.Paused;
 

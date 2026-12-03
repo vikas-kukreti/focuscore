@@ -6,6 +6,17 @@ daily timeboxing, and task-linked Pomodoro/time tracking.
 **Local-first, zero WebViews.** Every client uses native OS UI toolkits
 (<40 MB idle RAM, near-zero idle CPU).
 
+### Timer and breaks
+
+- A five-second **Get ready** countdown starts every fresh Pomodoro.
+- Choose **No breaks**, **5 minutes**, or **10 minutes**. Work rolls into the
+  break automatically, then back to idle when the break ends.
+- Break and session-end moments get a large above-windows celebration with a
+  rotating quote, plus a native notification.
+- With an optional sync server configured, the live work/break state follows
+  you across Android, macOS, and Windows. Remaining time is derived from shared
+  timestamps, so a break started on the laptop appears on the phone.
+
 ```
 core/              Rust shared library (SQLite, timer engine, sync client)
 server/            Go single-binary REST sync server + SQLite
@@ -43,15 +54,15 @@ See `.github/workflows/`. Releases attach platform artifacts; download from the
 
 ## Download
 
-Latest release: **v0.3.1**
+Latest release: **v0.3.2**
 
 | Platform | Download |
 |---|---|
-| Android (7.0+) | [FocusCore-0.3.1-release.apk](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.1/FocusCore-0.3.1-release.apk) |
-| Windows x64 | [FocusCore-0.3.1-windows-x64.exe](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.1/FocusCore-0.3.1-windows-x64.exe) |
-| macOS 13+ (universal) | [FocusCore-0.3.1-macos.dmg](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.1/FocusCore-0.3.1-macos.dmg) |
+| Android (7.0+) | [FocusCore-0.3.2-release.apk](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.2/FocusCore-0.3.2-release.apk) |
+| Windows x64 | [FocusCore-0.3.2-windows-x64.exe](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.2/FocusCore-0.3.2-windows-x64.exe) |
+| macOS 13+ (universal) | [FocusCore-0.3.2-macos.dmg](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.2/FocusCore-0.3.2-macos.dmg) |
 
-Checksums are listed in the [release notes](https://github.com/vikas-kukreti/focuscore/releases/tag/v0.3.1).
+Checksums are listed in the [release notes](https://github.com/vikas-kukreti/focuscore/releases/tag/v0.3.2).
 
 ## License
 

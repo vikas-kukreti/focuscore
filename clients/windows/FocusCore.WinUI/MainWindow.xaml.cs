@@ -170,7 +170,7 @@ public sealed partial class MainWindow : Window
         var starting = st.kind == (int)TimerStateKind.Starting;
         var running = CoreService.Instance.TimerIsRunning;
         var paused = CoreService.Instance.TimerIsPaused;
-        var isBreak = st.phase == "break" && !CoreService.Instance.TimerIsIdle;
+        var isBreak = CoreService.Instance.TimerIsBreak && !CoreService.Instance.TimerIsIdle;
         var safe = Math.Max(0, starting ? st.starting_sec : remainingSec);
 
         // A fresh/idle timer reports 0 from the core; show the full session
