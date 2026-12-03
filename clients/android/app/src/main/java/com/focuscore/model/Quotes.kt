@@ -106,7 +106,8 @@ object Quotes {
         "You are doing great. Now do nothing for a bit.",
         "Walk away from the problem. You will come back taller.",
         "Break time. No thinking about work. That is the whole job.",
-        "Go find the nearest patch of green and stare at it."
+        "Go find the nearest patch of green and stare at it.",
+        "Take the scenic route back. The timer can hold the door."
     )
 
     val endQuotes: List<String> = listOf(
@@ -209,8 +210,6 @@ object Quotes {
         "Round complete. Stretch, hydrate, and return casually.",
         "You focused. The rest is momentum.",
         "Timer complete. Go be unreasonably pleased with yourself.",
-        "That is the session. Go take a lap.",
-        "Done. The productivity gods have accepted your offering.",
         "Focus complete. Now go do absolutely nothing for five minutes."
     )
 

@@ -12,9 +12,9 @@
     <WindowsPackageType>None</WindowsPackageType>
     <EnableXamlDiagnostics>false</EnableXamlDiagnostics>
     <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
-    <Version>0.3.2</Version>
-    <FileVersion>0.3.2.0</FileVersion>
-    <AssemblyVersion>0.3.2.0</AssemblyVersion>
+    <Version>0.3.3</Version>
+    <FileVersion>0.3.3.0</FileVersion>
+    <AssemblyVersion>0.3.3.0</AssemblyVersion>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <SelfContained>true</SelfContained>
