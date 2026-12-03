@@ -66,14 +66,12 @@ Checksums are listed in the [release notes](https://github.com/vikas-kukreti/foc
 
 ### Windows prerequisites
 
-The Windows download is a small framework-dependent executable. Install these
-once before launching it on a clean PC:
-
-- [.NET 11 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/11.0)
-- [Windows App SDK 2.7 Runtime](https://learn.microsoft.com/windows/apps/windows-app-sdk/downloads)
-
-Most Windows 10 and 11 development machines already have them. Without them the
-app shows a runtime-missing message instead of starting.
+The Windows download is a small framework-dependent executable. Install the
+[.NET 11 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/11.0)
+once before launching it on a clean PC. There is no Windows App SDK, ONNX, or
+DirectML requirement. Most Windows 10 and 11 development machines already have
+the .NET Desktop Runtime; without it Windows shows the standard install prompt
+instead of starting.
 
 ## License
 
