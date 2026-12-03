@@ -133,14 +133,6 @@ jobs:
           done
           [ -d "$MOUNT_DIR" ] || { echo "DMG volume did not mount"; exit 1; }
 
-          # Give the mounted volume the app icon in Finder. Doing this after
-          # mounting is what persists it inside the image (the flag is stored on
-          # the volume root itself).
-          cp -v "$ICNS" "$MOUNT_DIR/.VolumeIcon.icns"
-          SetFile -a C "$MOUNT_DIR" 2>/dev/null || true
-          sync
-          ls -la "$MOUNT_DIR"
-
           # Finder writes .DS_Store when the window closes; that file is what
           # gives the disk its icon positions, size and background.
           osascript <<'APPLESCRIPT'
@@ -166,6 +158,14 @@ jobs:
           APPLESCRIPT
           sync
           sleep 1
+
+          # Give the volume the app icon in Finder. This is written after the
+          # Finder window has been configured and closed, because closing the
+          # window otherwise removes an icon file that has no custom-icon flag.
+          cp -v "$ICNS" "$MOUNT_DIR/.VolumeIcon.icns"
+          SetFile -a C "$MOUNT_DIR" 2>/dev/null || true
+          sync
+          ls -la "$MOUNT_DIR"
 
           hdiutil detach "$MOUNT_DIR" -force >/dev/null
           hdiutil convert "$RW_DMG" -format UDZO -o "$DMG_DIR/FocusCore.dmg" >/dev/null
