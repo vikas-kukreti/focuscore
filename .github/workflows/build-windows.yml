@@ -104,8 +104,13 @@ jobs:
             }
           }
           $version = (Get-Item $exe).VersionInfo
-          if ($version.FileVersion -notmatch '^0\.3\.1') {
-            throw "unexpected FileVersion: $($version.FileVersion)"
+          $project = [xml](Get-Content "focuscore\clients\windows\FocusCore.WinUI\FocusCore.WinUI.csproj")
+          $expected = @($project.Project.PropertyGroup.Version) |
+            Where-Object { $_ } |
+            Select-Object -First 1
+          if (-not $expected) { throw "csproj has no Version property" }
+          if ($version.FileVersion -notmatch "^$([regex]::Escape($expected))") {
+            throw "unexpected FileVersion: $($version.FileVersion), expected $expected"
           }
           "EXE_PATH=$($exe.FullName)" >> $env:GITHUB_ENV
           Get-Item $exe | Format-List FullName,Length,VersionInfo
