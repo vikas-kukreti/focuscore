@@ -196,7 +196,6 @@ public sealed partial class MainWindow : Window
     private void TaskCheck_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not CheckBox check || check.Tag is not string id) return;
-        e.Handled = true;
         var task = (TaskList.ItemsSource as IEnumerable<TaskItem>)?.FirstOrDefault(t => t.Id == id);
         if (task == null) return;
 
@@ -213,7 +212,6 @@ public sealed partial class MainWindow : Window
 
     private async void TaskDelete_Click(object sender, RoutedEventArgs e)
     {
-        e.Handled = true;
         if (sender is not Button button || button.Tag is not string id) return;
         var task = (TaskList.ItemsSource as IEnumerable<TaskItem>)?.FirstOrDefault(t => t.Id == id);
         var dialog = new ContentDialog
