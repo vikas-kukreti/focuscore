@@ -80,7 +80,7 @@ jobs:
           dotnet-version: "11.0.x"
       - uses: microsoft/setup-msbuild@v3
       - name: Restore
-        run: msbuild focuscore\clients\windows\FocusCore.WinUI\FocusCore.WinUI.csproj /t:Restore /p:Configuration=Release /p:RuntimeIdentifier=win-x64
+        run: msbuild focuscore\clients\windows\FocusCore.WinUI\FocusCore.WinUI.csproj /t:Restore /p:Configuration=Release /p:RuntimeIdentifier=win-x64 /p:SelfContained=false /p:PublishSelfContained=false /p:WindowsAppSDKSelfContained=false
       - name: Build WinUI 3 app (Publish)
         run: msbuild focuscore\clients\windows\FocusCore.WinUI\FocusCore.WinUI.csproj /t:Publish /p:Configuration=Release /p:Platform=x64 /p:RuntimeIdentifier=win-x64 /p:SelfContained=false /p:PublishSelfContained=false /p:WindowsAppSDKSelfContained=false /p:EnableCompressionInSingleFile=false
       - name: Verify publish output
@@ -94,8 +94,8 @@ jobs:
           "Publish contents (largest first):"
           Get-ChildItem (Split-Path $exe.FullName) -Recurse -File |
             Sort-Object Length -Descending |
-            Select-Object -First 30 FullName,Length |
-            Format-Table -AutoSize | Out-String | Write-Host
+            Select-Object -First 40 |
+            ForEach-Object { Write-Host ("{0,12} {1}" -f $_.Length, $_.FullName) }
           if ($size -gt 10MB) {
             throw "FocusCore.exe exceeds the 10 MB target: $size bytes"
           }
