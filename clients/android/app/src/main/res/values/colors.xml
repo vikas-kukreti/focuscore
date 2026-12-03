@@ -4,4 +4,5 @@
     <color name="focuscore_surface">#FFFFFF</color>
     <color name="focuscore_on_background">#1A1B21</color>
     <color name="focuscore_on_surface_variant">#47464F</color>
+    <color name="focuscore_icon_background">#5B5BD6</color>
 </resources>

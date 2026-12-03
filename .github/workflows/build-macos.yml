@@ -85,6 +85,9 @@ jobs:
           STAGE="$RUNNER_TEMP/focuscore-dmg-stage"
           RW_DMG="$RUNNER_TEMP/FocusCore-rw.dmg"
           MOUNT_DIR="/Volumes/FocusCore"
+          BG1="assets/generated/dmg-background.png"
+          BG2="assets/generated/dmg-background@2x.png"
+          ICNS="clients/macos/Assets/FocusCore.icns"
 
           rm -rf "$STAGE"
           mkdir -p "$STAGE"
@@ -93,9 +96,10 @@ jobs:
           cp "$APP_PATH" "$APP_BUNDLE/Contents/MacOS/FocusCore"
           chmod +x "$APP_BUNDLE/Contents/MacOS/FocusCore"
           cp "clients/macos/Sources/FocusCore/Info.plist" "$APP_BUNDLE/Contents/Info.plist"
+          cp "$ICNS" "$APP_BUNDLE/Contents/Resources/FocusCore.icns"
 
-          # Ad-hoc sign the bundle. It is not notarized, but a signed bundle
-          # launches cleanly on macOS 13+ without a "damaged app" failure.
+          # Ad-hoc sign the bundle (including the icon) so it launches on macOS
+          # 13+ without a "damaged app" failure. It is not notarized.
           codesign --force --deep --sign - "$APP_BUNDLE"
           codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
 
@@ -108,48 +112,17 @@ jobs:
           # renders as the Applications folder, so users can drop the app in.
           ln -s /Applications "$STAGE/Applications"
 
-          # Installer background: title, instruction, and an arrow pointing from
-          # the app to the Applications folder.
-          python3 -m pip install --quiet --disable-pip-version-check \
-            --target "$RUNNER_TEMP/pillow" pillow
+          # Installer background. Finder only accepts raster backgrounds, so the
+          # vector-rendered art is combined into a multi-representation (HiDPI)
+          # TIFF: crisp at 1x and 2x with no scaling artifacts. The SVG source of
+          # truth is assets/dmg-background.svg and the PNGs are produced by
+          # tools/render-assets.sh.
           mkdir -p "$STAGE/.background"
-          PYTHONPATH="$RUNNER_TEMP/pillow" python3 - <<'PY'
-          from PIL import Image, ImageDraw, ImageFont
+          tiffutil -cathidpicheck "$BG1" "$BG2" -out "$STAGE/.background/background.tiff"
 
-          W, H = 640, 440
-          bg = (244, 244, 247)
-          fg = (28, 28, 32)
-          muted = (92, 92, 102)
-          accent = (91, 91, 214)
-
-          img = Image.new("RGB", (W, H), bg)
-          d = ImageDraw.Draw(img)
-
-          def font(size, bold=False):
-              path = ("/System/Library/Fonts/Supplemental/Arial Bold.ttf" if bold
-                      else "/System/Library/Fonts/Supplemental/Arial.ttf")
-              try:
-                  return ImageFont.truetype(path, size)
-              except OSError:
-                  return ImageFont.load_default()
-
-          def centered(text, y, f, fill):
-              w = d.textlength(text, font=f)
-              d.text(((W - w) / 2, y), text, font=f, fill=fill)
-
-          centered("Install FocusCore", 58, font(26, True), fg)
-          centered("Drag the app into the Applications folder", 100, font(15), muted)
-
-          # Arrow between the two icon positions (170,250) and (470,250).
-          y = 250
-          d.line([(272, y), (352, y)], fill=accent, width=5)
-          d.polygon([(352, y - 11), (374, y), (352, y + 11)], fill=accent)
-
-          centered("Drag & drop, then eject this disk", 380, font(12), muted)
-
-          img.save("/tmp/focuscore-dmg-background.png")
-          PY
-          cp /tmp/focuscore-dmg-background.png "$STAGE/.background/background.png"
+          # Give the volume the app icon in Finder.
+          cp "$ICNS" "$STAGE/.VolumeIcon.icns"
+          SetFile -a C "$STAGE" 2>/dev/null || true
 
           # Build a writable image so Finder can record the window layout in
           # .DS_Store, then convert it to the compressed read-only DMG.
@@ -178,7 +151,7 @@ jobs:
               set arrangement of viewOptions to not arranged
               set icon size of viewOptions to 128
               set text size of viewOptions to 14
-              set background picture of viewOptions to file ".background:background.png"
+              set background picture of viewOptions to file ".background:background.tiff"
               set position of item "FocusCore.app" of container window to {170, 250}
               set position of item "Applications" of container window to {470, 250}
               update without registering applications
@@ -203,10 +176,14 @@ jobs:
           test -d /Volumes/FocusCore/FocusCore.app
           test -L /Volumes/FocusCore/Applications
           test "$(readlink /Volumes/FocusCore/Applications)" = "/Applications"
-          test -f /Volumes/FocusCore/.background/background.png
+          test -f /Volumes/FocusCore/.background/background.tiff
+          test -f /Volumes/FocusCore/.VolumeIcon.icns
           test -f /Volumes/FocusCore/.DS_Store
+          test -f /Volumes/FocusCore/FocusCore.app/Contents/Resources/FocusCore.icns
+          test "$(plutil -extract CFBundleIconFile raw /Volumes/FocusCore/FocusCore.app/Contents/Info.plist)" = "FocusCore"
+          tiffutil -info /Volumes/FocusCore/.background/background.tiff >/dev/null
           hdiutil detach /Volumes/FocusCore >/dev/null
-          echo "DMG layout verified: app, Applications drop link, background and .DS_Store present"
+          echo "DMG layout verified: app + icon, Applications drop link, HiDPI background, volume icon and .DS_Store present"
       - uses: actions/upload-artifact@v7
         with:
           name: focuscore-macos-dmg

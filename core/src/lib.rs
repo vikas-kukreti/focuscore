@@ -314,6 +314,29 @@ mod tests {
     }
 
     #[test]
+    fn abi_set_task_status_marks_done() {
+        open_test_db();
+        let title = std::ffi::CString::new("abi status task").unwrap();
+        let id = crate::abi::focuscore_quick_add(title.as_ptr(), std::ptr::null());
+        assert!(!id.is_null());
+        let id_str = unsafe { std::ffi::CStr::from_ptr(id) }
+            .to_str()
+            .unwrap()
+            .to_owned();
+
+        let task_c = std::ffi::CString::new(id_str.clone()).unwrap();
+        let done = std::ffi::CString::new("done").unwrap();
+        assert_eq!(
+            crate::abi::focuscore_set_task_status(task_c.as_ptr(), done.as_ptr()),
+            0
+        );
+        let task = focuscore_get_task(id_str).unwrap();
+        assert_eq!(task.status, "done");
+
+        crate::abi::focuscore_string_free(id as *mut std::os::raw::c_void);
+    }
+
+    #[test]
     fn abi_list_tasks_json_round_trips() {
         open_test_db();
         let title = std::ffi::CString::new("abi list task").unwrap();

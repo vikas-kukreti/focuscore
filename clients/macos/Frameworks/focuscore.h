@@ -31,6 +31,13 @@ char* focuscore_list_tasks_json(const char* scheduled_date);
 // Releases a string returned by a focuscore_* function. NULL is ignored.
 void focuscore_string_free(void* ptr);
 
+// Sets a task's status ("todo" / "done"). Returns 0 on success.
+int32_t focuscore_set_task_status(const char* task_id, const char* status);
+
+// One delta-sync round-trip against `base_url` using `token`.
+// Returns 0 on success, non-zero on failure.
+int32_t focuscore_sync(const char* base_url, const char* token);
+
 // Timer engine. `mode` is 0 for Pomodoro and 1 for Stopwatch.
 void focuscore_timer_start(const char* task_id, int32_t mode, int32_t total_sec);
 void focuscore_timer_pause(void);

@@ -362,6 +362,25 @@ pub extern "C" fn focuscore_quick_add(
     }
 }
 
+/// Sets a task's status ("todo" / "done"). Returns 0 on success, non-zero when
+/// the task id is unknown or the write fails.
+#[no_mangle]
+pub extern "C" fn focuscore_set_task_status(
+    task_id: *const c_char,
+    status: *const c_char,
+) -> c_int {
+    let id = cstr_to_string(task_id);
+    let new_status = cstr_to_string(status);
+    with_core(|core| match core.store.get_task(&id) {
+        Ok(Some(mut task)) => {
+            task.status = new_status;
+            task.updated_at = time_now_ms();
+            core.store.update_task(&task).map(|_| 0).unwrap_or(1)
+        }
+        _ => 1,
+    })
+}
+
 /// Lists tasks as a JSON array (the same shape as the `Task` model).
 ///
 /// `scheduled_date` may be NULL to list every live task, or a `YYYY-MM-DD`

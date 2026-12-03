@@ -76,14 +76,35 @@ public final class FocusCoreService: ObservableObject {
     public static let shared = FocusCoreService()
 
     public enum SyncStatus: String, Sendable {
-        case disconnected, connected, syncing, error
+        /// No server configured: everything is stored locally.
+        case localOnly
+        /// A server is configured but this launch has not synced yet.
+        case disconnected
+        case syncing
+        case connected
+        case error
     }
 
     @Published public private(set) var timerState: TimerState = .idle
     @Published public private(set) var tasks: [TaskModel] = []
     @Published public private(set) var isOpen: Bool = false
-    @Published public private(set) var syncStatus: SyncStatus = .disconnected
+    @Published public private(set) var syncStatus: SyncStatus = .localOnly
     @Published public private(set) var errorMessage: String? = nil
+    @Published public private(set) var lastSyncAt: Date? = nil
+    /// Persisted in UserDefaults; edited from the sync settings sheet.
+    @Published public var serverURL: String = ""
+    @Published public var token: String = ""
+
+    private enum DefaultsKey {
+        static let serverURL = "sync_base_url"
+        static let token = "sync_token"
+    }
+
+    /// Sync is only "configured" when both a server and a token are present.
+    public var isSyncConfigured: Bool {
+        !serverURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 
     /// ~/Library/Application Support/FocusCore/focuscore.db
     public let dbURL: URL
@@ -91,6 +112,10 @@ public final class FocusCoreService: ObservableObject {
     nonisolated(unsafe) private var pollTask: Swift.Task<Void, Never>?
 
     private init() {
+        let defaults = UserDefaults.standard
+        serverURL = defaults.string(forKey: DefaultsKey.serverURL) ?? ""
+        token = defaults.string(forKey: DefaultsKey.token) ?? ""
+
         if let support = FileManager.default.urls(for: .applicationSupportDirectory,
                                                   in: .userDomainMask).first {
             self.dbURL = support
@@ -112,7 +137,9 @@ public final class FocusCoreService: ObservableObject {
             let rc = dbURL.path.withCString { focuscore_open($0) }
             guard rc == 0 else { throw FocusCoreError.openFailed(rc) }
             isOpen = true
-            syncStatus = .connected
+            // Opening the local database says nothing about the network: only a
+            // successful sync is allowed to report "Synced".
+            syncStatus = isSyncConfigured ? .disconnected : .localOnly
             errorMessage = nil
             startPolling()
             Task { await refreshTasks() }
@@ -126,8 +153,62 @@ public final class FocusCoreService: ObservableObject {
         stopPolling()
         focuscore_close()
         isOpen = false
-        syncStatus = .disconnected
+        syncStatus = .localOnly
         timerState = .idle
+    }
+
+    // MARK: - Sync
+
+    public func saveSyncSettings(serverURL: String, token: String) {
+        self.serverURL = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.token = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        let defaults = UserDefaults.standard
+        defaults.set(self.serverURL, forKey: DefaultsKey.serverURL)
+        defaults.set(self.token, forKey: DefaultsKey.token)
+        syncStatus = isSyncConfigured ? .disconnected : .localOnly
+        errorMessage = nil
+    }
+
+    /// Runs one delta-sync round-trip. Never mutates tasks unless the core says
+    /// the sync succeeded.
+    public func syncNow() async {
+        guard isSyncConfigured else {
+            syncStatus = .localOnly
+            errorMessage = "Add a server URL and token to sync."
+            return
+        }
+        syncStatus = .syncing
+        errorMessage = nil
+
+        let rc = serverURL.withCString { urlPtr in
+            token.withCString { tokenPtr in
+                focuscore_sync(urlPtr, tokenPtr)
+            }
+        }
+        if rc == 0 {
+            lastSyncAt = Date()
+            syncStatus = .connected
+            await refreshTasks()
+        } else {
+            syncStatus = .error
+            errorMessage = "Sync failed (code \(rc)). Check the server URL and token."
+        }
+    }
+
+    /// Flips a task between todo and done through the core.
+    public func setDone(task: TaskModel, done: Bool) async {
+        guard isOpen else { return }
+        let status = done ? "done" : "todo"
+        let rc = task.id.uuidString.withCString { idPtr in
+            status.withCString { statusPtr in
+                focuscore_set_task_status(idPtr, statusPtr)
+            }
+        }
+        if rc != 0 {
+            errorMessage = "Could not update the task"
+            return
+        }
+        await refreshTasks()
     }
 
     public func quickAdd(title: String) {
@@ -342,6 +423,18 @@ private func focuscore_list_tasks_json(_ scheduledDate: UnsafePointer<Int8>?) ->
 
 @_silgen_name("focuscore_string_free")
 private func focuscore_string_free(_ ptr: UnsafeMutableRawPointer?)
+
+@_silgen_name("focuscore_set_task_status")
+private func focuscore_set_task_status(
+    _ taskId: UnsafePointer<Int8>,
+    _ status: UnsafePointer<Int8>
+) -> Int32
+
+@_silgen_name("focuscore_sync")
+private func focuscore_sync(
+    _ baseUrl: UnsafePointer<Int8>,
+    _ token: UnsafePointer<Int8>
+) -> Int32
 
 @_silgen_name("focuscore_timer_start")
 private func focuscore_timer_start(

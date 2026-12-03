@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1024" y2="1024" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#6F6CF2"/>
+      <stop offset="1" stop-color="#403DB4"/>
+    </linearGradient>
+    <linearGradient id="ring" x1="212" y1="212" x2="812" y2="812" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E4E2FF"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded-square app tile -->
+  <rect x="0" y="0" width="1024" height="1024" rx="228" fill="url(#bg)"/>
+
+  <!-- Focus ring: three-quarter arc with a rounded cap -->
+  <circle cx="512" cy="512" r="292" fill="none" stroke="url(#ring)" stroke-width="64"
+          stroke-linecap="round" stroke-dasharray="1377 458" transform="rotate(-90 512 512)"/>
+
+  <!-- Focused dot in the middle -->
+  <circle cx="512" cy="512" r="92" fill="#FFFFFF"/>
+</svg>

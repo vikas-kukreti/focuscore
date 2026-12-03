@@ -3,16 +3,24 @@ import SwiftUI
 
 /// SwiftUI popover shown from the menu bar (and from the global hotkey via PopoverCoordinator).
 ///
-/// Reads timer state from FocusCoreService (which polls the core every second) and uses a
-/// `Timer.publish` tick for a smooth MM:SS countdown display, re-syncing with the service on
-/// every state change.
+/// Reads timer state from FocusCoreService, shows a live countdown, the task list
+/// and quick add. Tabbed Today/All keeps the list usable without hiding unscheduled
+/// todos; sync state is shown honestly (local-only until a server is configured).
 struct MenuBarView: View {
     @EnvironmentObject var service: FocusCoreService
     @EnvironmentObject var coordinator: PopoverCoordinator
 
     @State private var quickAddTitle = ""
+    @State private var scope: TaskScope = .today
+    @State private var showingSettings = false
     @State private var tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
     @State private var displaySeconds: Int = 0
+
+    private enum TaskScope: String, CaseIterable, Identifiable {
+        case today = "Today"
+        case all = "All"
+        var id: String { rawValue }
+    }
 
     private var activeTask: TaskModel? {
         guard let id = service.timerState.taskId else { return nil }
@@ -34,19 +42,51 @@ struct MenuBarView: View {
         return min(max(Double(service.timerState.elapsedSec) / Double(total), 0), 1)
     }
 
+    private var visibleTasks: [TaskModel] {
+        let todayTasks: [TaskModel]
+        switch scope {
+        case .today:
+            let cal = Calendar.current
+            todayTasks = service.tasks.filter {
+                guard let date = $0.scheduledDate, $0.deletedAt == nil else { return false }
+                return cal.isDateInToday(date)
+            }
+        case .all:
+            todayTasks = service.tasks.filter { $0.deletedAt == nil }
+        }
+        return todayTasks.sorted { lhs, rhs in
+            let lhsDone = lhs.status == "done"
+            let rhsDone = rhs.status == "done"
+            if lhsDone != rhsDone { return !lhsDone }
+            return (lhs.sortOrder, lhs.title) < (rhs.sortOrder, rhs.title)
+        }
+    }
+
+    private var openCount: Int { visibleTasks.filter { $0.status != "done" }.count }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(spacing: 0) {
             header
-            timerCard
             Divider()
-            todaySection
-            Divider()
-            quickAddSection
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    timerCard
+                    tasksSection
+                    quickAddSection
+                }
+                .padding(16)
+            }
+            .scrollIndicators(.never)
+            .frame(height: contentHeight)
             Divider()
             footer
         }
-        .padding(16)
-        .frame(width: 340)
+        .frame(width: 360)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .sheet(isPresented: $showingSettings) {
+            SyncSettingsView()
+                .environmentObject(service)
+        }
         .onAppear {
             displaySeconds = service.timerState.remainingSec
             Task { await service.refreshTasks() }
@@ -63,45 +103,85 @@ struct MenuBarView: View {
         }
     }
 
+    /// Keep the popover compact: grow with the list up to a cap, then scroll.
+    private var contentHeight: CGFloat {
+        let rows = min(visibleTasks.count, 5)
+        let listHeight = visibleTasks.isEmpty ? 92 : CGFloat(rows) * 58 + 12
+        return 236 + listHeight // timer card + labels + quick add + paddings
+    }
+
     // MARK: Header
 
     private var header: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "timer")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundColor(.accentColor)
-            Text("FocusCore")
-                .font(.headline)
-            Spacer()
+        HStack(spacing: 10) {
+            Image(systemName: "timer.circle.fill")
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(Color.accentColor)
+            VStack(alignment: .leading, spacing: 0) {
+                Text("FocusCore")
+                    .font(.headline)
+                Text("One thing at a time.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 6)
+            syncChip
+            Button {
+                showingSettings = true
+            } label: {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 13, weight: .medium))
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .help("Sync settings")
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+    }
+
+    private var syncChip: some View {
+        Button {
+            showingSettings = true
+        } label: {
             HStack(spacing: 4) {
-                Circle().fill(syncColor).frame(width: 6, height: 6)
+                Circle()
+                    .fill(syncColor)
+                    .frame(width: 6, height: 6)
                 Text(syncLabel)
                     .font(.caption2)
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(.secondary)
             }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(
+                Capsule().fill(Color.primary.opacity(0.06))
+            )
         }
+        .buttonStyle(.plain)
+        .help(syncHelp)
     }
 
     // MARK: Timer
 
     private var timerCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
+        VStack(spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
                     Text(statusLabel)
-                        .font(.caption2)
-                        .fontWeight(.semibold)
-                        .foregroundColor(.secondary)
+                        .font(.system(size: 10, weight: .bold))
+                        .tracking(0.8)
+                        .foregroundStyle(statusColor)
                     Text(activeTask?.title ?? (isIdle ? "No active task" : "Focus session"))
                         .font(.subheadline)
                         .fontWeight(.semibold)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
-                Spacer(minLength: 8)
+                Spacer(minLength: 6)
                 Text(formatted(seconds: shownSeconds))
-                    .font(.system(size: 30, weight: .bold, design: .monospaced))
-                    .foregroundColor(isIdle ? .secondary : .primary)
+                    .font(.system(size: 32, weight: .bold, design: .monospaced))
+                    .foregroundStyle(isIdle ? .secondary : .primary)
             }
 
             ProgressView(value: progress)
@@ -113,7 +193,7 @@ struct MenuBarView: View {
                         if isPaused {
                             service.resumeTimer()
                         } else {
-                            let target = activeTask ?? todayTasks.first { $0.status != "done" }
+                            let target = activeTask ?? visibleTasks.first { $0.status != "done" }
                             service.startTimer(taskId: target?.id, mode: .pomodoro)
                         }
                     } label: {
@@ -134,13 +214,18 @@ struct MenuBarView: View {
                     Label("Stop", systemImage: "stop.fill")
                 }
                 .disabled(isIdle)
+                Spacer()
             }
             .controlSize(.small)
         }
-        .padding(12)
+        .padding(14)
         .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(Color.accentColor.opacity(0.08))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Color.accentColor.opacity(0.12))
         )
     }
 
@@ -150,37 +235,71 @@ struct MenuBarView: View {
         return "READY"
     }
 
-    // MARK: Today
+    private var statusColor: Color {
+        if isRunning { return .accentColor }
+        if isPaused { return .orange }
+        return .secondary
+    }
 
-    private var todaySection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+    // MARK: Tasks
+
+    private var tasksSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Today")
-                    .font(.subheadline)
-                    .fontWeight(.semibold)
+                Picker("", selection: $scope) {
+                    ForEach(TaskScope.allCases) { item in
+                        Text(item.rawValue).tag(item)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 158)
+
                 Spacer()
-                Text("\(todayTasks.count)")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
+                Text("\(openCount) open")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
             }
-            if todayTasks.isEmpty {
-                Text("No tasks yet. Quick-add one below.")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
+
+            if visibleTasks.isEmpty {
+                emptyState
             } else {
-                ScrollView {
-                    VStack(spacing: 6) {
-                        ForEach(todayTasks) { task in
-                            TodayRow(task: task) {
-                                service.startTimer(taskId: task.id, mode: .pomodoro)
-                            }
+                VStack(spacing: 4) {
+                    ForEach(visibleTasks.prefix(30)) { task in
+                        TaskRow(task: task) {
+                            service.startTimer(taskId: task.id, mode: .pomodoro)
+                        } onToggle: {
+                            let done = task.status != "done"
+                            Task { await service.setDone(task: task, done: done) }
                         }
                     }
-                    .padding(.vertical, 1)
                 }
-                .frame(maxHeight: 220)
             }
         }
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 6) {
+            Image(systemName: scope == .today ? "sun.max" : "tray")
+                .font(.system(size: 18, weight: .regular))
+                .foregroundStyle(.tertiary)
+            Text(scope == .today
+                 ? "Nothing scheduled for today."
+                 : "No tasks yet.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            if scope == .today && !service.tasks.isEmpty {
+                Text("Switch to All to see your full list.")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 22)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color.primary.opacity(0.03))
+        )
     }
 
     // MARK: Quick add
@@ -191,13 +310,19 @@ struct MenuBarView: View {
                 TextField("Quick-add a task", text: $quickAddTitle)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit { addTask() }
-                Button("Add") { addTask() }
-                    .disabled(quickAddTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .controlSize(.small)
+                Button {
+                    addTask()
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 11, weight: .bold))
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(quickAddTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .controlSize(.small)
             }
             Text("Control+Shift+Space opens this from anywhere.")
                 .font(.caption2)
-                .foregroundColor(.secondary)
+                .foregroundStyle(.tertiary)
         }
     }
 
@@ -214,51 +339,56 @@ struct MenuBarView: View {
         HStack(spacing: 6) {
             if let error = service.errorMessage {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundColor(.orange)
+                    .foregroundStyle(.orange)
                 Text(error)
                     .font(.caption2)
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(.secondary)
                     .lineLimit(1)
             } else {
-                Text("One thing at a time.")
+                Text("Stored locally on this Mac.")
                     .font(.caption2)
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(.tertiary)
             }
             Spacer()
             Button("Quit") { NSApp.terminate(nil) }
                 .controlSize(.small)
                 .buttonStyle(.borderless)
         }
-    }
-
-    // MARK: Today's tasks (scheduled for today, not deleted)
-
-    private var todayTasks: [TaskModel] {
-        let cal = Calendar.current
-        return service.tasks.filter {
-            guard let date = $0.scheduledDate, $0.deletedAt == nil else { return false }
-            return cal.isDateInToday(date)
-        }.sorted { ($0.sortOrder, $0.title) < ($1.sortOrder, $1.title) }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 9)
     }
 
     // MARK: Sync status
 
     private var syncColor: Color {
         switch service.syncStatus {
-        case .connected: return .green
-        case .syncing:  return .yellow
-        case .error:    return .red
+        case .connected:    return .green
+        case .syncing:      return .yellow
+        case .error:        return .red
         case .disconnected: return .gray
+        case .localOnly:    return .gray
         }
     }
 
     private var syncLabel: String {
         switch service.syncStatus {
-        case .connected: return "Synced"
-        case .syncing:   return "Syncing…"
-        case .error:     return "Sync error"
-        case .disconnected: return "Disconnected"
+        case .connected:    return "Synced"
+        case .syncing:      return "Syncing…"
+        case .error:        return "Sync error"
+        case .disconnected: return "Not synced"
+        case .localOnly:    return "Local only"
         }
+    }
+
+    private var syncHelp: String {
+        if let last = service.lastSyncAt {
+            let relative = RelativeDateTimeFormatter()
+            relative.unitsStyle = .short
+            return "Last synced \(relative.localizedString(for: last, relativeTo: Date()))"
+        }
+        return service.isSyncConfigured
+            ? "Configured but not synced yet. Click to sync."
+            : "No server configured. Tasks stay on this Mac. Click to set up sync."
     }
 
     private func formatted(seconds: Int) -> String {
@@ -267,42 +397,73 @@ struct MenuBarView: View {
     }
 }
 
-// MARK: - Today row
+// MARK: - Task row
 
-private struct TodayRow: View {
+private struct TaskRow: View {
     let task: TaskModel
     let onFocus: () -> Void
+    let onToggle: () -> Void
+
+    private var isDone: Bool { task.status == "done" }
 
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: task.status == "done" ? "checkmark.circle.fill" : "circle")
-                .font(.system(size: 12))
-                .foregroundColor(task.status == "done" ? .accentColor : .secondary)
+        HStack(spacing: 10) {
+            Button(action: onToggle) {
+                Image(systemName: isDone ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 15))
+                    .foregroundStyle(isDone ? Color.accentColor : .secondary)
+            }
+            .buttonStyle(.plain)
+            .help(isDone ? "Mark as not done" : "Mark as done")
+
             VStack(alignment: .leading, spacing: 1) {
                 Text(task.title)
                     .font(.callout)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                if let startMin = task.timeboxStartMin {
-                    Text(timeString(minutes: startMin)
-                        + (task.timeboxDurationMin.map { " • \($0) min" } ?? ""))
+                    .strikethrough(isDone)
+                    .foregroundStyle(isDone ? .secondary : .primary)
+                if let detail = detailText {
+                    Text(detail)
                         .font(.caption2)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
                 }
             }
-            Spacer()
+            Spacer(minLength: 6)
+
             Button(action: onFocus) {
                 Image(systemName: "play.fill")
                     .font(.system(size: 9, weight: .bold))
+                    .frame(width: 24, height: 24)
+                    .background(
+                        Circle().fill(Color.accentColor.opacity(isDone ? 0.04 : 0.12))
+                    )
+                    .foregroundStyle(isDone ? Color.secondary : Color.accentColor)
             }
-            .buttonStyle(.borderless)
-            .controlSize(.small)
+            .buttonStyle(.plain)
+            .disabled(isDone)
             .help("Start a focus session on this task")
         }
+        .padding(.vertical, 6)
+        .padding(.horizontal, 8)
+        .background(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(Color.primary.opacity(0.025))
+        )
         .contentShape(Rectangle())
     }
 
-    private func timeString(minutes: Int) -> String {
-        String(format: "%d:%02d", minutes / 60, minutes % 60)
+    private var detailText: String? {
+        var parts: [String] = []
+        if let startMin = task.timeboxStartMin {
+            parts.append(String(format: "%d:%02d", startMin / 60, startMin % 60)
+                + (task.timeboxDurationMin.map { " · \($0) min" } ?? ""))
+        }
+        if !task.notes.isEmpty { parts.append(task.notes) }
+        if parts.isEmpty, let day = task.scheduledDate {
+            parts.append(day.formatted(date: .abbreviated, time: .omitted))
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }

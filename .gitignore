@@ -53,3 +53,6 @@ Thumbs.db
 
 # Local MCP server registration (machine-specific paths)
 opencode.json
+
+# Local build scratch
+.build/
