@@ -178,7 +178,26 @@ jobs:
             echo "Could not detach $MOUNT_DIR"
             exit 1
           fi
-          hdiutil convert "$RW_DMG" -format UDZO -o "$DMG_DIR/FocusCore.dmg" >/dev/null
+          # `hdiutil convert` intermittently fails on hosted runners with
+          # "Resource temporarily unavailable" when the staging volume or the
+          # disk image service is still settling. Retry with a fresh output
+          # file instead of failing the whole release on that transient error.
+          converted=0
+          for attempt in $(seq 1 6); do
+            rm -f "$DMG_DIR/FocusCore.dmg"
+            if hdiutil convert "$RW_DMG" -format UDZO -ov -o "$DMG_DIR/FocusCore.dmg"; then
+              converted=1
+              break
+            fi
+            echo "hdiutil convert failed (attempt $attempt); retrying..." >&2
+            hdiutil detach "$MOUNT_DIR" -force >/dev/null 2>&1 || true
+            sync
+            sleep 5
+          done
+          if [ "$converted" -ne 1 ] || [ ! -f "$DMG_DIR/FocusCore.dmg" ]; then
+            echo "hdiutil convert failed after retries" >&2
+            exit 1
+          fi
 
       - name: Verify DMG
         run: |
