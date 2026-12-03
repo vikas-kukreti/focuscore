@@ -18,6 +18,7 @@ pub enum TimerStateKindAbi {
     Idle = 0,
     Running = 1,
     Paused = 2,
+    Starting = 3,
 }
 
 /// Mirror of `TimerMode` as a plain C enum.
@@ -33,11 +34,15 @@ pub enum TimerModeAbi {
 /// the caller must copy it and then call `focuscore_string_free` to release it.
 #[repr(C)]
 pub struct TimerStateAbi {
-    pub kind: c_int,            // 0 Idle, 1 Running, 2 Paused
+    pub kind: c_int,            // 0 Idle, 1 Running, 2 Paused, 3 Starting
     pub task_id: *const c_char, // null when none
     pub mode: c_int,            // -1 = none, otherwise a TimerModeAbi discriminant
     pub remaining_sec: c_int,
     pub elapsed_sec: c_int,
+    pub phase: *const c_char, // "work" | "break"
+    pub starting_sec: c_int,  // 5..1 during the get-ready countdown, else 0
+    pub break_length_sec: c_int,
+    pub updated_at: i64,
 }
 
 /// Release a `*const c_char` / `*mut c_char` previously returned by a focuscore_* function.
@@ -86,6 +91,7 @@ pub extern "C" fn focuscore_timer_state() -> TimerStateAbi {
         TimerStateKind::Idle => TimerStateKindAbi::Idle as c_int,
         TimerStateKind::Running => TimerStateKindAbi::Running as c_int,
         TimerStateKind::Paused => TimerStateKindAbi::Paused as c_int,
+        TimerStateKind::Starting => TimerStateKindAbi::Starting as c_int,
     };
     TimerStateAbi {
         kind,
@@ -93,6 +99,10 @@ pub extern "C" fn focuscore_timer_state() -> TimerStateAbi {
         mode,
         remaining_sec: st.remaining_sec,
         elapsed_sec: st.elapsed_sec,
+        phase: to_c_string(st.phase).into_raw() as *const c_char,
+        starting_sec: st.starting_sec,
+        break_length_sec: st.break_length_sec,
+        updated_at: st.updated_at,
     }
 }
 
@@ -107,12 +117,17 @@ pub extern "C" fn focuscore_timer_state_into(
     mode: *mut c_int,
     remaining_sec: *mut c_int,
     elapsed_sec: *mut c_int,
+    phase: *mut *const c_char,
+    starting_sec: *mut c_int,
+    break_length_sec: *mut c_int,
+    updated_at: *mut i64,
 ) {
     let st = with_core(|core| core.timer.lock().unwrap().state());
     let kind_value = match st.kind {
         TimerStateKind::Idle => TimerStateKindAbi::Idle as c_int,
         TimerStateKind::Running => TimerStateKindAbi::Running as c_int,
         TimerStateKind::Paused => TimerStateKindAbi::Paused as c_int,
+        TimerStateKind::Starting => TimerStateKindAbi::Starting as c_int,
     };
     let mode_value = match st.mode {
         Some(TimerMode::Pomodoro) => TimerModeAbi::Pomodoro as c_int,
@@ -140,6 +155,18 @@ pub extern "C" fn focuscore_timer_state_into(
         if !elapsed_sec.is_null() {
             *elapsed_sec = st.elapsed_sec;
         }
+        if !phase.is_null() {
+            *phase = to_c_string(st.phase).into_raw() as *const c_char;
+        }
+        if !starting_sec.is_null() {
+            *starting_sec = st.starting_sec;
+        }
+        if !break_length_sec.is_null() {
+            *break_length_sec = st.break_length_sec;
+        }
+        if !updated_at.is_null() {
+            *updated_at = st.updated_at;
+        }
     }
 }
 
@@ -164,6 +191,20 @@ pub extern "C" fn focuscore_timer_pause() {
 #[no_mangle]
 pub extern "C" fn focuscore_timer_resume() {
     with_core(|core| core.timer.lock().unwrap().resume());
+}
+
+#[no_mangle]
+pub extern "C" fn focuscore_timer_set_break_length(seconds: c_int) {
+    with_core(|core| core.timer.lock().unwrap().set_break_length(seconds));
+}
+
+/// Pushes and pulls the active timer snapshot. Returns 0 on success.
+#[no_mangle]
+pub extern "C" fn focuscore_timer_sync(base_url: *const c_char, token: *const c_char) -> c_int {
+    match crate::focuscore_timer_sync(cstr_to_string(base_url), cstr_to_string(token)) {
+        Ok(_) => 0,
+        Err(_) => 1,
+    }
 }
 
 #[no_mangle]

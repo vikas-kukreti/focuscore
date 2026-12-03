@@ -66,6 +66,22 @@
                             Maximum="1"
                             Value="0"
                             Height="4" />
+                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <TextBlock
+                                Text="Break"
+                                VerticalAlignment="Center"
+                                FontSize="12"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <ComboBox
+                                x:Name="BreakLengthCombo"
+                                SelectedIndex="1"
+                                SelectionChanged="BreakLengthCombo_SelectionChanged"
+                                MinWidth="110">
+                                <ComboBoxItem Content="No breaks" />
+                                <ComboBoxItem Content="5 minutes" />
+                                <ComboBoxItem Content="10 minutes" />
+                            </ComboBox>
+                        </StackPanel>
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <Button
                                 x:Name="StartButton"
@@ -228,6 +244,33 @@
                     </StackPanel>
                 </Border>
 
+                <!-- Sync -->
+                <Border
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="16"
+                    Padding="24">
+                    <StackPanel Spacing="10">
+                        <TextBlock
+                            Text="Cross-device sync"
+                            FontSize="16"
+                            FontWeight="SemiBold"
+                            Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                        <TextBlock
+                            Text="Optional. Live work and break state follows you to Android, macOS, and Windows."
+                            FontSize="12"
+                            TextWrapping="Wrap"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <TextBox x:Name="SyncServerBox" PlaceholderText="Server URL (https://…)" />
+                        <TextBox x:Name="SyncTokenBox" PlaceholderText="Bearer token" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Content="Save sync" Click="SaveSyncButton_Click" />
+                            <Button Content="Sync now" Click="SyncNowButton_Click" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
                 <!-- Shortcuts -->
                 <Border
                     Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
@@ -267,5 +310,40 @@
                 </Border>
             </StackPanel>
         </ScrollViewer>
+
+        <!-- Five-second get-ready overlay -->
+        <Grid
+            x:Name="StartingOverlay"
+            Grid.RowSpan="2"
+            Background="#B3000000"
+            Visibility="Collapsed">
+            <Border
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                CornerRadius="24"
+                Padding="36">
+                <StackPanel Spacing="8" HorizontalAlignment="Center">
+                    <TextBlock
+                        Text="GET READY"
+                        HorizontalAlignment="Center"
+                        FontSize="12"
+                        FontWeight="SemiBold"
+                        Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                    <TextBlock
+                        x:Name="StartingCountdownText"
+                        Text="5"
+                        HorizontalAlignment="Center"
+                        FontSize="64"
+                        FontFamily="Consolas"
+                        FontWeight="Bold" />
+                    <TextBlock
+                        Text="Start working in a moment."
+                        HorizontalAlignment="Center"
+                        FontSize="13"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+            </Border>
+        </Grid>
     </Grid>
 </Window>

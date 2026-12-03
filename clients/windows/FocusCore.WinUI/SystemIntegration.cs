@@ -15,6 +15,37 @@ public static class SystemIntegration
     private const string SettingsKeyPath = @"Software\FocusCore";
     private const string ValueName = "FocusCore";
 
+    public static int GetBreakLength()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(SettingsKeyPath);
+        return key?.GetValue("BreakLengthSec") is int value ? Math.Max(0, value) : 5 * 60;
+    }
+
+    public static void SetBreakLength(int seconds)
+    {
+        using var key = Registry.CurrentUser.CreateSubKey(SettingsKeyPath, writable: true);
+        key?.SetValue("BreakLengthSec", Math.Max(0, seconds));
+    }
+
+    public static string GetSyncServerURL()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(SettingsKeyPath);
+        return key?.GetValue("SyncServerURL") as string ?? string.Empty;
+    }
+
+    public static string GetSyncToken()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(SettingsKeyPath);
+        return key?.GetValue("SyncToken") as string ?? string.Empty;
+    }
+
+    public static void SaveSyncSettings(string serverURL, string token)
+    {
+        using var key = Registry.CurrentUser.CreateSubKey(SettingsKeyPath, writable: true);
+        key?.SetValue("SyncServerURL", serverURL.Trim());
+        key?.SetValue("SyncToken", token.Trim());
+    }
+
     public static string ExecutablePath =>
         Environment.ProcessPath
         ?? Process.GetCurrentProcess().MainModule?.FileName

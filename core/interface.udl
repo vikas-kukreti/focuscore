@@ -45,6 +45,8 @@ namespace focuscore {
     focuscore_timer_resume();
     focuscore_timer_stop(): u32?;
     focuscore_timer_reset();
+    focuscore_timer_set_break_length(seconds: u32);
+    focuscore_timer_sync(base_url: String, token: String): Result<(), String>;
 
     /// One delta-sync round-trip against the Go sync server.
     focuscore_sync(base_url: String, token: String): Result<SyncResult, String>;
@@ -56,6 +58,7 @@ namespace focuscore {
 
     enum TimerStateKind {
         Idle,
+        Starting,
         Running,
         Paused,
     }
@@ -66,6 +69,10 @@ namespace focuscore {
         mode: TimerMode?,
         remaining_sec: u32,
         elapsed_sec: u32,
+        phase: String,
+        starting_sec: u32,
+        break_length_sec: u32,
+        updated_at: u64,
     }
 
     record Task {

@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -61,7 +62,19 @@ public sealed partial class MainWindow : Window
         TryResize();
 
         CoreService.Instance.TimerStateChanged += OnTimerStateChanged;
-        Closed += (_, _) => CoreService.Instance.TimerStateChanged -= OnTimerStateChanged;
+        CoreService.Instance.Celebration += OnCelebration;
+        Closed += (_, _) =>
+        {
+            CoreService.Instance.TimerStateChanged -= OnTimerStateChanged;
+            CoreService.Instance.Celebration -= OnCelebration;
+        };
+
+        BreakLengthCombo.SelectedIndex = CoreService.Instance.BreakLengthSec switch
+        {
+            0 => 0,
+            10 * 60 => 2,
+            _ => 1,
+        };
 
         UpdateStatus(CoreService.Instance.RemainingSec);
         UpdateControls();
@@ -71,6 +84,50 @@ public sealed partial class MainWindow : Window
         SystemIntegration.EnsureStartMenuShortcut();
         StartMenuButton.IsEnabled = !SystemIntegration.HasStartMenuShortcut();
         AutostartToggle.IsChecked = SystemIntegration.IsAutostartEnabled();
+        SyncServerBox.Text = SystemIntegration.GetSyncServerURL();
+        SyncTokenBox.Text = SystemIntegration.GetSyncToken();
+    }
+
+    private void SaveSyncButton_Click(object sender, RoutedEventArgs e)
+    {
+        SystemIntegration.SaveSyncSettings(SyncServerBox.Text ?? "", SyncTokenBox.Text ?? "");
+        MessageText.Text = "Sync settings saved.";
+        _ = Task.Run(CoreService.Instance.SyncTimer);
+    }
+
+    private void SyncNowButton_Click(object sender, RoutedEventArgs e)
+    {
+        SystemIntegration.SaveSyncSettings(SyncServerBox.Text ?? "", SyncTokenBox.Text ?? "");
+        var url = SystemIntegration.GetSyncServerURL();
+        var token = SystemIntegration.GetSyncToken();
+        _ = Task.Run(() =>
+        {
+            CoreService.Instance.Sync(url, token);
+            CoreService.Instance.SyncTimer();
+        });
+        MessageText.Text = "Syncing…";
+    }
+
+    private void BreakLengthCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        int seconds = BreakLengthCombo.SelectedIndex switch
+        {
+            0 => 0,
+            2 => 10 * 60,
+            _ => 5 * 60,
+        };
+        CoreService.Instance.SetBreakLength(seconds);
+    }
+
+    private void OnCelebration(Celebration celebration)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            MessageText.Text = $"{celebration.Kind}: {celebration.Quote}";
+            CelebrationWindow.Show(celebration);
+            UpdateStatus(CoreService.Instance.RemainingSec);
+            UpdateControls();
+        });
     }
 
     /// <summary>Mica gives the window the same material as the rest of Windows 11.</summary>
@@ -109,26 +166,36 @@ public sealed partial class MainWindow : Window
 
     private void UpdateStatus(int remainingSec)
     {
-        var safe = Math.Max(0, remainingSec);
+        var st = CoreService.Instance.TimerState;
+        var starting = st.kind == (int)TimerStateKind.Starting;
         var running = CoreService.Instance.TimerIsRunning;
         var paused = CoreService.Instance.TimerIsPaused;
+        var isBreak = st.phase == "break" && !CoreService.Instance.TimerIsIdle;
+        var safe = Math.Max(0, starting ? st.starting_sec : remainingSec);
 
         // A fresh/idle timer reports 0 from the core; show the full session
         // length instead of 00:00 until the user starts it.
-        if (!running && !paused && safe == 0)
+        if (CoreService.Instance.TimerIsIdle && safe == 0)
         {
             safe = _totalSeconds;
         }
 
-        TimerText.Text = $"{safe / 60:D2}:{safe % 60:D2}";
-        TimerStatusText.Text = running ? "Focusing" : paused ? "Paused" : "Idle";
-        TimerTaskText.Text = string.IsNullOrEmpty(_selectedTaskTitle)
-            ? "No active task"
-            : _selectedTaskTitle;
+        StartingOverlay.Visibility = starting ? Visibility.Visible : Visibility.Collapsed;
+        StartingCountdownText.Text = Math.Max(1, st.starting_sec).ToString(CultureInfo.InvariantCulture);
 
-        var fraction = _totalSeconds > 0
-            ? 1.0 - (double)safe / _totalSeconds
-            : 0.0;
+        TimerText.Text = starting ? Math.Max(1, st.starting_sec).ToString(CultureInfo.InvariantCulture)
+            : $"{safe / 60:D2}:{safe % 60:D2}";
+        TimerStatusText.Text = starting ? "GET READY"
+            : isBreak && running ? "BREAK"
+            : running ? "Focusing"
+            : paused ? "Paused"
+            : "Idle";
+        TimerTaskText.Text = isBreak
+            ? "Take a break"
+            : string.IsNullOrEmpty(_selectedTaskTitle) ? "No active task" : _selectedTaskTitle;
+
+        var total = Math.Max(1, st.remaining_sec + st.elapsed_sec);
+        var fraction = total > 0 ? 1.0 - (double)safe / total : 0.0;
         TimerProgress.Value = Math.Clamp(fraction, 0.0, 1.0);
     }
 

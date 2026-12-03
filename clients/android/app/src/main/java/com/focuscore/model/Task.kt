@@ -22,7 +22,13 @@ data class TimerUiState(
     val taskTitle: String = "",
     val elapsedSeconds: Long = 0,
     val totalSeconds: Long = 25 * 60,
-    val remainingSeconds: Long = 25 * 60
+    val remainingSeconds: Long = 25 * 60,
+    /** 'work' | 'break' */
+    val phase: String = "work",
+    val isStarting: Boolean = false,
+    val startingSeconds: Int = 0,
+    val breakLengthSeconds: Int = 5 * 60,
+    val updatedAt: Long = 0,
 )
 
 data class TimeboxSlot(

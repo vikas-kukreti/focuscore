@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 
@@ -9,20 +10,27 @@ namespace FocusCore.WinUI;
 
 /// <summary>
 /// Mirror of the Rust `TimerState` returned by `focuscore_timer_state()`.
-/// Layout must match `TimerStateAbi` in `core/src/abi.rs` (repr(C), 5 fields).
+/// Layout must match `TimerStateAbi` in `core/src/abi.rs` (repr(C), 9 fields).
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
 public struct TimerState
 {
-    public int kind;        // 0 Idle, 1 Running, 2 Paused
+    public int kind;        // 0 Idle, 1 Running, 2 Paused, 3 Starting
     public IntPtr task_id;  // null-terminated UTF-8 string; IntPtr.Zero when none
     public int mode;        // -1 none, else TimerMode discriminant
     public int remaining_sec;
     public int elapsed_sec;
+    public IntPtr phase;    // "work" | "break"
+    public int starting_sec;
+    public int break_length_sec;
+    public long updated_at;
 }
 
 public enum TimerMode { Pomodoro = 0, Stopwatch = 1 }
-public enum TimerStateKind { Idle = 0, Running = 1, Paused = 2 }
+public enum TimerStateKind { Idle = 0, Running = 1, Paused = 2, Starting = 3 }
+public enum CelebrationKind { BreakStarted, BreakEnded, SessionEnded }
+
+public sealed record Celebration(CelebrationKind Kind, string Quote);
 
 /// <summary>
 /// Singleton over the `focuscore_native.dll` C ABI.
@@ -39,12 +47,17 @@ public sealed class CoreService : IDisposable
     private TimerState _last;          // last polled state (task_id already copied/freed)
     private string? _selectedTaskId;
     private bool _nativeReady;
+    private int _syncTick;
+
+    public int BreakLengthSec { get; private set; } = 5 * 60;
 
     public event Action<TimerState>? TimerStateChanged;
     public event Action? TimerCompleted; // Raised when the timer transitions Running -> Idle.
+    public event Action<Celebration>? Celebration;
 
     private CoreService()
     {
+        BreakLengthSec = SystemIntegration.GetBreakLength();
         _poll = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _poll.Tick += (_, _) => Poll();
     }
@@ -115,8 +128,13 @@ public sealed class CoreService : IDisposable
         set => _selectedTaskId = value;
     }
 
+    public TimerState TimerState => _last;
+
     /// <summary>True when the timer is currently running.</summary>
     public bool TimerIsRunning => _last.kind == (int)TimerStateKind.Running;
+
+    /// <summary>True when no work/break session is active.</summary>
+    public bool TimerIsIdle => _last.kind == (int)TimerStateKind.Idle;
 
     /// <summary>True when the timer is paused.</summary>
     public bool TimerIsPaused => _last.kind == (int)TimerStateKind.Paused;
@@ -218,9 +236,37 @@ public sealed class CoreService : IDisposable
     public void TimerStart(string taskId, TimerMode mode, int totalSec)
     {
         if (!_nativeReady) return;
+        Native.focuscore_timer_set_break_length(BreakLengthSec);
         IntPtr ptr = StringToUtf8Ptr(taskId);
         try { Native.focuscore_timer_start(ptr, (int)mode, totalSec); }
         finally { FreeString(ptr); }
+        _ = Task.Run(SyncTimer);
+    }
+
+    /// <summary>0 = no breaks, otherwise 300 (5 min) or 600 (10 min).</summary>
+    public void SetBreakLength(int seconds)
+    {
+        BreakLengthSec = Math.Max(0, seconds);
+        SystemIntegration.SetBreakLength(BreakLengthSec);
+        if (!_nativeReady) return;
+        try { Native.focuscore_timer_set_break_length(BreakLengthSec); }
+        catch (Exception ex) when (ex is DllNotFoundException
+                                      or BadImageFormatException
+                                      or EntryPointNotFoundException) { }
+        _ = Task.Run(SyncTimer);
+    }
+
+    /// <summary>Pushes/pulls the live timer so every device shares work and breaks.</summary>
+    public int SyncTimer()
+    {
+        if (!_nativeReady) return -1;
+        string url = SystemIntegration.GetSyncServerURL();
+        string token = SystemIntegration.GetSyncToken();
+        if (string.IsNullOrWhiteSpace(url) || string.IsNullOrWhiteSpace(token)) return -1;
+        IntPtr urlPtr = StringToUtf8Ptr(url);
+        IntPtr tokPtr = StringToUtf8Ptr(token);
+        try { return Native.focuscore_timer_sync(urlPtr, tokPtr); }
+        finally { FreeString(urlPtr); FreeString(tokPtr); }
     }
 
     public void TimerStop() { if (_nativeReady) Native.focuscore_timer_stop(); }
@@ -303,27 +349,51 @@ public sealed class CoreService : IDisposable
             return;
         }
 
-        // Copy the task id out of the struct, then release the core-owned string.
+        // Copy owned strings out of the struct before releasing them.
+        string previousPhase = PtrToString(_last.phase);
+        string phase = PtrToString(st.phase);
+        bool previousRunning = _last.kind == (int)TimerStateKind.Running;
+        bool wasWork = previousRunning && previousPhase == "work";
+        bool wasBreak = previousRunning && previousPhase == "break";
+
         if (st.task_id != IntPtr.Zero)
         {
             Native.focuscore_string_free(st.task_id);
             st.task_id = IntPtr.Zero;
         }
-
-        bool completed = _last.kind == (int)TimerStateKind.Running
-            && st.kind == (int)TimerStateKind.Idle
-            && _last.remaining_sec > 0
-            && st.remaining_sec == 0;
-
-        // Release the previous state's owned string before we overwrite it.
-        if (_last.task_id != IntPtr.Zero)
+        if (st.phase != IntPtr.Zero)
         {
-            Native.focuscore_string_free(_last.task_id);
+            Native.focuscore_string_free(st.phase);
+            st.phase = IntPtr.Zero;
         }
+
+        bool completed = wasWork && st.kind == (int)TimerStateKind.Idle
+            && _last.remaining_sec > 0 && st.remaining_sec == 0;
+
+        // Release the previous state's owned strings before overwriting.
+        if (_last.task_id != IntPtr.Zero) Native.focuscore_string_free(_last.task_id);
+        if (_last.phase != IntPtr.Zero) Native.focuscore_string_free(_last.phase);
         _last = st;
 
         TimerStateChanged?.Invoke(st);
-        if (completed) TimerCompleted?.Invoke();
+
+        if (wasWork && st.kind == (int)TimerStateKind.Running && phase == "break")
+        {
+            Celebration?.Invoke(new Celebration(CelebrationKind.BreakStarted, Quotes.BreakQuote()));
+        }
+        else if (wasBreak && st.kind == (int)TimerStateKind.Idle)
+        {
+            Celebration?.Invoke(new Celebration(CelebrationKind.BreakEnded, Quotes.EndQuote()));
+        }
+        else if (completed)
+        {
+            TimerCompleted?.Invoke();
+            Celebration?.Invoke(new Celebration(CelebrationKind.SessionEnded, Quotes.EndQuote()));
+        }
+
+        // Heartbeat the server every three seconds while the app is open.
+        _syncTick += 1;
+        if (_syncTick % 3 == 0) _ = Task.Run(SyncTimer);
     }
 
     // ------------------------------------------------------------------
@@ -389,6 +459,12 @@ internal static class Native
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     public static extern void focuscore_timer_reset();
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void focuscore_timer_set_break_length(int seconds);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int focuscore_timer_sync(IntPtr baseUrl, IntPtr token);
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     public static extern IntPtr focuscore_insert_time_entry(

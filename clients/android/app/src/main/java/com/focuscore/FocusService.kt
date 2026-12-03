@@ -11,8 +11,17 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import com.focuscore.data.RemoteTimerSync
 import com.focuscore.data.TimerStore
+import com.focuscore.data.TimerTransition
+import com.focuscore.model.Quotes
 import com.focuscore.model.TimerUiState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 class FocusService : Service() {
 
@@ -26,11 +35,17 @@ class FocusService : Service() {
         const val EXTRA_TASK_ID = "com.focuscore.extra.TASK_ID"
         const val EXTRA_TASK_TITLE = "com.focuscore.extra.TASK_TITLE"
         const val EXTRA_TOTAL_SECONDS = "com.focuscore.extra.TOTAL_SECONDS"
+        const val EXTRA_CELEBRATION = "com.focuscore.extra.CELEBRATION"
 
         const val NOTIFICATION_ID = 1
+        const val CELEBRATION_ID = 2
         const val CHANNEL_FOREGROUND = "focuscore_foreground"
         const val CHANNEL_TIMEBOX = "focuscore_timebox"
+        const val CHANNEL_CELEBRATION = "focuscore_celebration"
     }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var ticker: Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -39,13 +54,14 @@ class FocusService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // Timer state lives in SharedPreferences (TimerStore). This service owns
-        // the ongoing, non-dismissible notification and applies its actions.
+        // the ongoing notification, phase transitions and celebration alerts.
         when (intent?.action) {
             ACTION_CMD_START, ACTION_CMD_RESUME -> {
                 if (intent.action == ACTION_CMD_RESUME) {
                     TimerStore.resume(this, notifyService = false)
                 }
                 showForeground(running = true)
+                startTicker()
             }
 
             ACTION_CMD_PAUSE -> {
@@ -71,8 +87,61 @@ class FocusService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        ticker?.cancel()
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
+    }
+
+    /** The service is the background source of truth while a session runs. */
+    private fun startTicker() {
+        ticker?.cancel()
+        ticker = scope.launch {
+            var ticks = 0
+            while (true) {
+                delay(1000)
+                val transition = TimerStore.tick(this@FocusService)
+                if (transition != TimerTransition.NONE) {
+                    showCelebration(transition)
+                }
+                showForeground(running = TimerStore.current(this@FocusService).isRunning)
+                ticks += 1
+                if (ticks % 3 == 0) RemoteTimerSync.sync(this@FocusService)
+            }
+        }
+    }
+
+    private fun showCelebration(transition: TimerTransition) {
+        val breakStarted = transition == TimerTransition.BREAK_STARTED
+        val title = when (transition) {
+            TimerTransition.BREAK_STARTED -> "Break time"
+            TimerTransition.BREAK_ENDED -> "Break complete"
+            else -> "Session complete"
+        }
+        val quote = if (breakStarted) Quotes.breakQuote() else Quotes.endQuote()
+        val content = NotificationCompat.Builder(this, CHANNEL_CELEBRATION)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(title)
+            .setContentText(quote)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(quote))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setAutoCancel(true)
+            .setContentIntent(celebrationIntent(breakStarted))
+            .setFullScreenIntent(celebrationIntent(breakStarted), true)
+            .build()
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.notify(CELEBRATION_ID, content)
+    }
+
+    private fun celebrationIntent(breakStarted: Boolean): PendingIntent {
+        val intent = Intent(this, MainActivity::class.java).apply {
+            putExtra(EXTRA_CELEBRATION, if (breakStarted) "break" else "end")
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        return PendingIntent.getActivity(
+            this, if (breakStarted) 2 else 3, intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
     }
 
     /**
@@ -111,16 +180,17 @@ class FocusService : Service() {
         val channelId =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) CHANNEL_FOREGROUND else ""
 
+        val text = when {
+            state.isStarting -> getString(R.string.notification_starting, state.startingSeconds)
+            state.phase == "break" && running -> "Break · $minutes min left"
+            running -> getString(R.string.notification_focusing, minutes)
+            else -> getString(R.string.notification_paused, minutes)
+        }
+
         val builder = NotificationCompat.Builder(this, channelId)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(title)
-            .setContentText(
-                if (running) {
-                    getString(R.string.notification_focusing, minutes)
-                } else {
-                    getString(R.string.notification_paused, minutes)
-                }
-            )
+            .setContentTitle(if (state.phase == "break" && running) "Break" else title)
+            .setContentText(text)
             .setOngoing(true)
             .setAutoCancel(false)
             .setOnlyAlertOnce(true)
@@ -130,7 +200,7 @@ class FocusService : Service() {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
 
-        if (running) {
+        if (running && !state.isStarting) {
             // Count down to the real end time, not from a synthetic base.
             val endAt = System.currentTimeMillis() + remaining * 1000L
             builder
@@ -196,6 +266,15 @@ object NotificationChannels {
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
                 description = context.getString(R.string.channel_timebox_description)
+            }
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(
+                FocusService.CHANNEL_CELEBRATION,
+                "Focus completions",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Break and focus-session celebrations."
             }
         )
     }

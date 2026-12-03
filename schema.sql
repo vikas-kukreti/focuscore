@@ -45,3 +45,21 @@ CREATE TABLE IF NOT EXISTS sync_meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+
+-- One live timer per account, shared by every device. Remaining time is
+-- derived from the timestamps, never from a stale stored countdown.
+CREATE TABLE IF NOT EXISTS timer_state (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    kind TEXT NOT NULL,                             -- 'idle' | 'starting' | 'running' | 'paused'
+    task_id TEXT NULL,
+    task_title TEXT NOT NULL DEFAULT '',
+    mode TEXT NOT NULL DEFAULT 'pomodoro',          -- 'pomodoro' | 'stopwatch'
+    phase TEXT NOT NULL DEFAULT 'work',             -- 'work' | 'break'
+    total_sec INTEGER NOT NULL DEFAULT 0,
+    started_at INTEGER NULL,
+    paused_at INTEGER NULL,
+    paused_duration_sec INTEGER NOT NULL DEFAULT 0,
+    remaining_sec INTEGER NOT NULL DEFAULT 0,
+    break_length_sec INTEGER NOT NULL DEFAULT 0,    -- 0 = no breaks
+    updated_at INTEGER NOT NULL DEFAULT 0
+);

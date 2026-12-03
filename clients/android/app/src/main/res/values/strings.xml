@@ -11,6 +11,7 @@
     <string name="qs_tile_start">Start focus</string>
     <string name="notification_focusing">Focusing · %1$d min left</string>
     <string name="notification_paused">Paused · %1$d min left</string>
+    <string name="notification_starting">Get ready · starting in %1$d</string>
 
     <!-- Notification channels -->
     <string name="channel_foreground_name">FocusCore timer</string>

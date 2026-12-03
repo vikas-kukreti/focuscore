@@ -52,11 +52,19 @@ pub struct TimerState {
     pub mode: Option<TimerMode>,
     pub remaining_sec: i32,
     pub elapsed_sec: i32,
+    /// `work` | `break`
+    pub phase: String,
+    /// Seconds left in the five-second pre-start countdown (0 while running).
+    pub starting_sec: i32,
+    /// 0 = breaks disabled, otherwise 300 or 600.
+    pub break_length_sec: i32,
+    pub updated_at: i64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum TimerStateKind {
     Idle,
+    Starting,
     Running,
     Paused,
 }

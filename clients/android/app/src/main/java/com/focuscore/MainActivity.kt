@@ -2,6 +2,7 @@ package com.focuscore
 
 import android.Manifest
 import android.app.Activity
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -42,6 +43,7 @@ import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -76,6 +78,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -92,12 +96,14 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.focuscore.data.TimerStore
 import com.focuscore.model.RepeatRules
 import com.focuscore.model.Task
 import com.focuscore.model.TimeboxSlot
 import com.focuscore.model.TimerUiState
 import com.focuscore.ui.FocusIcons
 import com.focuscore.ui.theme.FocusCoreTheme
+import com.focuscore.viewmodel.Celebration
 import com.focuscore.viewmodel.PomodoroViewModel
 import com.focuscore.viewmodel.TimeboxViewModel
 import com.focuscore.viewmodel.TodayViewModel
@@ -108,10 +114,17 @@ import java.util.Locale
 class MainActivity : ComponentActivity() {
     private val notificationPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    private var pendingCelebration by mutableStateOf<String?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        pendingCelebration = intent.getStringExtra(FocusService.EXTRA_CELEBRATION)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        pendingCelebration = intent.getStringExtra(FocusService.EXTRA_CELEBRATION)
         com.focuscore.core.FocusCoreClient.init()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -130,7 +143,7 @@ class MainActivity : ComponentActivity() {
                     isAppearanceLightNavigationBars = !darkTheme
                 }
             }
-            FocusCoreApp()
+            FocusCoreApp(pendingCelebration)
         }
     }
 
@@ -143,67 +156,88 @@ class MainActivity : ComponentActivity() {
 private const val ROUTE_TODAY = "today"
 private const val ROUTE_INBOX = "inbox"
 private const val ROUTE_TIMEBOX = "timebox"
+private const val ROUTE_SETTINGS = "settings"
 private const val ROUTE_TASK_DETAIL = "task_detail"
 
 private data class NavItem(val route: String, val label: String, val icon: ImageVector)
 
 @Composable
-fun FocusCoreApp() {
+fun FocusCoreApp(initialCelebration: String? = null) {
     val navController = rememberNavController()
     val todayViewModel: TodayViewModel = viewModel()
     val pomodoroViewModel: PomodoroViewModel = viewModel()
     val timerState by pomodoroViewModel.uiState
+    val celebration by pomodoroViewModel.celebration
     val backStackEntry by navController.currentBackStackEntryAsState()
     val route = backStackEntry?.destination?.route
 
+    LaunchedEffect(initialCelebration) {
+        if (initialCelebration != null) {
+            pomodoroViewModel.showCelebration(initialCelebration == "break")
+        }
+    }
+
     FocusCoreTheme {
-        Scaffold(
-            containerColor = MaterialTheme.colorScheme.background,
-            bottomBar = { FocusBottomNav(navController, route) },
-            floatingActionButton = {
-                if (route == ROUTE_TODAY || route == ROUTE_INBOX) {
-                    QuickAddFab(todayViewModel)
+        Box(modifier = Modifier.fillMaxSize()) {
+            Scaffold(
+                containerColor = MaterialTheme.colorScheme.background,
+                bottomBar = { FocusBottomNav(navController, route) },
+                floatingActionButton = {
+                    if (route == ROUTE_TODAY || route == ROUTE_INBOX) {
+                        QuickAddFab(todayViewModel)
+                    }
+                },
+            ) { innerPadding ->
+                NavHost(
+                    navController = navController,
+                    startDestination = ROUTE_TODAY,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding),
+                ) {
+                    composable(ROUTE_TODAY) {
+                        TodayScreen(
+                            navController = navController,
+                            viewModel = todayViewModel,
+                            timerState = timerState,
+                            onPause = pomodoroViewModel::pause,
+                            onResume = pomodoroViewModel::resume,
+                            onStop = pomodoroViewModel::stop,
+                            onStartFocus = { pomodoroViewModel.start(it) },
+                            onBreakLength = pomodoroViewModel::setBreakLength,
+                        )
+                    }
+                    composable(ROUTE_INBOX) {
+                        InboxScreen(
+                            navController = navController,
+                            viewModel = todayViewModel,
+                            timerState = timerState,
+                            onStartFocus = { pomodoroViewModel.start(it) },
+                        )
+                    }
+                    composable("$ROUTE_TASK_DETAIL/{taskId}") { entry ->
+                        val taskId = entry.arguments?.getString("taskId")?.toLongOrNull() ?: 0L
+                        TaskDetailScreen(
+                            taskId = taskId,
+                            navController = navController,
+                            viewModel = todayViewModel,
+                            pomodoro = pomodoroViewModel,
+                        )
+                    }
+                    composable(ROUTE_TIMEBOX) {
+                        TimeboxScreen()
+                    }
+                    composable(ROUTE_SETTINGS) {
+                        SettingsScreen(pomodoroViewModel)
+                    }
                 }
-            },
-        ) { innerPadding ->
-            NavHost(
-                navController = navController,
-                startDestination = ROUTE_TODAY,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-            ) {
-                composable(ROUTE_TODAY) {
-                    TodayScreen(
-                        navController = navController,
-                        viewModel = todayViewModel,
-                        timerState = timerState,
-                        onPause = pomodoroViewModel::pause,
-                        onResume = pomodoroViewModel::resume,
-                        onStop = pomodoroViewModel::stop,
-                        onStartFocus = { pomodoroViewModel.start(it) },
-                    )
-                }
-                composable(ROUTE_INBOX) {
-                    InboxScreen(
-                        navController = navController,
-                        viewModel = todayViewModel,
-                        timerState = timerState,
-                        onStartFocus = { pomodoroViewModel.start(it) },
-                    )
-                }
-                composable("$ROUTE_TASK_DETAIL/{taskId}") { entry ->
-                    val taskId = entry.arguments?.getString("taskId")?.toLongOrNull() ?: 0L
-                    TaskDetailScreen(
-                        taskId = taskId,
-                        navController = navController,
-                        viewModel = todayViewModel,
-                        pomodoro = pomodoroViewModel,
-                    )
-                }
-                composable(ROUTE_TIMEBOX) {
-                    TimeboxScreen()
-                }
+            }
+
+            if (timerState.isStarting) {
+                StartingOverlay(timerState)
+            }
+            celebration?.let { moment ->
+                CelebrationOverlay(moment) { pomodoroViewModel.dismissCelebration() }
             }
         }
     }
@@ -219,6 +253,7 @@ fun FocusBottomNav(navController: NavController, route: String?) {
         NavItem(ROUTE_TODAY, "Today", Icons.Filled.Home),
         NavItem(ROUTE_INBOX, "Inbox", Icons.AutoMirrored.Filled.List),
         NavItem(ROUTE_TIMEBOX, "Timebox", Icons.Filled.DateRange),
+        NavItem(ROUTE_SETTINGS, "Settings", Icons.Filled.Settings),
     )
     Surface(color = MaterialTheme.colorScheme.surface) {
         Column {
@@ -337,6 +372,7 @@ fun TodayScreen(
     onResume: () -> Unit,
     onStop: () -> Unit,
     onStartFocus: (Task) -> Unit,
+    onBreakLength: (Int) -> Unit,
 ) {
     val tasks by viewModel.tasks
     val done = tasks.count { it.done }
@@ -366,6 +402,7 @@ fun TodayScreen(
                     onPause = onPause,
                     onResume = onResume,
                     onStop = onStop,
+                    onBreakLength = onBreakLength,
                 )
             }
         }
@@ -438,6 +475,155 @@ fun InboxScreen(
                     onOpen = { navController.navigate("$ROUTE_TASK_DETAIL/${task.id}") },
                     onStartFocus = { onStartFocus(task) },
                 )
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Settings, get-ready countdown and celebrations
+// ---------------------------------------------------------------------------
+
+@Composable
+fun SettingsScreen(pomodoro: PomodoroViewModel) {
+    val context = LocalContext.current
+    val (savedServer, savedToken) = remember { TimerStore.syncSettings(context) }
+    var server by remember { mutableStateOf(savedServer) }
+    var token by remember { mutableStateOf(savedToken) }
+    var message by remember { mutableStateOf<String?>(null) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 104.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        item {
+            HeaderBlock(
+                eyebrow = "Options",
+                title = "Settings",
+                subtitle = "Local-first. Sync is optional and powers cross-device breaks.",
+            )
+        }
+        item {
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+            ) {
+                Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Sync server", style = MaterialTheme.typography.titleMedium)
+                    OutlinedTextField(
+                        value = server,
+                        onValueChange = { server = it },
+                        label = { Text("Server URL") },
+                        placeholder = { Text("https://focuscore.example.com") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = token,
+                        onValueChange = { token = it },
+                        label = { Text("Bearer token") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = {
+                            pomodoro.saveSyncSettings(server, token)
+                            message = "Sync settings saved."
+                        }) { Text("Save") }
+                        Button(onClick = {
+                            pomodoro.syncNow()
+                            message = "Sync started."
+                        }) { Text("Sync now") }
+                    }
+                    Text(
+                        text = message ?: "The active timer and break appear on every connected device.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StartingOverlay(state: TimerUiState) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.62f))
+            .clickable(enabled = false) {},
+        contentAlignment = Alignment.Center,
+    ) {
+        Card(
+            shape = RoundedCornerShape(28.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        ) {
+            Column(
+                modifier = Modifier.padding(32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "GET READY",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = "${state.startingSeconds}",
+                    style = MaterialTheme.typography.headlineLarge,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = "Start working in a moment.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CelebrationOverlay(moment: Celebration, onDismiss: () -> Unit) {
+    val accent = if (moment.breakStarted) Color(0xFF00897B) else MaterialTheme.colorScheme.primary
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.7f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Card(
+            shape = RoundedCornerShape(28.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        ) {
+            Column(
+                modifier = Modifier.padding(30.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = moment.title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = accent,
+                )
+                Text(
+                    text = moment.subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = moment.quote,
+                    style = MaterialTheme.typography.titleMedium,
+                    textAlign = TextAlign.Center,
+                )
+                Button(onClick = onDismiss) {
+                    Text(if (moment.breakStarted) "Start break" else "Got it")
+                }
             }
         }
     }
@@ -533,8 +719,10 @@ private fun FocusCard(
     onPause: () -> Unit,
     onResume: () -> Unit,
     onStop: () -> Unit,
+    onBreakLength: (Int) -> Unit,
 ) {
     val running = state.isRunning
+    val isBreak = state.phase == "break"
     val fraction = if (state.totalSeconds > 0) {
         (state.remainingSeconds.toFloat() / state.totalSeconds).coerceIn(0f, 1f)
     } else {
@@ -553,13 +741,21 @@ private fun FocusCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (running) "Focusing" else "Paused",
+                        text = when {
+                            state.isStarting -> "GET READY"
+                            running && isBreak -> "BREAK"
+                            running -> "Focusing"
+                            else -> "Paused"
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = contentColor.copy(alpha = 0.7f),
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = state.taskTitle.ifBlank { "Focus session" },
+                        text = when {
+                            isBreak -> "Take a break"
+                            else -> state.taskTitle.ifBlank { "Focus session" }
+                        },
                         style = MaterialTheme.typography.titleMedium,
                         color = contentColor,
                         maxLines = 1,
@@ -567,7 +763,8 @@ private fun FocusCard(
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = formatClock(state.remainingSeconds),
+                        text = if (state.isStarting) "${state.startingSeconds}"
+                        else formatClock(state.remainingSeconds),
                         style = MaterialTheme.typography.headlineLarge,
                         fontFamily = FontFamily.Monospace,
                         color = contentColor,
@@ -600,6 +797,25 @@ private fun FocusCard(
                         .clip(RoundedCornerShape(3.dp))
                         .background(MaterialTheme.colorScheme.primary),
                 )
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "Break",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = contentColor.copy(alpha = 0.7f),
+                )
+                listOf(0 to "No break", 5 * 60 to "5m", 10 * 60 to "10m").forEach { (seconds, label) ->
+                    FilterChip(
+                        selected = state.breakLengthSeconds == seconds,
+                        onClick = { onBreakLength(seconds) },
+                        label = { Text(label) },
+                        enabled = !running,
+                    )
+                }
             }
         }
     }

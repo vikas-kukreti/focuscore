@@ -1,25 +1,97 @@
 //! Deterministic timer engine.
 //!
 //! State is derived from monotonic UTC timestamps:
-//!   - Running: started_at + paused_duration -> remaining = total - (now - started_at - paused_duration)
+//!   - Starting: the five-second "get ready" countdown before work begins
+//!   - Running: started_at + paused_duration -> remaining = total - elapsed
 //!   - Paused: remaining frozen at pause time
 //!
-//! No background sleep loops are used.
+//! Pomodoro sessions roll into a configurable break (5 min, 10 min, or none)
+//! when work ends, then back to idle when the break ends. No sleep loops are
+//! used; every client derives the same state from these timestamps.
+
+use serde::{Deserialize, Serialize};
 
 use crate::models::{TimerMode, TimerState, TimerStateKind};
 use crate::time_now_ms;
 
 /// Default pomodoro work length (seconds).
 const DEFAULT_WORK_SEC: i32 = 25 * 60;
+/// Five seconds of "get ready" before the first work second is counted.
+pub const START_COUNTDOWN_SEC: i32 = 5;
+/// Breaks are opt-in per session; five minutes is the friendly default.
+pub const DEFAULT_BREAK_SEC: i32 = 5 * 60;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TimerPhase {
+    Work,
+    Break,
+}
+
+impl TimerPhase {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            TimerPhase::Work => "work",
+            TimerPhase::Break => "break",
+        }
+    }
+
+    pub fn from_str(value: &str) -> Self {
+        if value == "break" {
+            TimerPhase::Break
+        } else {
+            TimerPhase::Work
+        }
+    }
+}
+
+/// Serializable snapshot exchanged with the sync server and other clients.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct TimerSnapshot {
+    pub kind: String, // idle | starting | running | paused
+    pub task_id: Option<String>,
+    pub task_title: String,
+    pub mode: String, // pomodoro | stopwatch
+    pub phase: String,
+    pub total_sec: i32,
+    pub started_at: Option<i64>,
+    pub paused_at: Option<i64>,
+    pub paused_duration_sec: i32,
+    pub remaining_sec: i32,
+    pub break_length_sec: i32,
+    pub updated_at: i64,
+}
+
+impl TimerSnapshot {
+    pub fn idle() -> Self {
+        Self {
+            kind: "idle".into(),
+            task_id: None,
+            task_title: String::new(),
+            mode: "pomodoro".into(),
+            phase: "work".into(),
+            total_sec: DEFAULT_WORK_SEC,
+            started_at: None,
+            paused_at: None,
+            paused_duration_sec: 0,
+            remaining_sec: DEFAULT_WORK_SEC,
+            break_length_sec: DEFAULT_BREAK_SEC,
+            updated_at: 0,
+        }
+    }
+}
 
 pub struct TimerEngine {
     task_id: Option<String>,
     mode: TimerMode,
+    phase: TimerPhase,
     total_sec: i32,
     started_at: Option<i64>,
     paused_duration_sec: i32, // accumulated paused time while running
     paused_at: Option<i64>,   // set when paused, None when running
     remaining_sec: i32,       // frozen remaining when paused/stopped
+    break_length_sec: i32,
+    updated_at: i64,
 }
 
 impl Default for TimerEngine {
@@ -33,35 +105,78 @@ impl TimerEngine {
         Self {
             task_id: None,
             mode: TimerMode::Pomodoro,
+            phase: TimerPhase::Work,
             total_sec: DEFAULT_WORK_SEC,
             started_at: None,
             paused_duration_sec: 0,
             paused_at: None,
             remaining_sec: DEFAULT_WORK_SEC,
+            break_length_sec: DEFAULT_BREAK_SEC,
+            updated_at: 0,
         }
     }
 
-    pub fn state(&self) -> TimerState {
-        let remaining = self.current_remaining();
-        let kind = if self.started_at.is_some() && self.paused_at.is_none() {
+    /// Returns the current state, advancing work -> break -> idle when needed.
+    ///
+    /// This is intentionally mutating: any client poll can be the one that
+    /// observes the end of a phase, and the transition must be persisted and
+    /// pushed to the other devices.
+    pub fn state(&mut self) -> TimerState {
+        self.advance_if_finished();
+
+        let now = time_now_ms();
+        let starting =
+            self.started_at.is_some() && self.paused_at.is_none() && self.started_at.unwrap() > now;
+        let kind = if starting {
+            TimerStateKind::Starting
+        } else if self.started_at.is_some() && self.paused_at.is_none() {
             TimerStateKind::Running
         } else if self.started_at.is_some() && self.paused_at.is_some() {
             TimerStateKind::Paused
         } else {
             TimerStateKind::Idle
         };
-        let elapsed = if remaining >= 0 {
-            self.total_sec - remaining
-        } else {
-            self.total_sec
-        };
+
+        let remaining = self.current_remaining().max(0);
+        let elapsed = (self.total_sec - remaining).max(0).min(self.total_sec);
         TimerState {
             kind,
             task_id: self.task_id.clone(),
             mode: Some(self.mode.clone()),
-            remaining_sec: remaining.max(0),
-            elapsed_sec: elapsed.max(0).min(self.total_sec),
+            remaining_sec: remaining,
+            elapsed_sec: elapsed,
+            phase: self.phase.as_str().to_string(),
+            starting_sec: self.starting_sec(),
+            break_length_sec: self.break_length_sec,
+            updated_at: self.updated_at,
         }
+    }
+
+    /// Moves work -> break or break -> idle exactly once.
+    fn advance_if_finished(&mut self) {
+        if self.mode != TimerMode::Pomodoro || self.started_at.is_none() || self.paused_at.is_some()
+        {
+            return;
+        }
+        if self.current_remaining() > 0 {
+            return;
+        }
+
+        let now = time_now_ms();
+        if self.phase == TimerPhase::Work && self.break_length_sec > 0 {
+            self.phase = TimerPhase::Break;
+            self.total_sec = self.break_length_sec;
+            self.started_at = Some(now);
+            self.paused_duration_sec = 0;
+            self.remaining_sec = self.total_sec;
+        } else {
+            self.phase = TimerPhase::Work;
+            self.started_at = None;
+            self.paused_at = None;
+            self.paused_duration_sec = 0;
+            self.remaining_sec = 0;
+        }
+        self.updated_at = now;
     }
 
     /// Current remaining seconds derived from wall-clock (not stored).
@@ -70,15 +185,30 @@ impl TimerEngine {
             return self.remaining_sec;
         }
         if self.paused_at.is_some() {
-            // Paused: remaining was frozen at pause time.
             return self.remaining_sec;
         }
-        // Running: now - started_at - paused_duration
         let now = time_now_ms();
         let started = self.started_at.unwrap();
+        if now <= started {
+            // Still in the five-second get-ready window.
+            return self.total_sec;
+        }
         let elapsed_ms = (now - started).max(0) - (self.paused_duration_sec as i64) * 1000;
-        let elapsed_sec = (elapsed_ms / 1000) as i32;
-        self.total_sec - elapsed_sec
+        (self.total_sec - (elapsed_ms / 1000) as i32).max(0)
+    }
+
+    fn starting_sec(&self) -> i32 {
+        let Some(started) = self.started_at else {
+            return 0;
+        };
+        if self.paused_at.is_some() {
+            return 0;
+        }
+        let now = time_now_ms();
+        if now >= started {
+            return 0;
+        }
+        (((started - now) + 999) / 1000) as i32
     }
 
     pub fn start(&mut self, task_id: String, mode: TimerMode, total_sec: i32) {
@@ -90,13 +220,17 @@ impl TimerEngine {
             self.paused_duration_sec += (pause_elapsed_ms / 1000) as i32;
             self.paused_at = None;
         } else {
-            // Fresh start: reset remaining to total.
-            self.remaining_sec = total_sec;
+            // Fresh start: reset remaining to total and show the get-ready
+            // countdown before the first work second is counted.
+            self.phase = TimerPhase::Work;
             self.total_sec = total_sec;
+            self.remaining_sec = total_sec;
+            self.started_at = Some(now + (START_COUNTDOWN_SEC as i64) * 1000);
+            self.paused_duration_sec = 0;
         }
         self.task_id = Some(task_id);
         self.mode = mode;
-        self.started_at = Some(now);
+        self.updated_at = now;
     }
 
     pub fn pause(&mut self) {
@@ -106,6 +240,7 @@ impl TimerEngine {
         let now = time_now_ms();
         self.remaining_sec = self.current_remaining().max(0);
         self.paused_at = Some(now);
+        self.updated_at = now;
     }
 
     pub fn resume(&mut self) {
@@ -116,37 +251,99 @@ impl TimerEngine {
         let pause_elapsed_ms = now - self.paused_at.unwrap();
         self.paused_duration_sec += (pause_elapsed_ms / 1000) as i32;
         self.paused_at = None;
+        // Resume immediately; the get-ready countdown is only for fresh starts.
+        let elapsed = self.total_sec - self.remaining_sec.max(0);
+        self.started_at = Some(now - (elapsed as i64) * 1000);
+        self.updated_at = now;
     }
 
     pub fn stop(&mut self) -> Option<i32> {
         let _ = self.started_at?;
-        let completed_sec = self.total_sec - self.current_remaining().max(0);
-        // Reset to idle.
+        let completed_sec = (self.total_sec - self.current_remaining().max(0)).max(0);
+        // Reset to idle but keep the user's break preference.
         self.started_at = None;
         self.paused_at = None;
         self.paused_duration_sec = 0;
-        let done = completed_sec;
+        self.phase = TimerPhase::Work;
         self.remaining_sec = self.total_sec;
-        Some(done.max(0))
+        self.updated_at = time_now_ms();
+        Some(completed_sec)
     }
 
     pub fn reset(&mut self) {
-        self.task_id = None;
-        self.mode = TimerMode::Pomodoro;
-        self.total_sec = DEFAULT_WORK_SEC;
-        self.started_at = None;
-        self.paused_at = None;
-        self.paused_duration_sec = 0;
-        self.remaining_sec = DEFAULT_WORK_SEC;
+        let break_length = self.break_length_sec;
+        *self = Self::new();
+        self.break_length_sec = break_length;
+        self.updated_at = time_now_ms();
     }
 
-    pub fn set_break_lengths(&mut self, work: i32, short: i32, long: i32) {
-        // Stored per-instance; callers may persist via sync_meta if desired.
-        let _ = (work, short, long);
+    /// Sets the break length (0 = no breaks). Persisted by the sync snapshot so
+    /// a session started on another device keeps the same cadence.
+    pub fn set_break_length(&mut self, seconds: i32) {
+        self.break_length_sec = seconds.max(0);
+        self.updated_at = time_now_ms();
     }
 
-    pub fn current_mode(&self) -> TimerMode {
-        self.mode.clone()
+    pub fn break_length_sec(&self) -> i32 {
+        self.break_length_sec
+    }
+
+    pub fn task_id(&self) -> Option<String> {
+        self.task_id.clone()
+    }
+
+    pub fn snapshot(&self) -> TimerSnapshot {
+        let now = time_now_ms();
+        let starting =
+            self.started_at.is_some() && self.paused_at.is_none() && self.started_at.unwrap() > now;
+        let kind = if starting {
+            "starting"
+        } else if self.started_at.is_some() && self.paused_at.is_none() {
+            "running"
+        } else if self.started_at.is_some() && self.paused_at.is_some() {
+            "paused"
+        } else {
+            "idle"
+        };
+        TimerSnapshot {
+            kind: kind.into(),
+            task_id: self.task_id.clone(),
+            task_title: String::new(),
+            mode: match self.mode {
+                TimerMode::Pomodoro => "pomodoro".into(),
+                TimerMode::Stopwatch => "stopwatch".into(),
+            },
+            phase: self.phase.as_str().into(),
+            total_sec: self.total_sec,
+            started_at: self.started_at,
+            paused_at: self.paused_at,
+            paused_duration_sec: self.paused_duration_sec,
+            remaining_sec: self.current_remaining().max(0),
+            break_length_sec: self.break_length_sec,
+            updated_at: self.updated_at,
+        }
+    }
+
+    /// Applies a newer snapshot fetched from the sync server. Older/equal
+    /// snapshots are ignored so local actions never get visually rolled back.
+    pub fn apply_snapshot(&mut self, snapshot: &TimerSnapshot) {
+        if snapshot.updated_at <= self.updated_at {
+            return;
+        }
+        self.task_id = snapshot.task_id.clone();
+        self.mode = if snapshot.mode == "stopwatch" {
+            TimerMode::Stopwatch
+        } else {
+            TimerMode::Pomodoro
+        };
+        self.phase = TimerPhase::from_str(&snapshot.phase);
+        self.total_sec = snapshot.total_sec.max(0);
+        self.started_at = snapshot.started_at;
+        self.paused_at = snapshot.paused_at;
+        self.paused_duration_sec = snapshot.paused_duration_sec.max(0);
+        self.remaining_sec = snapshot.remaining_sec.max(0);
+        self.break_length_sec = snapshot.break_length_sec.max(0);
+        self.updated_at = snapshot.updated_at;
     }
 }
 
@@ -156,21 +353,28 @@ mod tests {
 
     #[test]
     fn fresh_timer_is_idle() {
-        let t = TimerEngine::new();
-        matches!(t.state().kind, TimerStateKind::Idle);
+        let mut t = TimerEngine::new();
+        assert!(matches!(t.state().kind, TimerStateKind::Idle));
+    }
+
+    #[test]
+    fn start_shows_five_second_get_ready_countdown() {
+        let mut t = TimerEngine::new();
+        t.start("t1".into(), TimerMode::Pomodoro, 60);
+        let st = t.state();
+        assert!(matches!(st.kind, TimerStateKind::Starting));
+        assert_eq!(st.starting_sec, START_COUNTDOWN_SEC);
+        assert_eq!(st.remaining_sec, 60);
     }
 
     #[test]
     fn start_then_pause_freezes_remaining() {
         let mut t = TimerEngine::new();
         t.start("t1".into(), TimerMode::Pomodoro, 60);
-        assert!(matches!(t.state().kind, TimerStateKind::Running));
-        let before = t.state().remaining_sec;
         t.pause();
-        assert!(matches!(t.state().kind, TimerStateKind::Paused));
-        let after = t.state().remaining_sec;
-        // remaining should not increase after pause (frozen).
-        assert!(after <= before);
+        let st = t.state();
+        assert!(matches!(st.kind, TimerStateKind::Paused));
+        assert_eq!(st.remaining_sec, 60);
     }
 
     #[test]
@@ -180,5 +384,35 @@ mod tests {
         let done = t.stop();
         assert!(done.is_some());
         assert!(matches!(t.state().kind, TimerStateKind::Idle));
+    }
+
+    #[test]
+    fn remote_snapshot_applies_only_when_newer() {
+        let mut t = TimerEngine::new();
+        let mut snap = TimerSnapshot::idle();
+        snap.updated_at = 100;
+        snap.kind = "running".into();
+        snap.started_at = Some(1000);
+        snap.total_sec = 300;
+        snap.break_length_sec = 600;
+        t.apply_snapshot(&snap);
+        assert_eq!(t.break_length_sec(), 600);
+
+        let mut older = snap.clone();
+        older.updated_at = 50;
+        older.break_length_sec = 0;
+        t.apply_snapshot(&older);
+        assert_eq!(t.break_length_sec(), 600);
+    }
+
+    #[test]
+    fn snapshot_is_json_round_trippable() {
+        let mut t = TimerEngine::new();
+        t.set_break_length(600);
+        t.start("t1".into(), TimerMode::Pomodoro, 1500);
+        let json = serde_json::to_string(&t.snapshot()).unwrap();
+        let decoded: TimerSnapshot = serde_json::from_str(&json).unwrap();
+        assert_eq!(decoded.break_length_sec, 600);
+        assert_eq!(decoded.kind, "starting");
     }
 }

@@ -81,6 +81,34 @@ public final class NotificationManager: NSObject, UNUserNotificationCenterDelega
         }
     }
 
+    /// Post an immediate break-start notification with a rotating quote.
+    public func scheduleBreakStarted(taskId: UUID?, title: String) {
+        let content = UNMutableNotificationContent()
+        content.title = "Break time"
+        content.body = Quotes.breakQuote()
+        content.categoryIdentifier = "pomodoro-complete"
+        content.sound = .default
+        if let taskId {
+            content.userInfo = ["taskId": taskId.uuidString]
+        }
+        let request = UNNotificationRequest(
+            identifier: "break-start",
+            content: content,
+            trigger: nil
+        )
+        center.add(request)
+    }
+
+    /// Post an immediate break-finished notification.
+    public func scheduleBreakEnded() {
+        let content = UNMutableNotificationContent()
+        content.title = "Break complete"
+        content.body = Quotes.endQuote()
+        content.categoryIdentifier = "pomodoro-complete"
+        content.sound = .default
+        center.add(UNNotificationRequest(identifier: "break-end", content: content, trigger: nil))
+    }
+
     /// Post an immediate Pomodoro completion notification.
     public func schedulePomodoroCompletion(taskId: UUID, title: String) {
         let content = UNMutableNotificationContent()

@@ -3,10 +3,12 @@
 use crate::models::{SyncResult, Task, TimeEntry, TimerMode};
 use crate::store::Store;
 use crate::time_now_ms;
+use crate::timer::{TimerEngine, TimerSnapshot};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 const SYNC_PATH: &str = "/sync";
+const TIMER_PATH: &str = "/timer";
 
 #[derive(Serialize, Deserialize)]
 struct SyncRequest {
@@ -216,4 +218,28 @@ fn entry_to_payload(e: &TimeEntry) -> TimeEntryPayload {
         deleted_at: e.deleted_at,
         is_dirty: 1,
     }
+}
+
+/// Cross-device timer heartbeat. The server uses Last-Write-Wins on
+/// `updated_at`, so starting/pausing/stopping on one device is reflected on the
+/// others, and a break that begins on the laptop shows up on the phone.
+pub fn sync_timer(
+    base_url: &str,
+    token: &str,
+    timer: &mut TimerEngine,
+    snapshot: &TimerSnapshot,
+) -> Result<(), String> {
+    let client = ureq::Agent::new_with_defaults();
+    let response = client
+        .post(&format!("{}{}", base_url.trim_end_matches('/'), TIMER_PATH))
+        .header("Authorization", &format!("Bearer {}", token))
+        .header("Content-Type", "application/json")
+        .send_json(snapshot)
+        .map_err(|e| format!("timer sync request failed: {}", e))?;
+    let mut body = response.into_body();
+    let remote: TimerSnapshot = body
+        .read_json()
+        .map_err(|e| format!("timer sync response parse failed: {}", e))?;
+    timer.apply_snapshot(&remote);
+    Ok(())
 }

@@ -228,6 +228,26 @@ pub fn focuscore_timer_start(task_id: String, mode: TimerMode, total_sec: i32) {
     with_core(|core| core.timer.lock().unwrap().start(task_id, mode, total_sec));
 }
 
+/// 0 = no breaks, otherwise the break length in seconds (300 / 600).
+pub fn focuscore_timer_set_break_length(seconds: i32) {
+    with_core(|core| core.timer.lock().unwrap().set_break_length(seconds));
+}
+
+/// Pushes this device's timer/break state to the sync server and applies a
+/// newer state from another device. Safe to call every few seconds.
+pub fn focuscore_timer_sync(base_url: String, token: String) -> Result<(), String> {
+    with_core(|core| {
+        let mut timer = core.timer.lock().unwrap();
+        let mut snapshot = timer.snapshot();
+        if let Some(task_id) = snapshot.task_id.as_deref() {
+            if let Ok(Some(task)) = core.store.get_task(task_id) {
+                snapshot.task_title = task.title;
+            }
+        }
+        crate::sync::sync_timer(&base_url, &token, &mut timer, &snapshot)
+    })
+}
+
 pub fn focuscore_timer_pause() {
     with_core(|core| core.timer.lock().unwrap().pause());
 }
@@ -310,7 +330,7 @@ mod tests {
         let _db = open_test_db();
         focuscore_timer_start("t1".into(), TimerMode::Pomodoro, 60);
         let st = focuscore_timer_state();
-        assert!(matches!(st.kind, crate::models::TimerStateKind::Running));
+        assert!(matches!(st.kind, crate::models::TimerStateKind::Starting));
         assert_eq!(st.remaining_sec, 60);
 
         focuscore_timer_pause();

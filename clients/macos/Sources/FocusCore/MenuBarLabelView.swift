@@ -9,10 +9,19 @@ struct MenuBarLabelView: View {
             Image(systemName: service.timerState.kind == .paused ? "pause.circle" : "timer")
                 .font(.system(size: 12, weight: .semibold))
 
-            if service.timerState.kind != .idle {
+            if service.timerState.kind == .starting {
+                Text("\(service.timerState.startingSec)")
+                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                Text("Get ready")
+                    .font(.caption2)
+                    .lineLimit(1)
+                    .frame(width: 92, alignment: .leading)
+            } else if service.timerState.kind != .idle {
                 Text(formatted(seconds: service.timerState.remainingSec))
                     .font(.system(size: 11, weight: .bold, design: .monospaced))
-                Text(activeTask?.title ?? "Focus")
+                Text(service.timerState.phase == "break"
+                     ? "Break"
+                     : (activeTask?.title ?? "Focus"))
                     .font(.caption2)
                     .lineLimit(1)
                     .truncationMode(.middle)

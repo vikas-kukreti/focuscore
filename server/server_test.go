@@ -176,6 +176,87 @@ func TestSyncLWWClientWins(t *testing.T) {
 	}
 }
 
+func postTimer(t *testing.T, srv *httptest.Server, body any, token string) (*http.Response, []byte) {
+	t.Helper()
+	b, err := json.Marshal(body)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	req, err := http.NewRequest(http.MethodPost, srv.URL+"/timer", bytes.NewReader(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("do: %v", err)
+	}
+	defer resp.Body.Close()
+	out, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	return resp, out
+}
+
+func TestTimerLWWAndBreakStateRoundTrip(t *testing.T) {
+	srv := newTestServer(t)
+	defer srv.Close()
+
+	now := time.Now().UnixMilli()
+	started := now
+	server := timerRow{
+		Kind: "running", Mode: "pomodoro", Phase: "work", TotalSec: 1500,
+		StartedAt: &started, RemainingSec: 1500, BreakLengthSec: 300, UpdatedAt: now + 1000,
+	}
+	resp, out := postTimer(t, srv, server, testToken)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("post timer = %d, want 200", resp.StatusCode)
+	}
+	var got timerRow
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if got.Kind != "running" || got.BreakLengthSec != 300 {
+		t.Fatalf("unexpected timer row: %+v", got)
+	}
+
+	// Slower device tries to overwrite with an older snapshot: server must win.
+	old := server
+	old.Phase = "break"
+	old.UpdatedAt = now
+	_, out = postTimer(t, srv, old, testToken)
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if got.Phase != "work" {
+		t.Fatalf("LWW: expected server work phase, got %+v", got)
+	}
+
+	// A newer break snapshot wins and is returned to the other device.
+	server.Phase = "break"
+	server.UpdatedAt = now + 2000
+	_, out = postTimer(t, srv, server, testToken)
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if got.Phase != "break" {
+		t.Fatalf("expected break phase, got %+v", got)
+	}
+
+	// Auth is still required.
+	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/timer", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauthed timer = %d, want 401", resp.StatusCode)
+	}
+}
+
 func TestSyncSoftDeletePropagates(t *testing.T) {
 	srv := newTestServer(t)
 	defer srv.Close()

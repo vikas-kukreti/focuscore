@@ -57,6 +57,8 @@ void focuscore_timer_pause(void);
 void focuscore_timer_resume(void);
 void focuscore_timer_reset(void);
 int32_t focuscore_timer_stop(void);
+void focuscore_timer_set_break_length(int32_t seconds);
+int32_t focuscore_timer_sync(const char* base_url, const char* token);
 
 // Reads the current timer state through out-parameters. `*task_id` is a newly
 // allocated string (or NULL) that the caller must free with
@@ -66,7 +68,11 @@ void focuscore_timer_state_into(int32_t* kind,
                                 const char** task_id,
                                 int32_t* mode,
                                 int32_t* remaining_sec,
-                                int32_t* elapsed_sec);
+                                int32_t* elapsed_sec,
+                                const char** phase,
+                                int32_t* starting_sec,
+                                int32_t* break_length_sec,
+                                int64_t* updated_at);
 
 #ifdef __cplusplus
 }

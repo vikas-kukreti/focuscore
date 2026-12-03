@@ -27,6 +27,7 @@ import (
 const (
 	healthPath = "/health"
 	syncPath   = "/sync"
+	timerPath  = "/timer"
 	schemaPath = "../schema.sql"
 )
 
@@ -77,6 +78,33 @@ type timeEntryRow struct {
 	UpdatedAt  int64   `json:"updated_at"`
 	DeletedAt  *int64  `json:"deleted_at,omitempty"`
 	IsDirty    int     `json:"is_dirty"`
+}
+
+// Live timer/break state shared by every device for one account.
+type timerRow struct {
+	Kind              string  `json:"kind"`
+	TaskID            *string `json:"task_id"`
+	TaskTitle         string  `json:"task_title"`
+	Mode              string  `json:"mode"`
+	Phase             string  `json:"phase"`
+	TotalSec          int     `json:"total_sec"`
+	StartedAt         *int64  `json:"started_at"`
+	PausedAt          *int64  `json:"paused_at"`
+	PausedDurationSec int     `json:"paused_duration_sec"`
+	RemainingSec      int     `json:"remaining_sec"`
+	BreakLengthSec    int     `json:"break_length_sec"`
+	UpdatedAt         int64   `json:"updated_at"`
+}
+
+func idleTimer() timerRow {
+	return timerRow{
+		Kind:           "idle",
+		Mode:           "pomodoro",
+		Phase:          "work",
+		TotalSec:       25 * 60,
+		RemainingSec:   25 * 60,
+		BreakLengthSec: 5 * 60,
+	}
 }
 
 // ----- helpers -----
@@ -346,10 +374,106 @@ func pullTimeEntries(db *sql.DB, lastSync int64) ([]timeEntryRow, error) {
 	return out, rows.Err()
 }
 
+func loadTimer(db *sql.DB) (timerRow, error) {
+	row := idleTimer()
+	var taskID sql.NullString
+	var startedAt, pausedAt sql.NullInt64
+	err := db.QueryRow(`
+		SELECT kind, task_id, task_title, mode, phase, total_sec, started_at, paused_at,
+			paused_duration_sec, remaining_sec, break_length_sec, updated_at
+		FROM timer_state WHERE id = 1`).Scan(
+		&row.Kind, &taskID, &row.TaskTitle, &row.Mode, &row.Phase, &row.TotalSec,
+		&startedAt, &pausedAt, &row.PausedDurationSec, &row.RemainingSec,
+		&row.BreakLengthSec, &row.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return row, nil
+	}
+	if err != nil {
+		return row, err
+	}
+	row.TaskID = scanNullString(taskID)
+	row.StartedAt = scanNullInt64(startedAt)
+	row.PausedAt = scanNullInt64(pausedAt)
+	return row, nil
+}
+
+func saveTimer(db *sql.DB, row timerRow) error {
+	_, err := db.Exec(`
+		INSERT INTO timer_state
+		(id, kind, task_id, task_title, mode, phase, total_sec, started_at, paused_at,
+		 paused_duration_sec, remaining_sec, break_length_sec, updated_at)
+		VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET
+			kind = excluded.kind,
+			task_id = excluded.task_id,
+			task_title = excluded.task_title,
+			mode = excluded.mode,
+			phase = excluded.phase,
+			total_sec = excluded.total_sec,
+			started_at = excluded.started_at,
+			paused_at = excluded.paused_at,
+			paused_duration_sec = excluded.paused_duration_sec,
+			remaining_sec = excluded.remaining_sec,
+			break_length_sec = excluded.break_length_sec,
+			updated_at = excluded.updated_at
+		WHERE excluded.updated_at >= timer_state.updated_at`,
+		row.Kind, nullString(row.TaskID), row.TaskTitle, row.Mode, row.Phase, row.TotalSec,
+		nullInt64(row.StartedAt), nullInt64(row.PausedAt), row.PausedDurationSec,
+		row.RemainingSec, row.BreakLengthSec, row.UpdatedAt)
+	return err
+}
+
+func (s *server) timer(w http.ResponseWriter, r *http.Request) {
+	if !authOK(r, s.token) {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+		return
+	}
+
+	switch r.Method {
+	case http.MethodGet:
+		row, err := loadTimer(s.db)
+		if err != nil {
+			http.Error(w, "load timer: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, http.StatusOK, row)
+	case http.MethodPost:
+		var incoming timerRow
+		if err := json.NewDecoder(r.Body).Decode(&incoming); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
+			return
+		}
+		if incoming.Kind == "" {
+			incoming.Kind = "idle"
+		}
+		if incoming.Mode == "" {
+			incoming.Mode = "pomodoro"
+		}
+		if incoming.Phase == "" {
+			incoming.Phase = "work"
+		}
+		if err := saveTimer(s.db, incoming); err != nil {
+			http.Error(w, "save timer: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+		// Return the authoritative row after Last-Write-Wins so a slower device
+		// receives the winner, not its own stale state.
+		row, err := loadTimer(s.db)
+		if err != nil {
+			http.Error(w, "load timer: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, http.StatusOK, row)
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
 func (s *server) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc(healthPath, s.health)
 	mux.HandleFunc(syncPath, s.sync)
+	mux.HandleFunc(timerPath, s.timer)
 	return mux
 }
 

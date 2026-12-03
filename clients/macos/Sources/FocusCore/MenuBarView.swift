@@ -31,8 +31,11 @@ struct MenuBarView: View {
     private var isRunning: Bool { service.timerState.kind == .running }
     private var isPaused: Bool { service.timerState.kind == .paused }
     private var isIdle: Bool { service.timerState.kind == .idle }
+    private var isStarting: Bool { service.timerState.kind == .starting }
+    private var isBreak: Bool { service.timerState.phase == "break" && !isIdle }
 
     private var shownSeconds: Int {
+        if isStarting { return service.timerState.startingSec }
         if isIdle && service.timerState.remainingSec == 0 { return 25 * 60 }
         return displaySeconds
     }
@@ -175,20 +178,40 @@ struct MenuBarView: View {
                         .font(.system(size: 10, weight: .bold))
                         .tracking(0.8)
                         .foregroundStyle(statusColor)
-                    Text(activeTask?.title ?? (isIdle ? "No active task" : "Focus session"))
+                    Text(activeTask?.title ?? (isIdle ? "No active task" : isBreak ? "Break" : "Focus session"))
                         .font(.subheadline)
                         .fontWeight(.semibold)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
                 Spacer(minLength: 6)
-                Text(formatted(seconds: shownSeconds))
+                Text(isStarting ? "\(shownSeconds)" : formatted(seconds: shownSeconds))
                     .font(.system(size: 32, weight: .bold, design: .monospaced))
                     .foregroundStyle(isIdle ? .secondary : .primary)
             }
 
             ProgressView(value: progress)
-                .tint(.accentColor)
+                .tint(isBreak ? .teal : .accentColor)
+
+            HStack(spacing: 6) {
+                Text("Break")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                ForEach([0, 5 * 60, 10 * 60], id: \.self) { seconds in
+                    Button(seconds == 0 ? "None" : "\(seconds / 60)m") {
+                        service.setBreakLength(seconds)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                    .tint(service.breakLengthSec == seconds ? .accentColor : .secondary)
+                }
+                Spacer()
+                if isStarting {
+                    Text("Starting in \(shownSeconds)…")
+                        .font(.caption2)
+                        .foregroundStyle(.orange)
+                }
+            }
 
             HStack(spacing: 8) {
                 if isIdle || isPaused {
@@ -233,12 +256,16 @@ struct MenuBarView: View {
     }
 
     private var statusLabel: String {
+        if isStarting { return "GET READY" }
+        if isRunning && isBreak { return "BREAK" }
         if isRunning { return "FOCUSING" }
-        if isPaused { return "PAUSED" }
+        if isPaused { return isBreak ? "BREAK PAUSED" : "PAUSED" }
         return "READY"
     }
 
     private var statusColor: Color {
+        if isStarting { return .orange }
+        if isRunning && isBreak { return .teal }
         if isRunning { return .accentColor }
         if isPaused { return .orange }
         return .secondary
