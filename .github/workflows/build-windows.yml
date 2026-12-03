@@ -91,13 +91,14 @@ jobs:
             Select-Object -First 1
           if (-not $exe) { throw "FocusCore.exe not found in publish output" }
           $size = (Get-Item $exe).Length
-          "Publish contents (largest first):"
-          Get-ChildItem (Split-Path $exe.FullName) -Recurse -File |
+          $files = Get-ChildItem (Split-Path $exe.FullName) -Recurse -File |
             Sort-Object Length -Descending |
             Select-Object -First 40 |
-            ForEach-Object { Write-Host ("{0,12} {1}" -f $_.Length, $_.FullName) }
+            ForEach-Object { "{0,12} {1}" -f $_.Length, $_.FullName }
+          $fileReport = ($files -join "`n")
+          Write-Host "Publish contents (largest first):`n$fileReport"
           if ($size -gt 10MB) {
-            throw "FocusCore.exe exceeds the 10 MB target: $size bytes"
+            throw "FocusCore.exe exceeds the 10 MB target: $size bytes`n$fileReport"
           }
           # The single-file manifest embeds these paths; if they are missing from
           # the bundle the app cannot load the native core, PRI or CRT fallback.
