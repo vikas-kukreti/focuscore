@@ -1,21 +1,16 @@
 package com.focuscore.viewmodel
 
 import android.app.Application
-import android.content.Context
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
-import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import com.focuscore.TimeboxReminderReceiver
 import com.focuscore.core.FocusCoreClient
+import com.focuscore.data.TaskStore
 import com.focuscore.model.Task
-import org.json.JSONArray
-import org.json.JSONObject
+import com.focuscore.widget.WidgetUpdater
 
 class TodayViewModel(application: Application) : AndroidViewModel(application) {
-
-    private val prefs =
-        application.getSharedPreferences("focuscore", Context.MODE_PRIVATE)
 
     private var nextTaskId = System.currentTimeMillis()
 
@@ -28,12 +23,7 @@ class TodayViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun loadTasks() {
-        val stored = prefs.getString(KEY_TASKS, null)
-        val loaded = if (stored.isNullOrBlank()) {
-            emptyList()
-        } else {
-            runCatching { parseTasks(stored) }.getOrDefault(emptyList())
-        }
+        val loaded = TaskStore.load(getApplication())
         if (loaded.isEmpty()) {
             _tasks.value = sampleTasks()
             save()
@@ -99,48 +89,8 @@ class TodayViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun save() {
-        val array = JSONArray()
-        _tasks.value.forEach { task ->
-            array.put(JSONObject().apply {
-                put("id", task.id)
-                put("title", task.title)
-                put("notes", task.notes)
-                put("done", task.done)
-                put("createdAt", task.createdAt)
-                if (task.timeboxAt == null) {
-                    put("timeboxAt", JSONObject.NULL)
-                } else {
-                    put("timeboxAt", task.timeboxAt)
-                }
-                put("timeboxMinutes", task.timeboxMinutes)
-                put("pomodoroTotalSeconds", task.pomodoroTotalSeconds)
-            })
-        }
-        prefs.edit { putString(KEY_TASKS, array.toString()) }
-    }
-
-    private fun parseTasks(json: String): List<Task> {
-        val array = JSONArray(json)
-        val result = ArrayList<Task>(array.length())
-        for (index in 0 until array.length()) {
-            val obj = array.getJSONObject(index)
-            result.add(
-                Task(
-                    id = obj.optLong("id"),
-                    title = obj.optString("title"),
-                    notes = obj.optString("notes"),
-                    done = obj.optBoolean("done"),
-                    createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
-                    timeboxAt = if (obj.isNull("timeboxAt")) null else obj.optLong("timeboxAt"),
-                    timeboxMinutes = obj.optInt("timeboxMinutes"),
-                    pomodoroTotalSeconds = obj.optInt("pomodoroTotalSeconds", 25 * 60),
-                )
-            )
-        }
-        return result
-    }
-
-    private companion object {
-        const val KEY_TASKS = "tasks_json"
+        TaskStore.save(getApplication(), _tasks.value)
+        // Keep the home screen widget in sync with adds, edits and completions.
+        WidgetUpdater.refresh(getApplication())
     }
 }

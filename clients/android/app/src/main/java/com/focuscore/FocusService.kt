@@ -9,15 +9,17 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
-import android.os.Build.VERSION_CODES
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import com.focuscore.data.TimerStore
+import com.focuscore.model.TimerUiState
 
 class FocusService : Service() {
 
     companion object {
         const val ACTION_CMD_START = "com.focuscore.action.CMD_START"
         const val ACTION_CMD_PAUSE = "com.focuscore.action.CMD_PAUSE"
+        const val ACTION_CMD_RESUME = "com.focuscore.action.CMD_RESUME"
         const val ACTION_CMD_STOP = "com.focuscore.action.CMD_STOP"
         const val ACTION_CMD_DONE = "com.focuscore.action.CMD_DONE"
 
@@ -30,26 +32,36 @@ class FocusService : Service() {
         const val CHANNEL_TIMEBOX = "focuscore_timebox"
     }
 
-    // Timer state is owned by PomodoroViewModel (SharedPreferences); the
-    // service only owns the ongoing notification for that state.
-
     override fun onCreate() {
         super.onCreate()
         NotificationChannels.ensureCreated(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Timer state lives in SharedPreferences (TimerStore). This service owns
+        // the ongoing, non-dismissible notification and applies its actions.
         when (intent?.action) {
-            ACTION_CMD_START -> {
-                val title = intent.getStringExtra(EXTRA_TASK_TITLE) ?: getString(R.string.app_name)
-                val totalSeconds = intent.getIntExtra(EXTRA_TOTAL_SECONDS, 25 * 60)
-                showForegroundNotification(title, totalSeconds, running = true)
+            ACTION_CMD_START, ACTION_CMD_RESUME -> {
+                if (intent.action == ACTION_CMD_RESUME) {
+                    TimerStore.resume(this, notifyService = false)
+                }
+                showForeground(running = true)
             }
+
             ACTION_CMD_PAUSE -> {
-                showForegroundNotification(getString(R.string.app_name), 0, running = false)
+                TimerStore.pause(this, notifyService = false)
+                showForeground(running = false)
             }
-            ACTION_CMD_STOP, ACTION_CMD_DONE -> {
-                stopForeground(true)
+
+            ACTION_CMD_STOP -> {
+                TimerStore.stop(this, notifyService = false)
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
+
+            ACTION_CMD_DONE -> {
+                TimerStore.completeCurrent(this)
+                stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }
         }
@@ -59,45 +71,17 @@ class FocusService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
-        stopForeground(true)
+        stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
     }
 
     /**
-     * Ongoing high-priority notification with a chronometer countdown, the active
-     * task title, and inline Pause / Stop / Done actions bound to this service.
+     * Ongoing notification with a chronometer countdown, the active task title
+     * and Pause/Resume, Stop and Done actions. `setOngoing(true)` keeps it
+     * pinned in the shade for the lifetime of the session.
      */
-    private fun showForegroundNotification(title: String, totalSeconds: Int, running: Boolean) {
-        val channelId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) CHANNEL_FOREGROUND else ""
-        val builder = NotificationCompat.Builder(this, channelId)
-            .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(title)
-            .setContentText(if (running) "Timer running" else "Timer paused")
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-
-        if (running && totalSeconds > 0) {
-            // Chronometer counts down from totalSeconds using elapsed-realtime clock.
-            val base = System.currentTimeMillis() - (totalSeconds * 1000L)
-            builder
-                .setUsesChronometer(true)
-                .setChronometerCountDown(true)
-                .setWhen(base)
-                .setShowWhen(true)
-        }
-
-        val openIntent = Intent(this, MainActivity::class.java)
-        val openPending = PendingIntent.getActivity(this, 0, openIntent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        builder.setContentIntent(openPending)
-
-        builder.addAction(makeAction(R.drawable.ic_pause, getString(R.string.pause), ACTION_CMD_PAUSE))
-        builder.addAction(makeAction(R.drawable.ic_stop, getString(R.string.stop), ACTION_CMD_STOP))
-        builder.addAction(makeAction(R.drawable.ic_done, getString(R.string.done), ACTION_CMD_DONE))
-
-        val notification = builder.build()
-
+    private fun showForeground(running: Boolean) {
+        val notification = buildNotification(running)
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 startForeground(
@@ -115,9 +99,78 @@ class FocusService : Service() {
         }
     }
 
+    private fun buildNotification(running: Boolean): Notification {
+        val state = TimerStore.current(this)
+        return notificationFor(state, running)
+    }
+
+    private fun notificationFor(state: TimerUiState, running: Boolean): Notification {
+        val title = state.taskTitle.ifBlank { getString(R.string.app_name) }
+        val remaining = state.remainingSeconds.coerceAtLeast(0)
+        val minutes = (remaining + 59) / 60
+        val channelId =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) CHANNEL_FOREGROUND else ""
+
+        val builder = NotificationCompat.Builder(this, channelId)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(title)
+            .setContentText(
+                if (running) {
+                    getString(R.string.notification_focusing, minutes)
+                } else {
+                    getString(R.string.notification_paused, minutes)
+                }
+            )
+            .setOngoing(true)
+            .setAutoCancel(false)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+
+        if (running) {
+            // Count down to the real end time, not from a synthetic base.
+            val endAt = System.currentTimeMillis() + remaining * 1000L
+            builder
+                .setUsesChronometer(true)
+                .setChronometerCountDown(true)
+                .setWhen(endAt)
+                .setShowWhen(true)
+        } else {
+            builder.setUsesChronometer(false).setShowWhen(false)
+        }
+
+        val openIntent = Intent(this, MainActivity::class.java)
+        builder.setContentIntent(
+            PendingIntent.getActivity(
+                this, 0, openIntent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+        )
+
+        if (running) {
+            builder.addAction(
+                makeAction(R.drawable.ic_pause, getString(R.string.pause), ACTION_CMD_PAUSE)
+            )
+        } else {
+            builder.addAction(
+                makeAction(R.drawable.ic_play, getString(R.string.resume), ACTION_CMD_RESUME)
+            )
+        }
+        builder.addAction(makeAction(R.drawable.ic_stop, getString(R.string.stop), ACTION_CMD_STOP))
+        builder.addAction(makeAction(R.drawable.ic_done, getString(R.string.done), ACTION_CMD_DONE))
+
+        return builder.build()
+    }
+
     private fun makeAction(icon: Int, title: String, action: String): NotificationCompat.Action {
         val intent = Intent(this, FocusService::class.java).apply { this.action = action }
-        val pending = PendingIntent.getService(this, action.hashCode(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val pending = PendingIntent.getService(
+            this, action.hashCode(), intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
         return NotificationCompat.Action.Builder(icon, title, pending).build()
     }
 }
@@ -130,9 +183,10 @@ object NotificationChannels {
             NotificationChannel(
                 FocusService.CHANNEL_FOREGROUND,
                 context.getString(R.string.channel_foreground_name),
-                NotificationManager.IMPORTANCE_HIGH
+                NotificationManager.IMPORTANCE_LOW
             ).apply {
                 description = context.getString(R.string.channel_foreground_description)
+                setShowBadge(false)
             }
         )
         nm.createNotificationChannel(

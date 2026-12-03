@@ -1,0 +1,32 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      // Android emulator / device control over ADB (list_avds, start_emulator,
+      // screenshot, get_ui_tree, tap*, type_text, install_apk, logcat, …).
+      // Node comes from nvm, which is not on OpenCode's PATH, hence the explicit
+      // interpreter and PATH override below.
+      "android": {
+        "type": "local",
+        "command": [
+          "/home/vikas/.nvm/versions/node/v26.7.0/bin/node",
+          "/home/vikas/.nvm/versions/node/v26.7.0/bin/npx",
+          "-y",
+          "android-mcp-server"
+        ],
+        "cwd": "/home/vikas/projects/locked-in",
+        "environment": {
+          "PATH": "/home/vikas/.nvm/versions/node/v26.7.0/bin:/usr/local/bin:/usr/bin:/bin",
+          "ANDROID_HOME": "/home/vikas/android-sdk",
+          "ANDROID_SDK_ROOT": "/home/vikas/android-sdk",
+          "PATH_INCLUDE_ADB": "/home/vikas/android-sdk/platform-tools",
+          // emulator 37 needs libX11-xcb, which this host does not ship and we
+          // cannot apt-install without root, so it is extracted user-locally.
+          "LD_LIBRARY_PATH": "/home/vikas/emulibs",
+          // No /dev/kvm access for this user: force QEMU TCG software emulation.
+          "ANDROID_I_WANT_MY_TCG": "yes"
+        }
+      }
+    }
+  }
+}
