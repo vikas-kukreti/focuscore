@@ -50,3 +50,6 @@ Thumbs.db
 
 # Logs
 *.log
+
+# Local MCP server registration (machine-specific paths)
+opencode.json
