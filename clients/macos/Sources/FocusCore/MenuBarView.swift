@@ -103,9 +103,11 @@ struct MenuBarView: View {
         }
     }
 
-    /// Keep the popover compact: grow with the list up to a cap, then scroll.
+    /// Keep the popover compact: grow with the list up to a cap, then scroll the
+    /// single outer scroll view (nested scroll views collapse in popovers).
     private var contentHeight: CGFloat {
-        let rows = min(visibleTasks.count, 5)
+        if visibleTasks.count > 5 { return 560 }
+        let rows = visibleTasks.count
         let listHeight = visibleTasks.isEmpty ? 92 : CGFloat(rows) * 58 + 12
         return 236 + listHeight // timer card + labels + quick add + paddings
     }
@@ -265,7 +267,7 @@ struct MenuBarView: View {
                 emptyState
             } else {
                 VStack(spacing: 4) {
-                    ForEach(visibleTasks.prefix(30)) { task in
+                    ForEach(visibleTasks.prefix(20)) { task in
                         TaskRow(task: task) {
                             service.startTimer(taskId: task.id, mode: .pomodoro)
                         } onToggle: {
