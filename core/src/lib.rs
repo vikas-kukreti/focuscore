@@ -79,7 +79,7 @@ fn time_now_ms() -> i64 {
 // ----- public free functions (testable; mirrored by UniFFI UDL) -----
 
 pub fn focuscore_version() -> String {
-    "focuscore 0.3.3".into()
+    "focuscore 0.3.4".into()
 }
 
 pub fn focuscore_open(db_path: Option<String>) -> Result<String, String> {
@@ -323,6 +323,52 @@ mod tests {
         focuscore_delete_task(id).unwrap();
         let after = focuscore_list_tasks(None);
         assert!(after.is_empty(), "deleted task should not appear");
+    }
+
+    #[test]
+    fn legacy_database_without_repeat_rule_is_upgraded() {
+        let _guard = TEST_DB_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        focuscore_close();
+
+        let nano = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("focuscore-legacy-test-{}.db", nano));
+        {
+            let conn = rusqlite::Connection::open(&path).unwrap();
+            // Schema as shipped before repeat_rule was added.
+            conn.execute_batch(
+                "CREATE TABLE tasks (
+                    id TEXT PRIMARY KEY,
+                    parent_id TEXT NULL,
+                    title TEXT NOT NULL,
+                    notes TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'todo',
+                    scheduled_date TEXT NULL,
+                    timebox_start_min INTEGER NULL,
+                    timebox_duration_min INTEGER NULL,
+                    reminder_enabled INTEGER NOT NULL DEFAULT 1,
+                    sort_order INTEGER NOT NULL DEFAULT 0,
+                    created_at INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL,
+                    deleted_at INTEGER NULL,
+                    is_dirty INTEGER NOT NULL DEFAULT 1
+                );
+                CREATE INDEX idx_tasks_scheduled ON tasks(scheduled_date);
+                CREATE INDEX idx_tasks_parent ON tasks(parent_id);
+                CREATE INDEX idx_tasks_dirty ON tasks(is_dirty);",
+            )
+            .unwrap();
+        }
+
+        focuscore_open(Some(path.to_string_lossy().to_string())).unwrap();
+        let id = focuscore_quick_add_with_repeat("Legacy add".into(), None, "daily".into())
+            .expect("old databases must be upgraded before inserts");
+        let task = focuscore_get_task(id).unwrap();
+        assert_eq!(task.repeat_rule, "daily");
+        focuscore_close();
+        let _ = std::fs::remove_file(path);
     }
 
     #[test]

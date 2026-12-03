@@ -18,9 +18,48 @@ impl Store {
     pub fn open(path: &Path) -> rusqlite::Result<Self> {
         let conn = Connection::open(path)?;
         conn.execute_batch(SCHEMA)?;
+        // `CREATE TABLE IF NOT EXISTS` cannot add columns to an existing DB.
+        // Older pre-alpha builds therefore lack fields such as repeat_rule,
+        // which made every insert fail with "Failed to add task". Add any
+        // missing columns in place; this is idempotent and safe to re-run.
+        Self::upgrade_legacy_schema(&conn)?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
+    }
+
+    fn upgrade_legacy_schema(conn: &Connection) -> rusqlite::Result<()> {
+        let mut stmt = conn.prepare("PRAGMA table_info(tasks)")?;
+        let existing: Vec<String> = stmt
+            .query_map([], |row| row.get::<_, String>(1))?
+            .filter_map(Result::ok)
+            .collect();
+        drop(stmt);
+
+        let columns: &[(&str, &str)] = &[
+            ("parent_id", "TEXT NULL"),
+            ("notes", "TEXT NOT NULL DEFAULT ''"),
+            ("status", "TEXT NOT NULL DEFAULT 'todo'"),
+            ("scheduled_date", "TEXT NULL"),
+            ("timebox_start_min", "INTEGER NULL"),
+            ("timebox_duration_min", "INTEGER NULL"),
+            ("reminder_enabled", "INTEGER NOT NULL DEFAULT 1"),
+            ("sort_order", "INTEGER NOT NULL DEFAULT 0"),
+            ("repeat_rule", "TEXT NOT NULL DEFAULT 'none'"),
+            ("created_at", "INTEGER NOT NULL DEFAULT 0"),
+            ("updated_at", "INTEGER NOT NULL DEFAULT 0"),
+            ("deleted_at", "INTEGER NULL"),
+            ("is_dirty", "INTEGER NOT NULL DEFAULT 1"),
+        ];
+        for (name, declaration) in columns {
+            if !existing.iter().any(|column| column == name) {
+                conn.execute(
+                    &format!("ALTER TABLE tasks ADD COLUMN {} {}", name, declaration),
+                    [],
+                )?;
+            }
+        }
+        Ok(())
     }
 
     fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
