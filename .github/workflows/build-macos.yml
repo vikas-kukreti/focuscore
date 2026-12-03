@@ -82,6 +82,12 @@ jobs:
           APP_PATH="clients/macos/.build/release/FocusCore"
           DMG_DIR="dmg"
           APP_BUNDLE="$DMG_DIR/FocusCore.app"
+          STAGE="$RUNNER_TEMP/focuscore-dmg-stage"
+          RW_DMG="$RUNNER_TEMP/FocusCore-rw.dmg"
+          MOUNT_DIR="/Volumes/FocusCore"
+
+          rm -rf "$STAGE"
+          mkdir -p "$STAGE"
 
           mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
           cp "$APP_PATH" "$APP_BUNDLE/Contents/MacOS/FocusCore"
@@ -96,11 +102,111 @@ jobs:
           # Unsigned apps downloaded from CI otherwise trip Gatekeeper quarantine.
           xattr -cr "$APP_BUNDLE"
 
-          hdiutil create -volname "FocusCore" -srcfolder "$DMG_DIR" -ov -format UDZO "$DMG_DIR/FocusCore.dmg"
+          cp -R "$APP_BUNDLE" "$STAGE/FocusCore.app"
+
+          # Drag target: a plain symlink named "Applications" is what Finder
+          # renders as the Applications folder, so users can drop the app in.
+          ln -s /Applications "$STAGE/Applications"
+
+          # Installer background: title, instruction, and an arrow pointing from
+          # the app to the Applications folder.
+          python3 -m pip install --quiet --disable-pip-version-check \
+            --target "$RUNNER_TEMP/pillow" pillow
+          mkdir -p "$STAGE/.background"
+          PYTHONPATH="$RUNNER_TEMP/pillow" python3 - <<'PY'
+          from PIL import Image, ImageDraw, ImageFont
+
+          W, H = 640, 440
+          bg = (244, 244, 247)
+          fg = (28, 28, 32)
+          muted = (92, 92, 102)
+          accent = (91, 91, 214)
+
+          img = Image.new("RGB", (W, H), bg)
+          d = ImageDraw.Draw(img)
+
+          def font(size, bold=False):
+              path = ("/System/Library/Fonts/Supplemental/Arial Bold.ttf" if bold
+                      else "/System/Library/Fonts/Supplemental/Arial.ttf")
+              try:
+                  return ImageFont.truetype(path, size)
+              except OSError:
+                  return ImageFont.load_default()
+
+          def centered(text, y, f, fill):
+              w = d.textlength(text, font=f)
+              d.text(((W - w) / 2, y), text, font=f, fill=fill)
+
+          centered("Install FocusCore", 58, font(26, True), fg)
+          centered("Drag the app into the Applications folder", 100, font(15), muted)
+
+          # Arrow between the two icon positions (170,250) and (470,250).
+          y = 250
+          d.line([(272, y), (352, y)], fill=accent, width=5)
+          d.polygon([(352, y - 11), (374, y), (352, y + 11)], fill=accent)
+
+          centered("Drag & drop, then eject this disk", 380, font(12), muted)
+
+          img.save("/tmp/focuscore-dmg-background.png")
+          PY
+          cp /tmp/focuscore-dmg-background.png "$STAGE/.background/background.png"
+
+          # Build a writable image so Finder can record the window layout in
+          # .DS_Store, then convert it to the compressed read-only DMG.
+          hdiutil create -volname "FocusCore" -srcfolder "$STAGE" \
+            -ov -format UDRW "$RW_DMG" >/dev/null
+
+          hdiutil attach "$RW_DMG" -nobrowse -noautoopen >/dev/null
+          # Wait for the volume to appear.
+          for _ in $(seq 1 20); do
+            [ -d "$MOUNT_DIR" ] && break
+            sleep 1
+          done
+          [ -d "$MOUNT_DIR" ] || { echo "DMG volume did not mount"; exit 1; }
+
+          # Finder writes .DS_Store when the window closes; that file is what
+          # gives the disk its icon positions, size and background.
+          osascript <<'APPLESCRIPT'
+          tell application "Finder"
+            tell disk "FocusCore"
+              open
+              set current view of container window to icon view
+              set toolbar visible of container window to false
+              set statusbar visible of container window to false
+              set the bounds of container window to {100, 100, 740, 540}
+              set viewOptions to the icon view options of container window
+              set arrangement of viewOptions to not arranged
+              set icon size of viewOptions to 128
+              set text size of viewOptions to 14
+              set background picture of viewOptions to file ".background:background.png"
+              set position of item "FocusCore.app" of container window to {170, 250}
+              set position of item "Applications" of container window to {470, 250}
+              update without registering applications
+              delay 2
+              close
+            end tell
+          end tell
+          APPLESCRIPT
+          sync
+          sleep 1
+
+          hdiutil detach "$MOUNT_DIR" -force >/dev/null
+          hdiutil convert "$RW_DMG" -format UDZO -o "$DMG_DIR/FocusCore.dmg" >/dev/null
+
       - name: Verify DMG
         run: |
+          set -euo pipefail
           test -f dmg/FocusCore.dmg
           ls -lh dmg/FocusCore.dmg
+
+          hdiutil attach dmg/FocusCore.dmg -nobrowse -readonly >/dev/null
+          test -d /Volumes/FocusCore/FocusCore.app
+          test -L /Volumes/FocusCore/Applications
+          test "$(readlink /Volumes/FocusCore/Applications)" = "/Applications"
+          test -f /Volumes/FocusCore/.background/background.png
+          test -f /Volumes/FocusCore/.DS_Store
+          hdiutil detach /Volumes/FocusCore >/dev/null
+          echo "DMG layout verified: app, Applications drop link, background and .DS_Store present"
       - uses: actions/upload-artifact@v7
         with:
           name: focuscore-macos-dmg
