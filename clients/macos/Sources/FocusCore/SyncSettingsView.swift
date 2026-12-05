@@ -27,30 +27,33 @@ struct SyncSettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 10) {
-                Image(systemName: "arrow.triangle.2.circlepath.circle.fill")
-                    .font(.system(size: 26))
-                    .foregroundStyle(Color.accentColor)
+                FocusMark(size: 28)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Settings")
-                        .font(.headline)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(FocusTheme.text)
                     Text("FocusCore is local-first. Sync is optional.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(FocusTheme.textMuted)
                 }
             }
 
-            Divider()
+            Rectangle()
+                .fill(FocusTheme.outline)
+                .frame(height: 1)
 
             Toggle(isOn: $launchAtLogin) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Launch at login")
-                        .font(.callout)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(FocusTheme.text)
                     Text("Adds a per-user LaunchAgent (no admin required).")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(FocusTheme.textMuted)
                 }
             }
             .toggleStyle(.switch)
+            .tint(FocusTheme.primary)
             .onChange(of: launchAtLogin) { enabled in
                 do {
                     try LaunchAgent.setEnabled(enabled)
@@ -63,29 +66,29 @@ struct SyncSettingsView: View {
                 }
             }
 
-            Divider()
+            Rectangle()
+                .fill(FocusTheme.outline)
+                .frame(height: 1)
 
             VStack(alignment: .leading, spacing: 6) {
                 Text("Server URL")
-                    .font(.caption)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(FocusTheme.textMuted)
                 TextField("https://focus.example.com", text: $url)
-                    .textFieldStyle(.roundedBorder)
+                    .focusField()
                 if !urlValid {
                     Label("URL must start with http:// or https://", systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption2)
-                        .foregroundStyle(.orange)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(FocusTheme.errorAccent)
                 }
             }
 
             VStack(alignment: .leading, spacing: 6) {
                 Text("Access token")
-                    .font(.caption)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(FocusTheme.textMuted)
                 SecureField("Paste your token", text: $token)
-                    .textFieldStyle(.roundedBorder)
+                    .focusField()
             }
 
             HStack(spacing: 6) {
@@ -93,23 +96,26 @@ struct SyncSettingsView: View {
                     .fill(statusColor)
                     .frame(width: 6, height: 6)
                 Text(statusText)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(FocusTheme.textMuted)
             }
 
             if let message {
                 Label(message, systemImage: messageIsError
                       ? "exclamationmark.triangle.fill"
                       : "checkmark.circle.fill")
-                    .font(.caption2)
-                    .foregroundStyle(messageIsError ? .orange : .green)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(messageIsError ? FocusTheme.errorAccent : FocusTheme.successAccent)
                     .lineLimit(2)
             }
 
-            Divider()
+            Rectangle()
+                .fill(FocusTheme.outline)
+                .frame(height: 1)
 
             HStack(spacing: 8) {
                 Button("Close") { dismiss() }
+                    .buttonStyle(FocusSecondaryButtonStyle())
                 Spacer()
                 if service.isSyncConfigured || !trimmedURL.isEmpty || !trimmedToken.isEmpty {
                     Button("Disconnect") {
@@ -119,16 +125,20 @@ struct SyncSettingsView: View {
                         message = "Disconnected. Everything stays local."
                         messageIsError = false
                     }
+                    .buttonStyle(FocusSecondaryButtonStyle())
                 }
                 Button("Sync Now") { runSync() }
+                    .buttonStyle(FocusSecondaryButtonStyle())
                     .disabled(!canSync)
                 Button("Save") { save(andSync: false) }
+                    .buttonStyle(FocusPrimaryButtonStyle())
                     .keyboardShortcut(.defaultAction)
                     .disabled(!urlValid)
             }
         }
         .padding(20)
         .frame(width: 420)
+        .background(FocusTheme.bg)
         .onAppear {
             url = service.serverURL
             token = service.token
@@ -137,10 +147,10 @@ struct SyncSettingsView: View {
 
     private var statusColor: Color {
         switch service.syncStatus {
-        case .connected: return .green
-        case .syncing: return .yellow
-        case .error: return .red
-        case .disconnected, .localOnly: return .gray
+        case .connected: return FocusTheme.successAccent
+        case .syncing: return FocusTheme.pauseAccent
+        case .error: return FocusTheme.errorAccent
+        case .disconnected, .localOnly: return FocusTheme.textMuted
         }
     }
 

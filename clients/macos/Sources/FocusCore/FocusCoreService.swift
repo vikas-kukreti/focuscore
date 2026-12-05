@@ -85,6 +85,14 @@ public struct Celebration: Identifiable, Equatable {
     public let id = UUID()
     public let kind: Kind
     public let quote: String
+    /// Contextual subcopy, e.g. the real break length or logged minutes.
+    public let detail: String?
+
+    public init(kind: Kind, quote: String, detail: String? = nil) {
+        self.kind = kind
+        self.quote = quote
+        self.detail = detail
+    }
 
     public var title: String {
         switch kind {
@@ -95,6 +103,7 @@ public struct Celebration: Identifiable, Equatable {
     }
 
     public var subtitle: String {
+        if let detail { return detail }
         switch kind {
         case .breakStarted: return "Step away for a moment."
         case .breakEnded:   return "Ready for the next round?"
@@ -321,19 +330,26 @@ public final class FocusCoreService: ObservableObject {
     public func pauseTimer() {
         guard isOpen else { return }
         focuscore_timer_pause()
-        Task { await refreshTimerState() }
+        Task {
+            await refreshTimerState()
+            await syncTimer()
+        }
     }
 
     public func resumeTimer() {
         guard isOpen else { return }
         focuscore_timer_resume()
-        Task { await refreshTimerState() }
+        Task {
+            await refreshTimerState()
+            await syncTimer()
+        }
     }
 
     public func stopTimer() {
         guard isOpen else { return }
         _ = focuscore_timer_stop()
         timerState = .idle
+        Task { await syncTimer() }
     }
 
     public func refreshTasks() async {
@@ -449,6 +465,12 @@ public final class FocusCoreService: ObservableObject {
             breakLengthSec: Int(breakLengthSec),
             updatedAt: updatedAt
         )
+        // If another device started this session with a different cadence,
+        // follow it while the session is live; keep the local preference idle.
+        if timerKind != .idle && Int(breakLengthSec) != self.breakLengthSec {
+            self.breakLengthSec = Int(breakLengthSec)
+            UserDefaults.standard.set(self.breakLengthSec, forKey: "break_length_sec")
+        }
         detectCelebration(from: previous, to: timerState)
     }
 
@@ -458,20 +480,37 @@ public final class FocusCoreService: ObservableObject {
         let nowBreak = current.phase == "break" && current.kind == .running
         let wasBreak = previous.phase == "break" && previous.kind != .idle
 
+        // Local stopTimer() updates state directly and never reaches this
+        // method, so a work → idle change here means the core ended the
+        // session (locally or through a remote snapshot).
         if wasWork && nowBreak {
-            celebration = Celebration(kind: .breakStarted, quote: Quotes.breakQuote())
+            let minutes = max(1, current.breakLengthSec / 60)
+            celebration = Celebration(
+                kind: .breakStarted,
+                quote: Quotes.breakQuote(),
+                detail: "\(minutes)-minute break begins now."
+            )
             NotificationManager.shared.scheduleBreakStarted(taskId: current.taskId,
                                                            title: activeTaskTitle(for: current))
             CelebrationWindow.show(celebration!)
         } else if wasBreak && current.kind == .idle {
-            celebration = Celebration(kind: .breakEnded, quote: Quotes.endQuote())
+            celebration = Celebration(
+                kind: .breakEnded,
+                quote: Quotes.endQuote(),
+                detail: "Ready when you are."
+            )
             NotificationManager.shared.scheduleBreakEnded()
             CelebrationWindow.show(celebration!)
-        } else if wasWork && current.kind == .idle && previous.phase == "work" {
-            celebration = Celebration(kind: .sessionEnded, quote: Quotes.endQuote())
+        } else if wasWork && current.kind == .idle {
+            let minutes = max(1, previous.elapsedSec / 60)
+            celebration = Celebration(
+                kind: .sessionEnded,
+                quote: Quotes.endQuote(),
+                detail: "\(minutes)m logged · \(activeTaskTitle(for: previous))"
+            )
             NotificationManager.shared.schedulePomodoroCompletion(
-                taskId: current.taskId ?? UUID(),
-                title: activeTaskTitle(for: current)
+                taskId: previous.taskId ?? UUID(),
+                title: activeTaskTitle(for: previous)
             )
             CelebrationWindow.show(celebration!)
         }

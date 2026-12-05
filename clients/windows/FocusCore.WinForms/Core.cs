@@ -17,14 +17,23 @@ public sealed class TaskItem
     [JsonPropertyName("title")] public string Title { get; set; } = string.Empty;
     [JsonPropertyName("notes")] public string Notes { get; set; } = string.Empty;
     [JsonPropertyName("status")] public string Status { get; set; } = "todo";
+    [JsonPropertyName("scheduled_date")] public string? ScheduledDate { get; set; }
     [JsonPropertyName("sort_order")] public int SortOrder { get; set; }
     [JsonPropertyName("repeat_rule")] public string RepeatRule { get; set; } = "none";
     [JsonPropertyName("timebox_start_min")] public int? TimeboxStartMin { get; set; }
     [JsonPropertyName("timebox_duration_min")] public int? TimeboxDurationMin { get; set; }
+    [JsonPropertyName("updated_at")] public long UpdatedAt { get; set; }
 
     [JsonIgnore] public bool Done => Status == "done";
     [JsonIgnore] public string StatusText => Done ? "Done" : "To do";
-    [JsonIgnore] public string RepeatText => RepeatRule == "none" ? string.Empty : $"↻ {RepeatRule}";
+    [JsonIgnore] public string RepeatText => RepeatRule switch
+    {
+        "daily" => "↻ Daily",
+        "weekdays" => "↻ Weekdays",
+        "weekly" => "↻ Weekly",
+        "monthly" => "↻ Monthly",
+        _ => string.Empty,
+    };
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -56,6 +65,8 @@ public sealed class CoreService
 
     public int BreakLengthSec { get; private set; } = 5 * 60;
     public string CurrentPhase { get; private set; } = "work";
+    /// <summary>Last task id seen from the native timer state, or null when idle.</summary>
+    public string? TimerTaskId { get; private set; }
 
     public bool Open(string path)
     {
@@ -82,11 +93,20 @@ public sealed class CoreService
     {
         if (!_open) return default;
         TimerState st = Native.focuscore_timer_state();
+        TimerTaskId = st.task_id == IntPtr.Zero ? null : Marshal.PtrToStringUTF8(st.task_id);
         if (st.task_id != IntPtr.Zero) Native.focuscore_string_free(st.task_id);
         if (st.phase != IntPtr.Zero)
         {
             CurrentPhase = Marshal.PtrToStringUTF8(st.phase) ?? "work";
             Native.focuscore_string_free(st.phase);
+        }
+        // A running session may have been started on another device with a
+        // different cadence. Follow it while a session is active, but keep the
+        // locally saved preference when idle.
+        if (!st.IsIdle && BreakLengthSec != st.break_length_sec)
+        {
+            BreakLengthSec = Math.Max(0, st.break_length_sec);
+            SystemIntegration.SetBreakLength(BreakLengthSec);
         }
         st.task_id = IntPtr.Zero;
         st.phase = IntPtr.Zero;

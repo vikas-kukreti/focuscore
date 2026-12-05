@@ -14,6 +14,9 @@ object RepeatRules {
         else -> "No repeat"
     }
 
+    /** Compact quick-add chip text; "Once" reads better than "No repeat". */
+    fun quickLabel(rule: String): String = if (rule == NONE) "Once" else label(rule)
+
     /** Compact badge text for cards and widgets; empty when not repeating. */
     fun badge(rule: String): String =
         if (rule == NONE) "" else "↻ " + label(rule)

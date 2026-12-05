@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// A large floating window above normal apps for break and session-end moments.
+/// A floating panel above normal apps for break and session-end moments.
 /// It intentionally does not steal focus forever: one click or Escape dismisses.
 @MainActor
 enum CelebrationWindow {
@@ -15,7 +15,7 @@ enum CelebrationWindow {
         }
         let hosting = NSHostingController(rootView: view)
         let panel = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 560, height: 380),
+            contentRect: NSRect(x: 0, y: 0, width: 440, height: 344),
             styleMask: [.borderless, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -43,11 +43,22 @@ private struct CelebrationView: View {
     let celebration: Celebration
     let dismiss: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var appeared = false
+
     private var accent: Color {
         switch celebration.kind {
-        case .breakStarted: return .teal
-        case .breakEnded:   return .green
-        case .sessionEnded: return .orange
+        case .breakStarted: return FocusTheme.breakAccent
+        case .breakEnded:   return FocusTheme.successAccent
+        case .sessionEnded: return FocusTheme.pauseAccent
+        }
+    }
+
+    private var softAccent: Color {
+        switch celebration.kind {
+        case .breakStarted: return FocusTheme.breakSoft
+        case .breakEnded:   return FocusTheme.successSoft
+        case .sessionEnded: return FocusTheme.pauseSoft
         }
     }
 
@@ -59,47 +70,107 @@ private struct CelebrationView: View {
         }
     }
 
-    var body: some View {
-        VStack(spacing: 18) {
-            Image(systemName: icon)
-                .font(.system(size: 46, weight: .semibold))
-                .foregroundStyle(accent)
+    private var eyebrow: String {
+        switch celebration.kind {
+        case .breakStarted: return "Break time"
+        case .breakEnded:   return "Break complete"
+        case .sessionEnded: return "Session complete"
+        }
+    }
 
-            VStack(spacing: 6) {
-                Text(celebration.title)
-                    .font(.system(size: 26, weight: .bold, design: .rounded))
-                Text(celebration.subtitle)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+    var body: some View {
+        VStack(spacing: 0) {
+            ZStack {
+                Circle()
+                    .fill(softAccent)
+                    .frame(width: 52, height: 52)
+                Image(systemName: icon)
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(accent)
             }
+            .padding(.bottom, 12)
+
+            Text(eyebrow.uppercased())
+                .font(.system(size: 10, weight: .semibold))
+                .tracking(0.9)
+                .foregroundStyle(accent)
+                .padding(.bottom, 4)
+
+            Text(celebration.title)
+                .font(.system(size: 24, weight: .semibold))
+                .foregroundStyle(FocusTheme.text)
+                .padding(.bottom, 3)
+
+            Text(celebration.subtitle)
+                .font(.system(size: 12.5))
+                .foregroundStyle(FocusTheme.textMuted)
+                .multilineTextAlignment(.center)
+                .padding(.bottom, 18)
+
+            Rectangle()
+                .fill(FocusTheme.outline)
+                .frame(height: 1)
+                .padding(.horizontal, 36)
 
             Text(celebration.quote)
-                .font(.system(size: 18, weight: .medium, design: .rounded))
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(FocusTheme.text)
                 .multilineTextAlignment(.center)
-                .lineSpacing(4)
-                .padding(.horizontal, 24)
-                .frame(maxWidth: .infinity)
+                .lineSpacing(5)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 34)
+                .padding(.vertical, 20)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             Button(action: dismiss) {
                 Text(celebration.kind == .breakStarted ? "Start break" : "Got it")
-                    .frame(minWidth: 140)
+                    .frame(minWidth: 150)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(accent)
-            .controlSize(.large)
+            .buttonStyle(CelebrationButtonStyle(accent: accent))
             .keyboardShortcut(.defaultAction)
         }
-        .padding(34)
-        .frame(width: 560, height: 380)
+        .padding(.top, 26)
+        .padding(.bottom, 24)
+        .frame(width: 440, height: 344)
         .background(
-            RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .fill(.regularMaterial)
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(FocusTheme.surface)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .strokeBorder(accent.opacity(0.35), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(FocusTheme.outline, lineWidth: 1)
         )
-        .padding(1)
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(accent.opacity(0.28), lineWidth: 1)
+                .padding(1)
+        )
+        .opacity(appeared ? 1 : 0)
+        .offset(y: appeared ? 0 : 4)
+        .onAppear {
+            if reduceMotion {
+                appeared = true
+            } else {
+                withAnimation(.easeOut(duration: 0.18)) { appeared = true }
+            }
+        }
         .onExitCommand(perform: dismiss)
+    }
+}
+
+private struct CelebrationButtonStyle: ButtonStyle {
+    let accent: Color
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 12.5, weight: .medium))
+            .padding(.horizontal, 18)
+            .padding(.vertical, 7)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(accent)
+            )
+            .foregroundStyle(Color.white)
+            .opacity(configuration.isPressed ? 0.82 : 1)
     }
 }

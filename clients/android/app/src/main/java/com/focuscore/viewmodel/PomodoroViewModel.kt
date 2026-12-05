@@ -16,7 +16,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-data class Celebration(val title: String, val subtitle: String, val quote: String, val breakStarted: Boolean)
+data class Celebration(
+    val kind: String,
+    val title: String,
+    val subtitle: String,
+    val quote: String,
+)
 
 class PomodoroViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -37,17 +42,28 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
         var ticks = 0
         while (true) {
             delay(1000)
+            val before = TimerStore.current(getApplication())
             val transition = TimerStore.tick(getApplication())
             if (transition != TimerTransition.NONE) {
                 _celebration.value = when (transition) {
                     TimerTransition.BREAK_STARTED -> Celebration(
-                        "Break time", "Step away for a moment.", Quotes.breakQuote(), true
+                        kind = "break_start",
+                        title = "Break time",
+                        subtitle = "${(before.breakLengthSeconds / 60).coerceAtLeast(1)}-minute break begins now.",
+                        quote = Quotes.breakQuote(),
                     )
                     TimerTransition.BREAK_ENDED -> Celebration(
-                        "Break complete", "Ready for the next round?", Quotes.endQuote(), false
+                        kind = "break_end",
+                        title = "Break complete",
+                        subtitle = "Ready when you are.",
+                        quote = Quotes.endQuote(),
                     )
                     TimerTransition.SESSION_ENDED -> Celebration(
-                        "Session complete", "Nice work. Take a breath.", Quotes.endQuote(), false
+                        kind = "session_end",
+                        title = "Session complete",
+                        subtitle = "${before.totalSeconds / 60}m logged · " +
+                            before.taskTitle.ifBlank { "Focus session" },
+                        quote = Quotes.endQuote(),
                     )
                     TimerTransition.NONE -> null
                 }
@@ -104,11 +120,27 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch(Dispatchers.IO) { RemoteTimerSync.sync(getApplication()) }
     }
 
-    fun showCelebration(breakStarted: Boolean) {
-        _celebration.value = if (breakStarted) {
-            Celebration("Break time", "Step away for a moment.", Quotes.breakQuote(), true)
-        } else {
-            Celebration("Session complete", "Nice work. Take a breath.", Quotes.endQuote(), false)
+    fun showCelebration(kind: String) {
+        val state = TimerStore.current(getApplication())
+        _celebration.value = when (kind) {
+            "break_start", "break" -> Celebration(
+                kind = "break_start",
+                title = "Break time",
+                subtitle = "${(state.breakLengthSeconds / 60).coerceAtLeast(1)}-minute break begins now.",
+                quote = Quotes.breakQuote(),
+            )
+            "break_end" -> Celebration(
+                kind = "break_end",
+                title = "Break complete",
+                subtitle = "Ready when you are.",
+                quote = Quotes.endQuote(),
+            )
+            else -> Celebration(
+                kind = "session_end",
+                title = "Session complete",
+                subtitle = "Nice work. Take a breath.",
+                quote = Quotes.endQuote(),
+            )
         }
     }
 }

@@ -66,7 +66,7 @@ public final class PopoverCoordinator: NSObject, ObservableObject, NSPopoverDele
         popover.animates = true
         popover.delegate = self
         popover.contentViewController = NSHostingController(
-            rootView: MenuBarView()
+            rootView: MenuBarView(focusQuickAddOnAppear: true)
                 .environmentObject(FocusCoreService.shared)
                 .environmentObject(self)
         )

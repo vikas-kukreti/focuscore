@@ -1,0 +1,283 @@
+using System;
+using System.Drawing;
+using System.Windows.Forms;
+
+namespace FocusCore.WinForms;
+
+/// <summary>
+/// Large topmost celebration card. One action, one quote, above normal windows.
+/// Escape or the button dismisses it.
+/// </summary>
+internal sealed class CelebrationForm : Form
+{
+    private readonly Color _accent;
+
+    public CelebrationForm(CelebrationKind kind, string subtitle, string quote)
+    {
+        _accent = kind switch
+        {
+            CelebrationKind.BreakStarted => FocusTheme.BreakAccent,
+            CelebrationKind.BreakEnded => FocusTheme.SuccessAccent,
+            _ => FocusTheme.PauseAccent,
+        };
+
+        Text = TitleFor(kind);
+        ClientSize = new Size(560, 320);
+        FormBorderStyle = FormBorderStyle.None;
+        StartPosition = FormStartPosition.CenterScreen;
+        TopMost = true;
+        ShowInTaskbar = false;
+        BackColor = FocusTheme.Surface;
+        ForeColor = FocusTheme.Text;
+        Font = FocusTheme.Ui(10f);
+        KeyPreview = true;
+        DoubleBuffered = true;
+        ApplyRegion();
+
+        var mark = new FocusMarkControl
+        {
+            Location = new Point(32, 30),
+            Size = new Size(28, 28),
+        };
+        Controls.Add(mark);
+
+        var eyebrow = new Label
+        {
+            Text = TitleFor(kind).ToUpperInvariant(),
+            Location = new Point(70, 36),
+            Size = new Size(440, 16),
+            Font = FocusTheme.Ui(8.5f, FontStyle.Bold),
+            ForeColor = _accent,
+            BackColor = Color.Transparent,
+        };
+        Controls.Add(eyebrow);
+
+        var title = new Label
+        {
+            Text = TitleFor(kind),
+            Location = new Point(32, 72),
+            Size = new Size(496, 34),
+            Font = FocusTheme.Ui(20f, FontStyle.Bold),
+            ForeColor = FocusTheme.Text,
+            BackColor = Color.Transparent,
+        };
+        Controls.Add(title);
+
+        var sub = new Label
+        {
+            Text = subtitle,
+            Location = new Point(32, 108),
+            Size = new Size(496, 22),
+            Font = FocusTheme.Ui(10.5f),
+            ForeColor = FocusTheme.TextMuted,
+            BackColor = Color.Transparent,
+            AutoEllipsis = true,
+        };
+        Controls.Add(sub);
+
+        var rule = new Panel
+        {
+            Location = new Point(32, 142),
+            Size = new Size(496, 1),
+            BackColor = FocusTheme.Outline,
+        };
+        Controls.Add(rule);
+
+        var quoteLabel = new Label
+        {
+            Text = quote,
+            Location = new Point(54, 158),
+            Size = new Size(452, 74),
+            Font = FocusTheme.Ui(13f),
+            ForeColor = FocusTheme.Text,
+            BackColor = Color.Transparent,
+            TextAlign = ContentAlignment.MiddleCenter,
+        };
+        Controls.Add(quoteLabel);
+
+        var action = new RoundedButton
+        {
+            Text = kind == CelebrationKind.BreakStarted ? "Start break" : "Got it",
+            Location = new Point(205, 252),
+            Size = new Size(150, 36),
+            BackColor = _accent,
+            ForeColor = Color.White,
+            Font = FocusTheme.Ui(10f, FontStyle.Bold),
+        };
+        action.FlatAppearance.MouseOverBackColor = FocusTheme.Blend(_accent, Color.Black, 0.08);
+        action.Click += (_, _) => Close();
+        Controls.Add(action);
+        AcceptButton = action;
+
+        KeyDown += (_, e) =>
+        {
+            if (e.KeyCode == Keys.Escape)
+            {
+                e.Handled = true;
+                Close();
+            }
+        };
+    }
+
+    private static string TitleFor(CelebrationKind kind) => kind switch
+    {
+        CelebrationKind.BreakStarted => "Break time",
+        CelebrationKind.BreakEnded => "Break complete",
+        _ => "Session complete",
+    };
+
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        ApplyRegion();
+    }
+
+    private void ApplyRegion()
+    {
+        if (Width <= 0 || Height <= 0) return;
+        using var path = FocusTheme.RoundedPath(new Rectangle(0, 0, Width, Height), 12);
+        var old = Region;
+        Region = new Region(path);
+        old?.Dispose();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        FocusTheme.DrawRounded(
+            e.Graphics,
+            new Rectangle(0, 0, Width - 1, Height - 1),
+            12,
+            FocusTheme.Outline);
+        FocusTheme.FillRounded(
+            e.Graphics,
+            new Rectangle(32, 0, Width - 64, 4),
+            2,
+            _accent);
+    }
+}
+
+/// <summary>
+/// Small topmost five-second get-ready card. The in-window ring is the primary
+/// cue; this card keeps the countdown visible when the app is behind others.
+/// </summary>
+internal sealed class GetReadyForm : Form
+{
+    private readonly RingControl _ring = new();
+
+    public event Action? CancelRequested;
+
+    public GetReadyForm()
+    {
+        Text = "Get ready";
+        ClientSize = new Size(390, 210);
+        FormBorderStyle = FormBorderStyle.None;
+        StartPosition = FormStartPosition.CenterScreen;
+        TopMost = true;
+        ShowInTaskbar = false;
+        BackColor = FocusTheme.Surface;
+        ForeColor = FocusTheme.Text;
+        Font = FocusTheme.Ui(10f);
+        KeyPreview = true;
+        DoubleBuffered = true;
+        ApplyRegion();
+
+        _ring.Location = new Point(32, 48);
+        _ring.Size = new Size(54, 54);
+        _ring.Accent = FocusTheme.PauseAccent;
+        Controls.Add(_ring);
+
+        var eyebrow = new Label
+        {
+            Text = "GET READY",
+            Location = new Point(104, 42),
+            Size = new Size(240, 16),
+            Font = FocusTheme.Ui(8.5f, FontStyle.Bold),
+            ForeColor = FocusTheme.PauseAccent,
+            BackColor = Color.Transparent,
+        };
+        Controls.Add(eyebrow);
+
+        var headline = new Label
+        {
+            Text = "Start working in a moment.",
+            Location = new Point(104, 61),
+            Size = new Size(260, 24),
+            Font = FocusTheme.Ui(13f, FontStyle.Bold),
+            ForeColor = FocusTheme.Text,
+            BackColor = Color.Transparent,
+        };
+        Controls.Add(headline);
+
+        var detail = new Label
+        {
+            Text = "The timer begins when the ring reaches zero.",
+            Location = new Point(104, 88),
+            Size = new Size(254, 20),
+            Font = FocusTheme.Ui(9.5f),
+            ForeColor = FocusTheme.TextMuted,
+            BackColor = Color.Transparent,
+        };
+        Controls.Add(detail);
+
+        var cancel = FocusTheme.SecondaryButton("Cancel");
+        cancel.Location = new Point(104, 126);
+        cancel.Size = new Size(84, 28);
+        cancel.Click += (_, _) => CancelRequested?.Invoke();
+        Controls.Add(cancel);
+
+        var hint = new Label
+        {
+            Text = "Esc cancels",
+            Location = new Point(196, 132),
+            Size = new Size(100, 18),
+            Font = FocusTheme.Ui(8.5f),
+            ForeColor = FocusTheme.TextMuted,
+            BackColor = Color.Transparent,
+        };
+        Controls.Add(hint);
+
+        KeyDown += (_, e) =>
+        {
+            if (e.KeyCode == Keys.Escape)
+            {
+                e.Handled = true;
+                CancelRequested?.Invoke();
+            }
+        };
+    }
+
+    public void SetSeconds(int seconds) => _ring.Seconds = seconds;
+
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        ApplyRegion();
+    }
+
+    private void ApplyRegion()
+    {
+        if (Width <= 0 || Height <= 0) return;
+        using var path = FocusTheme.RoundedPath(new Rectangle(0, 0, Width, Height), 12);
+        var old = Region;
+        Region = new Region(path);
+        old?.Dispose();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        FocusTheme.DrawRounded(
+            e.Graphics,
+            new Rectangle(0, 0, Width - 1, Height - 1),
+            12,
+            FocusTheme.Outline);
+        FocusTheme.FillRounded(
+            e.Graphics,
+            new Rectangle(32, 0, Width - 64, 4),
+            2,
+            FocusTheme.PauseAccent);
+    }
+}

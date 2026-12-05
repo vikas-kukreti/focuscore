@@ -9,9 +9,9 @@
     <AssemblyName>FocusCore</AssemblyName>
     <RootNamespace>FocusCore.WinForms</RootNamespace>
     <ApplicationIcon>FocusCore.ico</ApplicationIcon>
-    <Version>0.3.5</Version>
-    <FileVersion>0.3.5.0</FileVersion>
-    <AssemblyVersion>0.3.5.0</AssemblyVersion>
+    <Version>0.3.6</Version>
+    <FileVersion>0.3.6.0</FileVersion>
+    <AssemblyVersion>0.3.6.0</AssemblyVersion>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>false</SelfContained>
     <PublishSelfContained>false</PublishSelfContained>
@@ -23,6 +23,9 @@
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <EnableCompressionInSingleFile>false</EnableCompressionInSingleFile>
     <DebugType>none</DebugType>
+    <!-- The custom Stone & Slate controls are created in code only, so they do
+         not need WinForms designer-serialization metadata on every property. -->
+    <NoWarn>$(NoWarn);WFO1000</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

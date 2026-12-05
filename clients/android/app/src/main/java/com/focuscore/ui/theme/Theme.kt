@@ -15,60 +15,86 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * FocusCore's minimalist palette. A single indigo accent over near-white /
- * near-black neutrals keeps the app calm and readable in both themes.
+ * FocusCore's v2 "Stone & Slate" palette.
+ *
+ * Warm alabaster paper in light mode, crisp obsidian in dark mode, and one
+ * desaturated slate-blue accent. There is no saturated indigo or neon anywhere.
  */
 private val LightColors = lightColorScheme(
-    primary = Color(0xFF5B5BD6),
+    primary = Color(0xFF4A5D80),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFE5E4FF),
-    onPrimaryContainer = Color(0xFF191A63),
-    secondary = Color(0xFF5D5D72),
+    primaryContainer = Color(0xFFE3E7F0),
+    onPrimaryContainer = Color(0xFF222E44),
+    secondary = Color(0xFF6B6D76),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFE4E1F9),
-    onSecondaryContainer = Color(0xFF1A1A2E),
-    tertiary = Color(0xFF00696E),
+    secondaryContainer = Color(0xFFECEAE4),
+    onSecondaryContainer = Color(0xFF1C1D20),
+    tertiary = Color(0xFF3D7A68),
     onTertiary = Color(0xFFFFFFFF),
-    background = Color(0xFFF7F7FB),
-    onBackground = Color(0xFF1A1B21),
+    background = Color(0xFFF6F5F2),
+    onBackground = Color(0xFF1C1D20),
     surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF1A1B21),
-    surfaceVariant = Color(0xFFECEBF4),
-    onSurfaceVariant = Color(0xFF47464F),
-    outline = Color(0xFF787680),
-    outlineVariant = Color(0xFFC9C7D2),
-    error = Color(0xFFBA1A1A),
+    onSurface = Color(0xFF1C1D20),
+    surfaceVariant = Color(0xFFECEAE4),
+    onSurfaceVariant = Color(0xFF6B6D76),
+    outline = Color(0xFFA5A39C),
+    outlineVariant = Color(0xFFE2E0DA),
+    error = Color(0xFFB54A44),
     onError = Color(0xFFFFFFFF),
 )
 
 private val DarkColors = darkColorScheme(
-    primary = Color(0xFFC2C1FF),
-    onPrimary = Color(0xFF2C2D73),
-    primaryContainer = Color(0xFF42429E),
-    onPrimaryContainer = Color(0xFFE5E4FF),
-    secondary = Color(0xFFC7C4DD),
-    onSecondary = Color(0xFF2F2F42),
-    secondaryContainer = Color(0xFF45455A),
-    onSecondaryContainer = Color(0xFFE4E1F9),
-    tertiary = Color(0xFF4CDADE),
-    onTertiary = Color(0xFF003739),
-    background = Color(0xFF111218),
-    onBackground = Color(0xFFE5E2EA),
-    surface = Color(0xFF18191F),
-    onSurface = Color(0xFFE5E2EA),
-    surfaceVariant = Color(0xFF2A2B33),
-    onSurfaceVariant = Color(0xFFC8C6D0),
-    outline = Color(0xFF92909A),
-    outlineVariant = Color(0xFF47464F),
-    error = Color(0xFFFFB4AB),
-    onError = Color(0xFF690005),
+    primary = Color(0xFF8B9FD9),
+    onPrimary = Color(0xFF0C0F17),
+    primaryContainer = Color(0xFF232B3D),
+    onPrimaryContainer = Color(0xFFDCE4FA),
+    secondary = Color(0xFF989DA8),
+    onSecondary = Color(0xFF0C0F17),
+    secondaryContainer = Color(0xFF1F222A),
+    onSecondaryContainer = Color(0xFFF4F5F7),
+    tertiary = Color(0xFF5BB59C),
+    onTertiary = Color(0xFF0C0F17),
+    background = Color(0xFF0C0D10),
+    onBackground = Color(0xFFF4F5F7),
+    surface = Color(0xFF15171C),
+    onSurface = Color(0xFFF4F5F7),
+    surfaceVariant = Color(0xFF1F222A),
+    onSurfaceVariant = Color(0xFF989DA8),
+    outline = Color(0xFF494B50),
+    outlineVariant = Color(0xFF23252B),
+    error = Color(0xFFE07878),
+    onError = Color(0xFF2A0E0E),
 )
+
+/** Phase accents that are not part of Material's standard color roles. */
+object FocusColors {
+    private val breakLight = Color(0xFF3D7A68)
+    private val breakDark = Color(0xFF5BB59C)
+    private val pauseLight = Color(0xFFB07D2B)
+    private val pauseDark = Color(0xFFE0A952)
+    private val successLight = Color(0xFF3B7A57)
+    private val successDark = Color(0xFF5CB88A)
+    private val errorLight = Color(0xFFB54A44)
+    private val errorDark = Color(0xFFE07878)
+
+    @Composable
+    fun breakAccent(): Color = if (isSystemInDarkTheme()) breakDark else breakLight
+
+    @Composable
+    fun pauseAccent(): Color = if (isSystemInDarkTheme()) pauseDark else pauseLight
+
+    @Composable
+    fun successAccent(): Color = if (isSystemInDarkTheme()) successDark else successLight
+
+    @Composable
+    fun errorAccent(): Color = if (isSystemInDarkTheme()) errorDark else errorLight
+}
 
 private val AppTypography = Typography(
     headlineLarge = TextStyle(
         fontWeight = FontWeight.Bold,
         fontSize = 34.sp,
-        lineHeight = 40.sp,
+        lineHeight = 38.sp,
         letterSpacing = (-0.5).sp,
     ),
     headlineMedium = TextStyle(
@@ -84,12 +110,16 @@ private val AppTypography = Typography(
     ),
     titleMedium = TextStyle(
         fontWeight = FontWeight.Medium,
-        fontSize = 16.sp,
-        lineHeight = 22.sp,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
     ),
     bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
     bodySmall = TextStyle(fontSize = 13.sp, lineHeight = 18.sp),
-    labelLarge = TextStyle(fontWeight = FontWeight.Medium, fontSize = 14.sp),
+    labelLarge = TextStyle(
+        fontWeight = FontWeight.Medium,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+    ),
     labelSmall = TextStyle(
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
@@ -100,7 +130,7 @@ private val AppTypography = Typography(
 
 private val AppShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
+    small = RoundedCornerShape(8.dp),
     medium = RoundedCornerShape(16.dp),
     large = RoundedCornerShape(24.dp),
     extraLarge = RoundedCornerShape(28.dp),
