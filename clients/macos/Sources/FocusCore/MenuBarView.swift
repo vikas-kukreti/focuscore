@@ -111,7 +111,6 @@ struct MenuBarView: View {
             footer
         }
         .frame(width: 360)
-        .background(FocusTheme.bg)
         .onExitCommand {
             if isStarting { service.stopTimer() }
         }

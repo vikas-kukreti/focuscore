@@ -326,7 +326,7 @@ pub extern "C" fn focuscore_sync(base_url: *const c_char, token: *const c_char) 
 
 #[no_mangle]
 pub extern "C" fn focuscore_version() -> *const c_char {
-    c"focuscore 0.3.6".as_ptr()
+    c"focuscore 0.3.7".as_ptr()
 }
 
 #[no_mangle]

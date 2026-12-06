@@ -162,7 +162,7 @@ internal sealed class SettingsForm : Form
 
         Controls.Add(new Label
         {
-            Text = "FocusCore 0.3.6 · One thing at a time.",
+            Text = "FocusCore 0.3.7 · One thing at a time.",
             Location = new Point(24, 446),
             Size = new Size(300, 18),
             Font = FocusTheme.Ui(8.25f),
