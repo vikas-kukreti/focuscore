@@ -252,11 +252,14 @@ internal sealed class Chip : Control
             ControlStyles.UserPaint |
             ControlStyles.OptimizedDoubleBuffer |
             ControlStyles.ResizeRedraw |
+            ControlStyles.Selectable |
             ControlStyles.SupportsTransparentBackColor,
             true);
         BackColor = Color.Transparent;
         Font = FocusTheme.Ui(8.75f);
         Cursor = Cursors.Hand;
+        TabStop = true;
+        AccessibleRole = AccessibleRole.PushButton;
         Height = 22;
     }
 
@@ -290,6 +293,15 @@ internal sealed class Chip : Control
         {
             FocusTheme.FillRounded(e.Graphics, new Rectangle(0, 0, Width, Height), CornerRadius, back);
         }
+        if (Focused)
+        {
+            FocusTheme.DrawRounded(
+                e.Graphics,
+                new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1)),
+                CornerRadius,
+                FocusTheme.Primary,
+                1.2f);
+        }
         TextRenderer.DrawText(
             e.Graphics,
             Text,
@@ -298,6 +310,19 @@ internal sealed class Chip : Control
             fore,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
     }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (Enabled && (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter))
+        {
+            e.Handled = true;
+            OnClick(EventArgs.Empty);
+        }
+    }
+
+    protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+    protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
 
     protected override void OnMouseEnter(EventArgs e)
     {
@@ -348,6 +373,7 @@ internal sealed class SegmentedControl : Control
             ControlStyles.UserPaint |
             ControlStyles.OptimizedDoubleBuffer |
             ControlStyles.ResizeRedraw |
+            ControlStyles.Selectable |
             ControlStyles.SupportsTransparentBackColor,
             true);
         BackColor = Color.Transparent;
@@ -355,6 +381,9 @@ internal sealed class SegmentedControl : Control
         Height = 26;
         Width = 120;
         Cursor = Cursors.Hand;
+        TabStop = true;
+        AccessibleName = "Task filter";
+        AccessibleRole = AccessibleRole.Grouping;
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -362,6 +391,10 @@ internal sealed class SegmentedControl : Control
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         FocusTheme.FillRounded(g, new Rectangle(0, 0, Width, Height), 6, FocusTheme.SurfaceSubtle);
+        if (Focused)
+        {
+            FocusTheme.DrawRounded(g, new Rectangle(0, 0, Width - 1, Height - 1), 6, FocusTheme.Primary, 1f);
+        }
         if (_items.Length == 0) return;
 
         int innerWidth = Width - 4;
@@ -383,6 +416,31 @@ internal sealed class SegmentedControl : Control
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
         }
     }
+
+    protected override bool IsInputKey(Keys keyData) =>
+        keyData is Keys.Left or Keys.Right || base.IsInputKey(keyData);
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (_items.Length == 0) return;
+        if (e.KeyCode == Keys.Left || e.KeyCode == Keys.Right)
+        {
+            int next = e.KeyCode == Keys.Right
+                ? Math.Min(_items.Length - 1, SelectedIndex + 1)
+                : Math.Max(0, SelectedIndex - 1);
+            if (next != SelectedIndex)
+            {
+                SelectedIndex = next;
+                Invalidate();
+                SelectedIndexChanged?.Invoke(this, EventArgs.Empty);
+            }
+            e.Handled = true;
+        }
+    }
+
+    protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+    protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
 
     protected override void OnMouseUp(MouseEventArgs e)
     {
@@ -423,11 +481,15 @@ internal sealed class SyncChip : Control
             ControlStyles.UserPaint |
             ControlStyles.OptimizedDoubleBuffer |
             ControlStyles.ResizeRedraw |
+            ControlStyles.Selectable |
             ControlStyles.SupportsTransparentBackColor,
             true);
         BackColor = Color.Transparent;
         Font = FocusTheme.Ui(8.75f);
         Cursor = Cursors.Hand;
+        TabStop = true;
+        AccessibleName = "Sync status";
+        AccessibleRole = AccessibleRole.PushButton;
         Size = new Size(92, 26);
     }
 
@@ -435,6 +497,10 @@ internal sealed class SyncChip : Control
     {
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         FocusTheme.FillRounded(e.Graphics, new Rectangle(0, 0, Width, Height), 6, FocusTheme.SurfaceSubtle);
+        if (Focused)
+        {
+            FocusTheme.DrawRounded(e.Graphics, new Rectangle(0, 0, Width - 1, Height - 1), 6, FocusTheme.Primary, 1f);
+        }
         using (var brush = new SolidBrush(_dotColor))
         {
             e.Graphics.FillEllipse(brush, 8, Height / 2 - 3, 6, 6);
@@ -447,6 +513,19 @@ internal sealed class SyncChip : Control
             FocusTheme.TextMuted,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
     }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter)
+        {
+            e.Handled = true;
+            OnClick(EventArgs.Empty);
+        }
+    }
+
+    protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+    protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
 
     protected override void OnMouseUp(MouseEventArgs e)
     {
@@ -533,7 +612,9 @@ internal sealed class StatusDot : Control
 
 internal sealed class ProgressLine : Control
 {
+    private readonly System.Windows.Forms.Timer _anim = new() { Interval = 20 };
     private double _fraction;
+    private double _displayFraction;
 
     public double Fraction
     {
@@ -543,7 +624,16 @@ internal sealed class ProgressLine : Control
             double next = Math.Clamp(value, 0, 1);
             if (Math.Abs(next - _fraction) < 0.0005) return;
             _fraction = next;
-            Invalidate();
+            if (!SystemInformation.UIEffectsEnabled || next == 0)
+            {
+                _displayFraction = next;
+                _anim.Stop();
+                Invalidate();
+            }
+            else if (!_anim.Enabled)
+            {
+                _anim.Start();
+            }
         }
     }
 
@@ -561,16 +651,40 @@ internal sealed class ProgressLine : Control
             true);
         BackColor = Color.Transparent;
         Height = 3;
+        _anim.Tick += (_, _) =>
+        {
+            double delta = _fraction - _displayFraction;
+            if (Math.Abs(delta) < 0.003)
+            {
+                _displayFraction = _fraction;
+                _anim.Stop();
+            }
+            else
+            {
+                _displayFraction += delta * 0.25;
+            }
+            Invalidate();
+        };
     }
 
     protected override void OnPaint(PaintEventArgs e)
     {
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         FocusTheme.FillRounded(e.Graphics, new Rectangle(0, 0, Width, Height), 2, TrackColor);
-        int fillWidth = (int)Math.Round(Width * _fraction);
+        int fillWidth = (int)Math.Round(Width * _displayFraction);
         if (fillWidth <= 0) return;
         fillWidth = Math.Max(Math.Min(Height, Width), fillWidth);
         FocusTheme.FillRounded(e.Graphics, new Rectangle(0, 0, fillWidth, Height), 2, FillColor);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _anim.Stop();
+            _anim.Dispose();
+        }
+        base.Dispose(disposing);
     }
 }
 
@@ -611,14 +725,29 @@ internal sealed class FocusMarkControl : Control
 
 internal sealed class RingControl : Control
 {
+    private readonly System.Windows.Forms.Timer _anim = new() { Interval = 25 };
     private int _seconds = 5;
+    private double _targetProgress;
+    private double _displayProgress;
 
     public int Seconds
     {
         get => _seconds;
         set
         {
-            _seconds = Math.Clamp(value, 1, 5);
+            int next = Math.Clamp(value, 1, 5);
+            if (next == _seconds) return;
+            _seconds = next;
+            _targetProgress = (5 - _seconds) / 4.0;
+            if (!SystemInformation.UIEffectsEnabled)
+            {
+                _displayProgress = _targetProgress;
+                _anim.Stop();
+            }
+            else if (!_anim.Enabled)
+            {
+                _anim.Start();
+            }
             Invalidate();
         }
     }
@@ -637,6 +766,20 @@ internal sealed class RingControl : Control
         BackColor = Color.Transparent;
         Size = new Size(46, 46);
         Font = FocusTheme.Mono(10f, FontStyle.Bold);
+        _anim.Tick += (_, _) =>
+        {
+            double delta = _targetProgress - _displayProgress;
+            if (Math.Abs(delta) < 0.005)
+            {
+                _displayProgress = _targetProgress;
+                _anim.Stop();
+            }
+            else
+            {
+                _displayProgress += delta * 0.22;
+            }
+            Invalidate();
+        };
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -649,12 +792,11 @@ internal sealed class RingControl : Control
         {
             g.DrawEllipse(track, rect);
         }
-        double progress = (5 - _seconds) / 4.0;
         using (var pen = new Pen(Accent, stroke))
         {
             pen.StartCap = LineCap.Round;
             pen.EndCap = LineCap.Round;
-            g.DrawArc(pen, rect, -90, (float)Math.Max(4, 360 * progress));
+            g.DrawArc(pen, rect, -90, (float)Math.Max(6, 360 * _displayProgress));
         }
         TextRenderer.DrawText(
             g,
@@ -664,11 +806,23 @@ internal sealed class RingControl : Control
             FocusTheme.Text,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
     }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _anim.Stop();
+            _anim.Dispose();
+        }
+        base.Dispose(disposing);
+    }
 }
 
 internal sealed class ToggleSwitch : Control
 {
+    private readonly System.Windows.Forms.Timer _anim = new() { Interval = 18 };
     private bool _checked;
+    private double _knobProgress;
 
     public bool Checked
     {
@@ -677,7 +831,16 @@ internal sealed class ToggleSwitch : Control
         {
             if (_checked == value) return;
             _checked = value;
-            Invalidate();
+            if (!SystemInformation.UIEffectsEnabled)
+            {
+                _knobProgress = _checked ? 1.0 : 0.0;
+                _anim.Stop();
+                Invalidate();
+            }
+            else if (!_anim.Enabled)
+            {
+                _anim.Start();
+            }
             CheckedChanged?.Invoke(this, EventArgs.Empty);
         }
     }
@@ -691,27 +854,61 @@ internal sealed class ToggleSwitch : Control
             ControlStyles.UserPaint |
             ControlStyles.OptimizedDoubleBuffer |
             ControlStyles.ResizeRedraw |
+            ControlStyles.Selectable |
             ControlStyles.SupportsTransparentBackColor,
             true);
         BackColor = Color.Transparent;
         Size = new Size(38, 20);
         Cursor = Cursors.Hand;
+        TabStop = true;
+        AccessibleRole = AccessibleRole.CheckButton;
+        _anim.Tick += (_, _) =>
+        {
+            double target = _checked ? 1.0 : 0.0;
+            double delta = target - _knobProgress;
+            if (Math.Abs(delta) < 0.02)
+            {
+                _knobProgress = target;
+                _anim.Stop();
+            }
+            else
+            {
+                _knobProgress += delta * 0.35;
+            }
+            Invalidate();
+        };
     }
 
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        FocusTheme.FillRounded(
-            g,
-            new Rectangle(0, 0, Width, Height),
-            Height / 2,
-            _checked ? FocusTheme.Primary : FocusTheme.OutlineStrong);
+        Color track = FocusTheme.Blend(FocusTheme.OutlineStrong, FocusTheme.Primary, _knobProgress);
+        FocusTheme.FillRounded(g, new Rectangle(0, 0, Width, Height), Height / 2, track);
+        if (Focused)
+        {
+            FocusTheme.DrawRounded(g, new Rectangle(0, 0, Width - 1, Height - 1), Height / 2, FocusTheme.Primary, 1.2f);
+        }
         int knob = Height - 6;
-        int x = _checked ? Width - knob - 3 : 3;
+        int minX = 3;
+        int maxX = Width - knob - 3;
+        float x = (float)(minX + (maxX - minX) * _knobProgress);
         using var brush = new SolidBrush(_checked ? FocusTheme.OnPrimary : FocusTheme.Surface);
         g.FillEllipse(brush, x, 3, knob, knob);
     }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter)
+        {
+            e.Handled = true;
+            Checked = !Checked;
+        }
+    }
+
+    protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+    protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
 
     protected override void OnMouseUp(MouseEventArgs e)
     {
@@ -720,5 +917,15 @@ internal sealed class ToggleSwitch : Control
         {
             Checked = !Checked;
         }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _anim.Stop();
+            _anim.Dispose();
+        }
+        base.Dispose(disposing);
     }
 }

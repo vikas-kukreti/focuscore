@@ -47,7 +47,8 @@ import com.focuscore.model.TimerUiState
 class TodayGlance : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val tasks = TaskStore.load(context)
-            .sortedWith(compareBy<Task> { it.done }.thenBy { it.createdAt })
+            .filter { it.parentId == null }
+            .sortedWith(compareBy<Task> { it.done }.thenBy { it.sortOrder }.thenBy { it.createdAt })
             .take(MAX_TASKS)
         val timer = TimerStore.current(context)
 
@@ -112,7 +113,12 @@ private fun WidgetContent(context: Context, tasks: List<Task>, timer: TimerUiSta
 
         if (active != null) {
             Spacer(GlanceModifier.height(4.dp))
-            val minutes = (timer.remainingSeconds + 59) / 60
+            val isStopwatch = timer.mode == "stopwatch"
+            val minutes = if (isStopwatch) {
+                (timer.elapsedSeconds / 60).toInt()
+            } else {
+                ((timer.remainingSeconds + 59) / 60).toInt()
+            }
             val prefix = if (timer.isRunning) {
                 context.getString(R.string.widget_focusing)
             } else {
@@ -127,8 +133,9 @@ private fun WidgetContent(context: Context, tasks: List<Task>, timer: TimerUiSta
                 Text("$prefix · $active", style = accentStyle, maxLines = 1)
                 Spacer(GlanceModifier.defaultWeight())
                 Text(
-                    context.resources.getQuantityString(
-                        R.plurals.widget_minutes_left, minutes.toInt(), minutes.toInt()
+                    if (isStopwatch) "${minutes}m"
+                    else context.resources.getQuantityString(
+                        R.plurals.widget_minutes_left, minutes, minutes
                     ),
                     style = metaStyle,
                 )

@@ -127,6 +127,8 @@ struct BreathingDot: View {
 struct GetReadyRing: View {
     var seconds: Int
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     private var clamped: Int { min(5, max(1, seconds)) }
     private var progress: Double { Double(5 - clamped) / 4 }
 
@@ -141,7 +143,7 @@ struct GetReadyRing: View {
                     style: StrokeStyle(lineWidth: 3.5, lineCap: .round)
                 )
                 .rotationEffect(.degrees(-90))
-                .animation(.linear(duration: 0.9), value: progress)
+                .animation(reduceMotion ? nil : .linear(duration: 0.9), value: progress)
             Text("\(clamped)")
                 .font(.system(size: 13, weight: .semibold, design: .monospaced))
                 .foregroundStyle(FocusTheme.text)
@@ -152,9 +154,21 @@ struct GetReadyRing: View {
     }
 }
 
-/// Rounded-square checkbox, 3 pt radius.
+private struct CheckmarkShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX + rect.width * 0.20, y: rect.minY + rect.height * 0.54))
+        path.addLine(to: CGPoint(x: rect.minX + rect.width * 0.43, y: rect.minY + rect.height * 0.76))
+        path.addLine(to: CGPoint(x: rect.minX + rect.width * 0.80, y: rect.minY + rect.height * 0.26))
+        return path
+    }
+}
+
+/// Rounded-square checkbox, 3 pt radius, with animated checkmark stroke draw.
 struct FocusCheckbox: View {
     var isDone: Bool
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         RoundedRectangle(cornerRadius: FocusTheme.checkboxRadius, style: .continuous)
@@ -168,12 +182,14 @@ struct FocusCheckbox: View {
                     )
             )
             .overlay {
-                if isDone {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 8, weight: .bold))
-                        .foregroundStyle(FocusTheme.onPrimary)
-                }
+                CheckmarkShape()
+                    .trim(from: 0, to: isDone ? 1 : 0)
+                    .stroke(
+                        FocusTheme.onPrimary,
+                        style: StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round)
+                    )
             }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: isDone)
             .accessibilityLabel(isDone ? "Mark as not done" : "Mark as done")
     }
 }
@@ -195,6 +211,8 @@ private struct FocusButtonChrome: View {
     let prominent: Bool
 
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovering = false
 
     var body: some View {
         configuration.label
@@ -204,6 +222,7 @@ private struct FocusButtonChrome: View {
             .background(
                 RoundedRectangle(cornerRadius: FocusTheme.buttonRadius, style: .continuous)
                     .fill(background)
+                    .brightness(hovering && isEnabled ? (prominent ? -0.04 : -0.02) : 0)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: FocusTheme.buttonRadius, style: .continuous)
@@ -215,6 +234,8 @@ private struct FocusButtonChrome: View {
             .foregroundStyle(prominent ? FocusTheme.onPrimary : FocusTheme.text)
             .opacity(isEnabled ? 1 : 0.38)
             .opacity(configuration.isPressed ? 0.82 : 1)
+            .onHover { hovering = $0 }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovering)
     }
 
     private var background: Color {

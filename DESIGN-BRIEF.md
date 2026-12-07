@@ -1,6 +1,6 @@
 # FocusCore — Design Brief
 
-**Revision:** 2 · **Version:** 0.3.7 · **Design direction:** Stone & Slate (v2) · **Updated:** 2026-12-06
+**Revision:** 2 · **Version:** 0.3.8 · **Design direction:** Stone & Slate (v2) · **Updated:** 2026-12-07
 
 This document is the source of truth for product context, feature scope, platform
 differences, and visual direction. Share it with a design tool or designer as-is.

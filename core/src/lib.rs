@@ -24,11 +24,11 @@ mod timer;
 use std::sync::Arc;
 use std::sync::Mutex;
 
-use crate::models::{SyncResult, Task, TimeEntry, TimerMode, TimerState};
+use crate::models::{SyncResult, Task, TimeEntry, TimerMode, TimerState, TimerStateKind};
 use crate::recurrence::next_date;
 use crate::store::Store;
 use crate::sync::SyncClient;
-use crate::timer::TimerEngine;
+use crate::timer::{TimerEngine, TimerPhase};
 
 static CORE: Mutex<Option<Core>> = Mutex::new(None);
 
@@ -56,6 +56,75 @@ impl Core {
         // FFI call panic. Fall back to an in-memory database for the session.
         Self::open_with_path(None).or_else(|_| Self::open_with_path(Some(":memory:")))
     }
+
+    fn record_time_entry_if_task_exists(
+        &self,
+        task_id: &str,
+        mode: TimerMode,
+        started_at: Option<i64>,
+        duration_sec: i32,
+    ) {
+        if duration_sec <= 0 {
+            return;
+        }
+        if let Ok(Some(_)) = self.store.get_task(task_id) {
+            let now = time_now_ms();
+            let started = started_at
+                .unwrap_or_else(|| now - (duration_sec as i64) * 1000)
+                .min(now);
+            let entry = TimeEntry {
+                id: uuid::Uuid::now_v7().to_string(),
+                task_id: task_id.to_string(),
+                mode,
+                started_at: started,
+                ended_at: now,
+                duration_sec,
+                created_at: now,
+                updated_at: now,
+                deleted_at: None,
+            };
+            let _ = self.store.insert_time_entry(&entry);
+        }
+    }
+
+    pub(crate) fn timer_state_and_log(&self) -> TimerState {
+        let mut timer = self.timer.lock().unwrap();
+        let was_running_work = timer.phase() == TimerPhase::Work && timer.started_at_ms().is_some();
+        let prev_task_id = timer.task_id();
+        let prev_mode = timer.mode();
+        let prev_total = timer.total_sec();
+        let prev_started = timer.started_at_ms();
+        let st = timer.state();
+        drop(timer);
+
+        let transitioned_out_of_work =
+            was_running_work && (st.phase == "break" || st.kind == TimerStateKind::Idle);
+        if transitioned_out_of_work && prev_total > 0 {
+            if let Some(tid) = prev_task_id {
+                self.record_time_entry_if_task_exists(&tid, prev_mode, prev_started, prev_total);
+            }
+        }
+        st
+    }
+
+    pub(crate) fn timer_stop_and_log(&self) -> Option<i32> {
+        let mut timer = self.timer.lock().unwrap();
+        let was_work = timer.phase() == TimerPhase::Work;
+        let prev_task_id = timer.task_id();
+        let prev_mode = timer.mode();
+        let prev_started = timer.started_at_ms();
+        let completed = timer.stop();
+        drop(timer);
+
+        if was_work {
+            if let (Some(secs), Some(tid)) = (completed, prev_task_id) {
+                if secs >= 10 {
+                    self.record_time_entry_if_task_exists(&tid, prev_mode, prev_started, secs);
+                }
+            }
+        }
+        completed
+    }
 }
 
 fn with_core<F, R>(f: F) -> R
@@ -79,7 +148,7 @@ fn time_now_ms() -> i64 {
 // ----- public free functions (testable; mirrored by UniFFI UDL) -----
 
 pub fn focuscore_version() -> String {
-    "focuscore 0.3.7".into()
+    "focuscore 0.3.8".into()
 }
 
 pub fn focuscore_open(db_path: Option<String>) -> Result<String, String> {
@@ -131,6 +200,99 @@ pub fn focuscore_quick_add_with_repeat(
     };
     let db_res = with_core(|core| core.store.insert_task(&task));
     db_res.map(|_| id).map_err(|e| e.to_string())
+}
+
+pub fn focuscore_quick_add_subtask(parent_id: String, title: String) -> Result<String, String> {
+    let now = time_now_ms();
+    let id = uuid::Uuid::now_v7().to_string();
+    let task = crate::models::Task {
+        id: id.clone(),
+        parent_id: Some(parent_id),
+        title,
+        notes: String::new(),
+        status: "todo".into(),
+        scheduled_date: None,
+        timebox_start_min: None,
+        timebox_duration_min: None,
+        reminder_enabled: false,
+        sort_order: 0,
+        repeat_rule: "none".into(),
+        created_at: now,
+        updated_at: now,
+        deleted_at: None,
+    };
+    let db_res = with_core(|core| core.store.insert_task(&task));
+    db_res.map(|_| id).map_err(|e| e.to_string())
+}
+
+pub fn focuscore_update_task_fields(
+    id: String,
+    title: String,
+    notes: String,
+    repeat_rule: String,
+) -> Result<(), String> {
+    with_core(|core| {
+        let mut task = core
+            .store
+            .get_task(&id)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| "task not found".to_string())?;
+        let trimmed = title.trim();
+        if !trimmed.is_empty() {
+            task.title = trimmed.to_string();
+        }
+        task.notes = notes;
+        task.repeat_rule = match repeat_rule.as_str() {
+            "daily" | "weekdays" | "weekly" | "monthly" => repeat_rule,
+            _ => "none".into(),
+        };
+        core.store
+            .update_task(&task)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    })
+}
+
+pub fn focuscore_set_task_timebox(
+    id: String,
+    start_min: i32,
+    duration_min: i32,
+    scheduled_date: Option<String>,
+) -> Result<(), String> {
+    with_core(|core| {
+        let mut task = core
+            .store
+            .get_task(&id)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| "task not found".to_string())?;
+        if start_min < 0 {
+            task.timebox_start_min = None;
+            task.timebox_duration_min = None;
+        } else {
+            let day = scheduled_date
+                .filter(|s| !s.is_empty())
+                .or_else(|| task.scheduled_date.clone());
+            // Keep one task per slot on that day when reassigning.
+            if let Some(ref d) = day {
+                if let Ok(existing) = core.store.list_tasks(Some(d)) {
+                    for mut other in existing {
+                        if other.id != id && other.timebox_start_min == Some(start_min) {
+                            other.timebox_start_min = None;
+                            other.timebox_duration_min = None;
+                            let _ = core.store.update_task(&other);
+                        }
+                    }
+                }
+            }
+            task.scheduled_date = day;
+            task.timebox_start_min = Some(start_min);
+            task.timebox_duration_min = Some(duration_min.max(5));
+        }
+        core.store
+            .update_task(&task)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    })
 }
 
 pub fn focuscore_list_tasks(scheduled_date: Option<String>) -> Vec<Task> {
@@ -221,7 +383,7 @@ pub fn focuscore_list_time_entries(task_id: String) -> Vec<TimeEntry> {
 }
 
 pub fn focuscore_timer_state() -> TimerState {
-    with_core(|core| core.timer.lock().unwrap().state())
+    with_core(|core| core.timer_state_and_log())
 }
 
 pub fn focuscore_timer_start(task_id: String, mode: TimerMode, total_sec: i32) {
@@ -257,17 +419,17 @@ pub fn focuscore_timer_resume() {
 }
 
 pub fn focuscore_timer_stop() -> Option<i32> {
-    with_core(|core| core.timer.lock().unwrap().stop())
+    with_core(|core| core.timer_stop_and_log())
 }
 
 pub fn focuscore_timer_reset() {
     with_core(|core| core.timer.lock().unwrap().reset());
 }
 
-pub fn focuscore_sync(_base_url: String, _token: String) -> Result<SyncResult, String> {
+pub fn focuscore_sync(base_url: String, token: String) -> Result<SyncResult, String> {
     with_core(|core| {
         core.sync.set_store(Arc::clone(&core.store));
-        core.sync.sync()
+        core.sync.sync_with(&base_url, &token)
     })
     .map_err(|e| e.to_string())
 }
@@ -517,5 +679,60 @@ mod tests {
         let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
         let tasks = parsed.as_array().expect("JSON array");
         assert!(tasks.iter().any(|t| t["title"] == "abi list task"));
+    }
+
+    #[test]
+    fn dirty_tasks_and_subtasks_and_timebox_work() {
+        let _db = open_test_db();
+        let parent = focuscore_quick_add_with_repeat(
+            "Parent task".into(),
+            Some("2026-12-07".into()),
+            "weekdays".into(),
+        )
+        .unwrap();
+        let child = focuscore_quick_add_subtask(parent.clone(), "Child step".into()).unwrap();
+
+        focuscore_update_task_fields(
+            parent.clone(),
+            "Parent edited".into(),
+            "Some markdown notes".into(),
+            "weekly".into(),
+        )
+        .unwrap();
+        focuscore_set_task_timebox(parent.clone(), 540, 30, Some("2026-12-07".into())).unwrap();
+
+        let p = focuscore_get_task(parent.clone()).unwrap();
+        assert_eq!(p.title, "Parent edited");
+        assert_eq!(p.notes, "Some markdown notes");
+        assert_eq!(p.repeat_rule, "weekly");
+        assert_eq!(p.timebox_start_min, Some(540));
+        assert_eq!(p.timebox_duration_min, Some(30));
+
+        let c = focuscore_get_task(child).unwrap();
+        assert_eq!(c.parent_id.as_deref(), Some(parent.as_str()));
+
+        let dirty = with_core(|core| core.store.dirty_tasks().unwrap());
+        assert_eq!(dirty.len(), 2);
+        assert!(dirty.iter().any(|t| t.repeat_rule == "weekly"));
+    }
+
+    #[test]
+    fn stopping_active_work_session_logs_time_entry() {
+        let _db = open_test_db();
+        let task_id = focuscore_quick_add("Deep work".into(), Some("2026-12-07".into())).unwrap();
+        focuscore_timer_start(task_id.clone(), TimerMode::Pomodoro, 1500);
+        with_core(|core| {
+            let mut timer = core.timer.lock().unwrap();
+            // Simulate 45 seconds elapsed via snapshot apply (so started_at is in past).
+            let mut snap = timer.snapshot();
+            snap.started_at = Some(time_now_ms() - 45_000);
+            snap.updated_at += 1;
+            timer.apply_snapshot(&snap);
+        });
+        let logged = focuscore_timer_stop().unwrap_or(0);
+        assert!(logged >= 44, "expected >=44s logged, got {logged}");
+        let entries = focuscore_list_time_entries(task_id);
+        assert_eq!(entries.len(), 1);
+        assert!(entries[0].duration_sec >= 44);
     }
 }

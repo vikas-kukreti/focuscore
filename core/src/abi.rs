@@ -76,7 +76,7 @@ fn to_c_string(s: impl Into<String>) -> CString {
 
 #[no_mangle]
 pub extern "C" fn focuscore_timer_state() -> TimerStateAbi {
-    let st = with_core(|core| core.timer.lock().unwrap().state());
+    let st = with_core(|core| core.timer_state_and_log());
     let task_id_ptr = st
         .task_id
         .as_deref()
@@ -122,7 +122,7 @@ pub extern "C" fn focuscore_timer_state_into(
     break_length_sec: *mut c_int,
     updated_at: *mut i64,
 ) {
-    let st = with_core(|core| core.timer.lock().unwrap().state());
+    let st = with_core(|core| core.timer_state_and_log());
     let kind_value = match st.kind {
         TimerStateKind::Idle => TimerStateKindAbi::Idle as c_int,
         TimerStateKind::Running => TimerStateKindAbi::Running as c_int,
@@ -214,7 +214,7 @@ pub extern "C" fn focuscore_timer_reset() {
 
 #[no_mangle]
 pub extern "C" fn focuscore_timer_stop() -> c_int {
-    with_core(|core| core.timer.lock().unwrap().stop()).unwrap_or(-1)
+    with_core(|core| core.timer_stop_and_log()).unwrap_or(-1)
 }
 
 // ----- time entries -----
@@ -261,9 +261,13 @@ pub extern "C" fn focuscore_insert_time_entry(
 pub extern "C" fn focuscore_list_time_entries(task_id: *const c_char) -> *const c_char {
     let task_id = cstr_to_string(task_id);
     let entries = with_core(|core| {
-        core.store
-            .list_time_entries_for_task(&task_id)
-            .unwrap_or_default()
+        if task_id.is_empty() {
+            core.store.list_all_time_entries().unwrap_or_default()
+        } else {
+            core.store
+                .list_time_entries_for_task(&task_id)
+                .unwrap_or_default()
+        }
     });
     let mut s = String::from("[");
     for (i, e) in entries.iter().enumerate() {
@@ -326,7 +330,7 @@ pub extern "C" fn focuscore_sync(base_url: *const c_char, token: *const c_char) 
 
 #[no_mangle]
 pub extern "C" fn focuscore_version() -> *const c_char {
-    c"focuscore 0.3.7".as_ptr()
+    c"focuscore 0.3.8".as_ptr()
 }
 
 #[no_mangle]
@@ -422,6 +426,63 @@ pub extern "C" fn focuscore_quick_add_with_repeat(
     match crate::focuscore_quick_add_with_repeat(title, date, rule) {
         Ok(id) => to_c_string(id).into_raw() as *const c_char,
         Err(_) => std::ptr::null::<c_char>(),
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn focuscore_quick_add_subtask(
+    parent_id: *const c_char,
+    title: *const c_char,
+) -> *const c_char {
+    let parent_id = cstr_to_string(parent_id);
+    let title = cstr_to_string(title);
+    if parent_id.is_empty() || title.trim().is_empty() {
+        return std::ptr::null::<c_char>();
+    }
+    match crate::focuscore_quick_add_subtask(parent_id, title.trim().to_string()) {
+        Ok(id) => to_c_string(id).into_raw() as *const c_char,
+        Err(_) => std::ptr::null::<c_char>(),
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn focuscore_update_task_fields(
+    task_id: *const c_char,
+    title: *const c_char,
+    notes: *const c_char,
+    repeat_rule: *const c_char,
+) -> c_int {
+    let id = cstr_to_string(task_id);
+    let title = cstr_to_string(title);
+    let notes = cstr_to_string(notes);
+    let repeat_rule = cstr_to_string(repeat_rule);
+    match crate::focuscore_update_task_fields(id, title, notes, repeat_rule) {
+        Ok(_) => 0,
+        Err(_) => 1,
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn focuscore_set_task_timebox(
+    task_id: *const c_char,
+    start_min: c_int,
+    duration_min: c_int,
+    scheduled_date: *const c_char,
+) -> c_int {
+    let id = cstr_to_string(task_id);
+    let date = if scheduled_date.is_null() {
+        None
+    } else {
+        let s = cstr_to_string(scheduled_date);
+        if s.is_empty() {
+            None
+        } else {
+            Some(s)
+        }
+    };
+    match crate::focuscore_set_task_timebox(id, start_min, duration_min, date) {
+        Ok(_) => 0,
+        Err(_) => 1,
     }
 }
 

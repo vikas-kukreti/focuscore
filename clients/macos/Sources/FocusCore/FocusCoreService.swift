@@ -2,16 +2,10 @@ import Cocoa
 import Foundation
 
 // MARK: - Data models
-//
-// These local models mirror `core/interface.udl`. On CI they are replaced by the FocusCore
-// UniFFI Swift bindings generated from `core/interface.udl` by `uniffi-bindgen-swift`
-// (package `FocusCore`). Until then these are placeholders so the SwiftUI target compiles.
 
 public enum TimerMode: String, Codable, Sendable, CaseIterable {
-    case pomodoro   = "Pomodoro"
-    case timebox    = "Timebox"
-    case shortBreak = "ShortBreak"
-    case longBreak  = "LongBreak"
+    case pomodoro  = "Pomodoro"
+    case stopwatch = "Stopwatch"
 }
 
 public enum TimerKind: String, Codable, Sendable {
@@ -29,10 +23,17 @@ public struct TimerState: Codable, Sendable, Equatable {
     public var breakLengthSec: Int
     public var updatedAt: Int64
 
-    public static let idle = TimerState(kind: .idle, taskId: nil, mode: nil,
-                                        remainingSec: 0, elapsedSec: 0,
-                                        phase: "work", startingSec: 0,
-                                        breakLengthSec: 300, updatedAt: 0)
+    public static let idle = TimerState(
+        kind: .idle,
+        taskId: nil,
+        mode: nil,
+        remainingSec: 0,
+        elapsedSec: 0,
+        phase: "work",
+        startingSec: 0,
+        breakLengthSec: 300,
+        updatedAt: 0
+    )
 }
 
 // Renamed from `Task` to `TaskModel` to avoid conflict with Swift Concurrency `Task`
@@ -54,14 +55,17 @@ public struct TaskModel: Identifiable, Codable, Sendable, Equatable {
     public var deletedAt: Date?
 }
 
-// MARK: - FocusCoreService
-//
-// Swift singleton wrapping the FocusCore C ABI (libfocuscore.a) and, on CI, the UniFFI
-// Swift bindings. Opens the local database and polls timer state, publishing updates
-// to SwiftUI via @Published.
+public struct TimeEntryModel: Identifiable, Codable, Sendable, Equatable {
+    public var id: String
+    public var taskId: UUID?
+    public var mode: String
+    public var startedAt: Date
+    public var endedAt: Date
+    public var durationSec: Int
+}
 
-/// Wire format returned by `focuscore_list_tasks_json` (snake_case, millisecond
-/// timestamps and a `YYYY-MM-DD` scheduled date).
+// MARK: - FocusCoreService
+
 private struct CoreTaskDTO: Decodable {
     let id: String
     let parent_id: String?
@@ -79,13 +83,20 @@ private struct CoreTaskDTO: Decodable {
     let deleted_at: Int64?
 }
 
+private struct CoreTimeEntryDTO: Decodable {
+    let id: String
+    let task_id: String
+    let mode: String
+    let started_at: Int64
+    let ended_at: Int64
+    let duration_sec: Int
+}
 
 public struct Celebration: Identifiable, Equatable {
     public enum Kind { case breakStarted, breakEnded, sessionEnded }
     public let id = UUID()
     public let kind: Kind
     public let quote: String
-    /// Contextual subcopy, e.g. the real break length or logged minutes.
     public let detail: String?
 
     public init(kind: Kind, quote: String, detail: String? = nil) {
@@ -117,9 +128,7 @@ public final class FocusCoreService: ObservableObject {
     public static let shared = FocusCoreService()
 
     public enum SyncStatus: String, Sendable {
-        /// No server configured: everything is stored locally.
         case localOnly
-        /// A server is configured but this launch has not synced yet.
         case disconnected
         case syncing
         case connected
@@ -128,26 +137,70 @@ public final class FocusCoreService: ObservableObject {
 
     @Published public private(set) var timerState: TimerState = .idle
     @Published public private(set) var tasks: [TaskModel] = []
+    @Published public private(set) var timeEntries: [TimeEntryModel] = []
     @Published public private(set) var isOpen: Bool = false
     @Published public private(set) var syncStatus: SyncStatus = .localOnly
     @Published public private(set) var errorMessage: String? = nil
     @Published public private(set) var lastSyncAt: Date? = nil
     @Published public var celebration: Celebration? = nil
-    /// Persisted in UserDefaults; edited from the sync settings sheet.
     @Published public var serverURL: String = ""
     @Published public var token: String = ""
     /// 0 = no breaks, otherwise 300 (5 min) or 600 (10 min).
     @Published public var breakLengthSec: Int = 5 * 60
+    /// Preferred mode and Pomodoro length when starting a new session.
+    @Published public var preferredMode: TimerMode = .pomodoro
+    @Published public var preferredDurationSec: Int = 25 * 60
 
     private enum DefaultsKey {
         static let serverURL = "sync_base_url"
         static let token = "sync_token"
+        static let breakLengthSec = "break_length_sec"
+        static let preferredMode = "preferred_timer_mode"
+        static let preferredDurationSec = "preferred_duration_sec"
+        static let taskDurations = "task_durations_sec"
     }
 
-    /// Sync is only "configured" when both a server and a token are present.
     public var isSyncConfigured: Bool {
         !serverURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
         !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    public var todayFocusedSeconds: Int {
+        let cal = Calendar.current
+        return timeEntries
+            .filter { cal.isDateInToday($0.endedAt) }
+            .reduce(0) { $0 + max(0, $1.durationSec) }
+    }
+
+    public func taskFocusedSeconds(_ taskId: UUID) -> Int {
+        timeEntries
+            .filter { $0.taskId == taskId }
+            .reduce(0) { $0 + max(0, $1.durationSec) }
+    }
+
+    public func durationSec(for taskId: UUID) -> Int {
+        let dict = UserDefaults.standard.dictionary(forKey: DefaultsKey.taskDurations) as? [String: Int]
+        if let saved = dict?[taskId.uuidString], saved >= 60 {
+            return saved
+        }
+        return preferredDurationSec
+    }
+
+    public func setDurationSec(_ seconds: Int, for taskId: UUID) {
+        var dict = (UserDefaults.standard.dictionary(forKey: DefaultsKey.taskDurations) as? [String: Int]) ?? [:]
+        dict[taskId.uuidString] = max(60, seconds)
+        UserDefaults.standard.set(dict, forKey: DefaultsKey.taskDurations)
+        objectWillChange.send()
+    }
+
+    public func setPreferredSession(mode: TimerMode, durationSec: Int) {
+        preferredMode = mode
+        if durationSec >= 60 {
+            preferredDurationSec = durationSec
+        }
+        let defaults = UserDefaults.standard
+        defaults.set(mode == .stopwatch ? "stopwatch" : "pomodoro", forKey: DefaultsKey.preferredMode)
+        defaults.set(preferredDurationSec, forKey: DefaultsKey.preferredDurationSec)
     }
 
     /// ~/Library/Application Support/FocusCore/focuscore.db
@@ -159,8 +212,11 @@ public final class FocusCoreService: ObservableObject {
         let defaults = UserDefaults.standard
         serverURL = defaults.string(forKey: DefaultsKey.serverURL) ?? ""
         token = defaults.string(forKey: DefaultsKey.token) ?? ""
-        let savedBreak = defaults.object(forKey: "break_length_sec") as? Int
+        let savedBreak = defaults.object(forKey: DefaultsKey.breakLengthSec) as? Int
         breakLengthSec = savedBreak ?? 5 * 60
+        preferredMode = defaults.string(forKey: DefaultsKey.preferredMode) == "stopwatch" ? .stopwatch : .pomodoro
+        let savedDur = defaults.integer(forKey: DefaultsKey.preferredDurationSec)
+        preferredDurationSec = savedDur >= 60 ? savedDur : 25 * 60
 
         if let support = FileManager.default.urls(for: .applicationSupportDirectory,
                                                   in: .userDomainMask).first {
@@ -183,12 +239,16 @@ public final class FocusCoreService: ObservableObject {
             let rc = dbURL.path.withCString { focuscore_open($0) }
             guard rc == 0 else { throw FocusCoreError.openFailed(rc) }
             isOpen = true
-            // Opening the local database says nothing about the network: only a
-            // successful sync is allowed to report "Synced".
             syncStatus = isSyncConfigured ? .disconnected : .localOnly
             errorMessage = nil
             startPolling()
-            Task { await refreshTasks() }
+            Task {
+                await refreshTasks()
+                await refreshTimeEntries()
+                if isSyncConfigured {
+                    await syncNow()
+                }
+            }
         } catch {
             syncStatus = .error
             errorMessage = error.localizedDescription
@@ -215,26 +275,32 @@ public final class FocusCoreService: ObservableObject {
         errorMessage = nil
     }
 
-    /// Runs one delta-sync round-trip. Never mutates tasks unless the core says
-    /// the sync succeeded.
     public func syncNow() async {
-        guard isSyncConfigured else {
-            syncStatus = .localOnly
-            errorMessage = "Add a server URL and token to sync."
+        guard isOpen, isSyncConfigured else {
+            if !isSyncConfigured {
+                syncStatus = .localOnly
+                errorMessage = "Add a server URL and token to sync."
+            }
             return
         }
         syncStatus = .syncing
         errorMessage = nil
 
-        let rc = serverURL.withCString { urlPtr in
-            token.withCString { tokenPtr in
-                focuscore_sync(urlPtr, tokenPtr)
+        let url = serverURL
+        let tok = token
+        let rc: Int32 = await Swift.Task.detached {
+            url.withCString { urlPtr in
+                tok.withCString { tokenPtr in
+                    focuscore_sync(urlPtr, tokenPtr)
+                }
             }
-        }
+        }.value
+
         if rc == 0 {
             lastSyncAt = Date()
             syncStatus = .connected
             await refreshTasks()
+            await refreshTimeEntries()
             await syncTimer()
         } else {
             syncStatus = .error
@@ -242,20 +308,21 @@ public final class FocusCoreService: ObservableObject {
         }
     }
 
-    /// Flips a task between todo and done through the core. Repeating tasks are
-    /// rolled forward to their next occurrence instead of being closed.
-    public func setDone(task: TaskModel, done: Bool) async {
-        guard isOpen else { return }
+    /// Flips a task between todo and done. Returns the next scheduled date when
+    /// a repeating task advances so the UI can show the advance toast.
+    @discardableResult
+    public func setDone(task: TaskModel, done: Bool) async -> Date? {
+        guard isOpen else { return nil }
         let rc: Int32
         if done {
             let today = Self.dayString()
-            rc = task.id.uuidString.withCString { idPtr in
+            rc = task.id.uuidString.lowercased().withCString { idPtr in
                 today.withCString { todayPtr in
                     focuscore_complete_task(idPtr, todayPtr)
                 }
             }
         } else {
-            rc = task.id.uuidString.withCString { idPtr in
+            rc = task.id.uuidString.lowercased().withCString { idPtr in
                 "todo".withCString { statusPtr in
                     focuscore_set_task_status(idPtr, statusPtr)
                 }
@@ -263,15 +330,18 @@ public final class FocusCoreService: ObservableObject {
         }
         if rc != 0 {
             errorMessage = "Could not update the task (\(rc))"
-            return
+            return nil
         }
         await refreshTasks()
+        if done && task.repeatRule != "none" {
+            return tasks.first { $0.id == task.id }?.scheduledDate
+        }
+        return nil
     }
 
-    /// Soft-deletes a task through the core. No admin or network involved.
     public func deleteTask(task: TaskModel) async {
         guard isOpen else { return }
-        let rc = task.id.uuidString.withCString { focuscore_delete_task($0) }
+        let rc = task.id.uuidString.lowercased().withCString { focuscore_delete_task($0) }
         if rc != 0 {
             errorMessage = "Could not delete the task (\(rc))"
             return
@@ -279,40 +349,122 @@ public final class FocusCoreService: ObservableObject {
         await refreshTasks()
     }
 
-    public func quickAdd(title: String, repeatRule: String = "none") {
+    @discardableResult
+    public func quickAdd(title: String, repeatRule: String = "none", scheduledToday: Bool = true) -> UUID? {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        // Never call into the core unless it opened successfully: the Rust
-        // side panics (and aborts the process) when it has no open core.
+        guard !trimmed.isEmpty else { return nil }
         guard isOpen else {
             errorMessage = "FocusCore database is not open"
-            return
+            return nil
         }
-        let day = Self.dayString()
-        let idPtr = day.withCString { dayPtr in
-            repeatRule.withCString { rulePtr in
+        let idPtr: UnsafePointer<Int8>?
+        if scheduledToday {
+            let day = Self.dayString()
+            idPtr = day.withCString { dayPtr in
+                repeatRule.withCString { rulePtr in
+                    trimmed.withCString {
+                        focuscore_quick_add_with_repeat($0, dayPtr, rulePtr)
+                    }
+                }
+            }
+        } else {
+            idPtr = repeatRule.withCString { rulePtr in
                 trimmed.withCString {
-                    focuscore_quick_add_with_repeat($0, dayPtr, rulePtr)
+                    focuscore_quick_add_with_repeat($0, nil, rulePtr)
                 }
             }
         }
         guard let idPtr else {
             errorMessage = "Failed to add task"
-            return
+            return nil
         }
+        let createdId = UUID(uuidString: String(cString: idPtr))
         focuscore_string_free(UnsafeMutableRawPointer(mutating: idPtr))
         Task { await refreshTasks() }
+        return createdId
     }
 
-    public func startTimer(taskId: UUID? = nil, mode: TimerMode = .pomodoro, totalSeconds: Int = 25 * 60) {
+    public func quickAddSubtask(parentId: UUID, title: String) async {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isOpen, !trimmed.isEmpty else { return }
+        let idPtr = parentId.uuidString.lowercased().withCString { parentPtr in
+            trimmed.withCString { titlePtr in
+                focuscore_quick_add_subtask(parentPtr, titlePtr)
+            }
+        }
+        if let idPtr {
+            focuscore_string_free(UnsafeMutableRawPointer(mutating: idPtr))
+        }
+        await refreshTasks()
+    }
+
+    public func updateTaskFields(id: UUID, title: String, notes: String, repeatRule: String) async {
+        guard isOpen else { return }
+        let rc = id.uuidString.lowercased().withCString { idPtr in
+            title.withCString { titlePtr in
+                notes.withCString { notesPtr in
+                    repeatRule.withCString { rulePtr in
+                        focuscore_update_task_fields(idPtr, titlePtr, notesPtr, rulePtr)
+                    }
+                }
+            }
+        }
+        if rc != 0 {
+            errorMessage = "Failed to save task"
+            return
+        }
+        await refreshTasks()
+    }
+
+    public func setTimebox(taskId: UUID, startMin: Int, durationMin: Int = 30) async {
+        guard isOpen else { return }
+        let day = Self.dayString()
+        let rc = taskId.uuidString.lowercased().withCString { idPtr in
+            if startMin < 0 {
+                return focuscore_set_task_timebox(idPtr, -1, 0, nil)
+            }
+            return day.withCString { dayPtr in
+                focuscore_set_task_timebox(idPtr, Int32(startMin), Int32(durationMin), dayPtr)
+            }
+        }
+        if rc == 0 {
+            await refreshTasks()
+            if startMin >= 0, let task = tasks.first(where: { $0.id == taskId }) {
+                var comps = Calendar.current.dateComponents([.year, .month, .day], from: Date())
+                comps.hour = startMin / 60
+                comps.minute = startMin % 60
+                if let fireDate = Calendar.current.date(from: comps), fireDate > Date() {
+                    NotificationManager.shared.scheduleTimeboxStart(
+                        taskId: taskId,
+                        title: task.title,
+                        at: fireDate
+                    )
+                }
+            }
+        }
+    }
+
+    public func startTimer(taskId: UUID? = nil, mode: TimerMode? = nil, totalSeconds: Int? = nil) {
         guard isOpen else {
             errorMessage = "FocusCore database is not open"
             return
         }
+        let effectiveMode = mode ?? preferredMode
+        let effectiveSeconds: Int
+        if effectiveMode == .stopwatch {
+            effectiveSeconds = 0
+        } else if let totalSeconds {
+            effectiveSeconds = totalSeconds
+        } else if let taskId {
+            effectiveSeconds = durationSec(for: taskId)
+        } else {
+            effectiveSeconds = preferredDurationSec
+        }
+
         focuscore_timer_set_break_length(Int32(breakLengthSec))
-        let id = (taskId ?? UUID()).uuidString
-        let modeValue: Int32 = mode == .pomodoro ? 0 : 1
-        id.withCString { focuscore_timer_start($0, modeValue, Int32(totalSeconds)) }
+        let id = (taskId ?? UUID()).uuidString.lowercased()
+        let modeValue: Int32 = effectiveMode == .pomodoro ? 0 : 1
+        id.withCString { focuscore_timer_start($0, modeValue, Int32(effectiveSeconds)) }
         Task {
             await refreshTimerState()
             await syncTimer()
@@ -321,7 +473,7 @@ public final class FocusCoreService: ObservableObject {
 
     public func setBreakLength(_ seconds: Int) {
         breakLengthSec = seconds
-        UserDefaults.standard.set(seconds, forKey: "break_length_sec")
+        UserDefaults.standard.set(seconds, forKey: DefaultsKey.breakLengthSec)
         guard isOpen else { return }
         focuscore_timer_set_break_length(Int32(seconds))
         Task { await refreshTimerState() }
@@ -349,6 +501,16 @@ public final class FocusCoreService: ObservableObject {
         guard isOpen else { return }
         _ = focuscore_timer_stop()
         timerState = .idle
+        Task {
+            await refreshTimeEntries()
+            await syncTimer()
+        }
+    }
+
+    public func resetTimer() {
+        guard isOpen else { return }
+        focuscore_timer_reset()
+        timerState = .idle
         Task { await syncTimer() }
     }
 
@@ -370,9 +532,7 @@ public final class FocusCoreService: ObservableObject {
                 guard let id = UUID(uuidString: dto.id) else { return nil }
                 let created = Date(timeIntervalSince1970: Double(dto.created_at) / 1000)
                 let updated = Date(timeIntervalSince1970: Double(dto.updated_at) / 1000)
-                // Quick-added tasks always carry today's date; fall back to the
-                // creation day for rows imported before scheduled dates existed.
-                let scheduled = dto.scheduled_date.flatMap { Self.date(fromDay: $0) } ?? created
+                let scheduled = dto.scheduled_date.flatMap { Self.date(fromDay: $0) }
                 return TaskModel(
                     id: id,
                     parentId: dto.parent_id.flatMap { UUID(uuidString: $0) },
@@ -393,6 +553,28 @@ public final class FocusCoreService: ObservableObject {
             errorMessage = nil
         } catch {
             errorMessage = "Failed to read tasks"
+        }
+    }
+
+    public func refreshTimeEntries() async {
+        guard isOpen else { return }
+        let jsonPtr = focuscore_list_time_entries(nil)
+        guard let jsonPtr else { return }
+        let json = String(cString: jsonPtr)
+        focuscore_string_free(UnsafeMutableRawPointer(mutating: jsonPtr))
+        guard let data = json.data(using: .utf8),
+              let decoded = try? JSONDecoder().decode([CoreTimeEntryDTO].self, from: data) else {
+            return
+        }
+        timeEntries = decoded.map { dto in
+            TimeEntryModel(
+                id: dto.id,
+                taskId: UUID(uuidString: dto.task_id),
+                mode: dto.mode,
+                startedAt: Date(timeIntervalSince1970: Double(dto.started_at) / 1000),
+                endedAt: Date(timeIntervalSince1970: Double(dto.ended_at) / 1000),
+                durationSec: dto.duration_sec
+            )
         }
     }
 
@@ -449,7 +631,7 @@ public final class FocusCoreService: ObservableObject {
         let timerMode: TimerMode?
         switch mode {
         case 0: timerMode = .pomodoro
-        case 1: timerMode = .timebox
+        case 1: timerMode = .stopwatch
         default: timerMode = nil
         }
 
@@ -465,11 +647,9 @@ public final class FocusCoreService: ObservableObject {
             breakLengthSec: Int(breakLengthSec),
             updatedAt: updatedAt
         )
-        // If another device started this session with a different cadence,
-        // follow it while the session is live; keep the local preference idle.
         if timerKind != .idle && Int(breakLengthSec) != self.breakLengthSec {
             self.breakLengthSec = Int(breakLengthSec)
-            UserDefaults.standard.set(self.breakLengthSec, forKey: "break_length_sec")
+            UserDefaults.standard.set(self.breakLengthSec, forKey: DefaultsKey.breakLengthSec)
         }
         detectCelebration(from: previous, to: timerState)
     }
@@ -480,9 +660,6 @@ public final class FocusCoreService: ObservableObject {
         let nowBreak = current.phase == "break" && current.kind == .running
         let wasBreak = previous.phase == "break" && previous.kind != .idle
 
-        // Local stopTimer() updates state directly and never reaches this
-        // method, so a work → idle change here means the core ended the
-        // session (locally or through a remote snapshot).
         if wasWork && nowBreak {
             let minutes = max(1, current.breakLengthSec / 60)
             celebration = Celebration(
@@ -490,9 +667,12 @@ public final class FocusCoreService: ObservableObject {
                 quote: Quotes.breakQuote(),
                 detail: "\(minutes)-minute break begins now."
             )
-            NotificationManager.shared.scheduleBreakStarted(taskId: current.taskId,
-                                                           title: activeTaskTitle(for: current))
+            NotificationManager.shared.scheduleBreakStarted(
+                taskId: current.taskId,
+                title: activeTaskTitle(for: current)
+            )
             CelebrationWindow.show(celebration!)
+            Task { await refreshTimeEntries() }
         } else if wasBreak && current.kind == .idle {
             celebration = Celebration(
                 kind: .breakEnded,
@@ -502,7 +682,7 @@ public final class FocusCoreService: ObservableObject {
             NotificationManager.shared.scheduleBreakEnded()
             CelebrationWindow.show(celebration!)
         } else if wasWork && current.kind == .idle {
-            let minutes = max(1, previous.elapsedSec / 60)
+            let minutes = max(1, (previous.elapsedSec + 30) / 60)
             celebration = Celebration(
                 kind: .sessionEnded,
                 quote: Quotes.endQuote(),
@@ -513,6 +693,7 @@ public final class FocusCoreService: ObservableObject {
                 title: activeTaskTitle(for: previous)
             )
             CelebrationWindow.show(celebration!)
+            Task { await refreshTimeEntries() }
         }
     }
 
@@ -521,7 +702,6 @@ public final class FocusCoreService: ObservableObject {
         return tasks.first { $0.id == id }?.title ?? "Focus session"
     }
 
-    /// Pushes/pulls the live timer so every device sees the same work or break.
     public func syncTimer() async {
         guard isOpen, isSyncConfigured else { return }
         let url = serverURL
@@ -549,8 +729,11 @@ public final class FocusCoreService: ObservableObject {
                     if tick % 3 == 0 {
                         await self.syncTimer()
                     }
+                    if tick % 30 == 0 && self.isSyncConfigured {
+                        await self.syncNow()
+                    }
                 }
-                try? await Swift.Task.sleep(nanoseconds: 1_000_000_000) // 1 second
+                try? await Swift.Task.sleep(nanoseconds: 1_000_000_000)
             }
         }
     }
@@ -580,10 +763,6 @@ public enum FocusCoreError: LocalizedError {
 }
 
 // MARK: - C ABI (libfocuscore.a)
-//
-// Keep these declarations byte-for-byte in sync with `core/src/abi.rs` and
-// `clients/macos/Frameworks/focuscore.h`. A mismatch here corrupts the call
-// frame and crashes the app.
 
 @_silgen_name("focuscore_version")
 private func focuscore_version() -> UnsafePointer<Int8>
@@ -606,6 +785,31 @@ private func focuscore_quick_add_with_repeat(
     _ scheduledDate: UnsafePointer<Int8>?,
     _ repeatRule: UnsafePointer<Int8>
 ) -> UnsafePointer<Int8>?
+
+@_silgen_name("focuscore_quick_add_subtask")
+private func focuscore_quick_add_subtask(
+    _ parentId: UnsafePointer<Int8>,
+    _ title: UnsafePointer<Int8>
+) -> UnsafePointer<Int8>?
+
+@_silgen_name("focuscore_update_task_fields")
+private func focuscore_update_task_fields(
+    _ taskId: UnsafePointer<Int8>,
+    _ title: UnsafePointer<Int8>,
+    _ notes: UnsafePointer<Int8>,
+    _ repeatRule: UnsafePointer<Int8>
+) -> Int32
+
+@_silgen_name("focuscore_set_task_timebox")
+private func focuscore_set_task_timebox(
+    _ taskId: UnsafePointer<Int8>,
+    _ startMin: Int32,
+    _ durationMin: Int32,
+    _ scheduledDate: UnsafePointer<Int8>?
+) -> Int32
+
+@_silgen_name("focuscore_list_time_entries")
+private func focuscore_list_time_entries(_ taskId: UnsafePointer<Int8>?) -> UnsafePointer<Int8>?
 
 @_silgen_name("focuscore_delete_task")
 private func focuscore_delete_task(_ taskId: UnsafePointer<Int8>) -> Int32
@@ -649,6 +853,9 @@ private func focuscore_timer_resume()
 
 @_silgen_name("focuscore_timer_stop")
 private func focuscore_timer_stop() -> Int32
+
+@_silgen_name("focuscore_timer_reset")
+private func focuscore_timer_reset()
 
 @_silgen_name("focuscore_timer_state_into")
 private func focuscore_timer_state_into(

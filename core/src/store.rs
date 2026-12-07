@@ -195,10 +195,107 @@ impl Store {
 
     pub fn delete_task(&self, id: &str) -> rusqlite::Result<usize> {
         let now = time_now_ms();
-        // Soft delete.
+        // Soft delete the task and any single-level children, bumping
+        // updated_at so incremental sync propagates the deletion.
         self.conn().execute(
-            "UPDATE tasks SET deleted_at = ?2, is_dirty = 1 WHERE id = ?1",
+            "UPDATE tasks SET deleted_at = ?2, updated_at = ?2, is_dirty = 1 \
+             WHERE id = ?1 OR parent_id = ?1",
             params![id, now],
+        )
+    }
+
+    pub fn upsert_synced_task(&self, task: &Task) -> rusqlite::Result<usize> {
+        self.conn().execute(
+            "INSERT INTO tasks (id, parent_id, title, notes, status, scheduled_date, \
+             timebox_start_min, timebox_duration_min, reminder_enabled, sort_order, \
+             repeat_rule, created_at, updated_at, deleted_at, is_dirty)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,0)
+             ON CONFLICT(id) DO UPDATE SET
+               parent_id = excluded.parent_id,
+               title = excluded.title,
+               notes = excluded.notes,
+               status = excluded.status,
+               scheduled_date = excluded.scheduled_date,
+               timebox_start_min = excluded.timebox_start_min,
+               timebox_duration_min = excluded.timebox_duration_min,
+               reminder_enabled = excluded.reminder_enabled,
+               sort_order = excluded.sort_order,
+               repeat_rule = excluded.repeat_rule,
+               created_at = excluded.created_at,
+               updated_at = excluded.updated_at,
+               deleted_at = excluded.deleted_at,
+               is_dirty = 0
+             WHERE excluded.updated_at >= tasks.updated_at",
+            params![
+                task.id,
+                task.parent_id,
+                task.title,
+                task.notes,
+                task.status,
+                task.scheduled_date,
+                task.timebox_start_min,
+                task.timebox_duration_min,
+                task.reminder_enabled as i32,
+                task.sort_order,
+                task.repeat_rule,
+                task.created_at,
+                task.updated_at,
+                task.deleted_at,
+            ],
+        )
+    }
+
+    pub fn upsert_synced_time_entry(&self, entry: &TimeEntry) -> rusqlite::Result<usize> {
+        self.conn().execute(
+            "INSERT INTO time_entries (id, task_id, mode, started_at, ended_at, duration_sec, \
+             created_at, updated_at, deleted_at, is_dirty)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,0)
+             ON CONFLICT(id) DO UPDATE SET
+               task_id = excluded.task_id,
+               mode = excluded.mode,
+               started_at = excluded.started_at,
+               ended_at = excluded.ended_at,
+               duration_sec = excluded.duration_sec,
+               created_at = excluded.created_at,
+               updated_at = excluded.updated_at,
+               deleted_at = excluded.deleted_at,
+               is_dirty = 0
+             WHERE excluded.updated_at >= time_entries.updated_at",
+            params![
+                entry.id,
+                entry.task_id,
+                match entry.mode {
+                    TimerMode::Pomodoro => "pomodoro",
+                    TimerMode::Stopwatch => "stopwatch",
+                },
+                entry.started_at,
+                entry.ended_at,
+                entry.duration_sec,
+                entry.created_at,
+                entry.updated_at,
+                entry.deleted_at,
+            ],
+        )
+    }
+
+    pub fn get_sync_meta(&self, key: &str) -> rusqlite::Result<Option<String>> {
+        let conn = self.conn();
+        match conn.query_row(
+            "SELECT value FROM sync_meta WHERE key = ?1",
+            params![key],
+            |r| r.get::<_, String>(0),
+        ) {
+            Ok(v) => Ok(Some(v)),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    pub fn set_sync_meta(&self, key: &str, value: &str) -> rusqlite::Result<usize> {
+        self.conn().execute(
+            "INSERT INTO sync_meta (key, value) VALUES (?1, ?2) \
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, value],
         )
     }
 
@@ -256,6 +353,35 @@ impl Store {
         Ok(out)
     }
 
+    pub fn list_all_time_entries(&self) -> rusqlite::Result<Vec<crate::models::TimeEntry>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT id, task_id, mode, started_at, ended_at, duration_sec, created_at, updated_at, \
+             deleted_at FROM time_entries WHERE deleted_at IS NULL ORDER BY started_at",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(crate::models::TimeEntry {
+                id: r.get(0)?,
+                task_id: r.get(1)?,
+                mode: match r.get::<_, String>(2)?.as_str() {
+                    "pomodoro" => crate::models::TimerMode::Pomodoro,
+                    _ => crate::models::TimerMode::Stopwatch,
+                },
+                started_at: r.get(3)?,
+                ended_at: r.get(4)?,
+                duration_sec: r.get(5)?,
+                created_at: r.get(6)?,
+                updated_at: r.get(7)?,
+                deleted_at: r.get(8)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
     /// Dirty task ids for sync (is_dirty = 1), ordered by updated_at.
     /// Dirty tasks for sync (is_dirty = 1), ordered by updated_at.
     pub fn dirty_tasks(&self) -> rusqlite::Result<Vec<Task>> {
@@ -271,8 +397,8 @@ impl Store {
         let conn = self.conn();
         let mut stmt = conn.prepare(
             "SELECT id, parent_id, title, notes, status, scheduled_date, timebox_start_min, \
-             timebox_duration_min, reminder_enabled, sort_order, created_at, updated_at, \
-             deleted_at FROM tasks WHERE is_dirty = 1 ORDER BY updated_at",
+             timebox_duration_min, reminder_enabled, sort_order, repeat_rule, created_at, \
+             updated_at, deleted_at FROM tasks WHERE is_dirty = 1 ORDER BY updated_at",
         )?;
         let rows = stmt.query_map([], |r| {
             Ok(Task {

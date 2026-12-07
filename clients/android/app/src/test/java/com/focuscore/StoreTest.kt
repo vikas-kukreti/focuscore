@@ -3,9 +3,13 @@ package com.focuscore
 import android.content.Context
 import androidx.core.content.edit
 import androidx.test.core.app.ApplicationProvider
+import com.focuscore.data.RemoteTimerSync
 import com.focuscore.data.TaskStore
 import com.focuscore.data.TimerStore
+import com.focuscore.model.RepeatRules
 import com.focuscore.model.Task
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -13,6 +17,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.util.Calendar
+import java.util.Date
 
 /**
  * Covers the shared storage the app, notification service and widget all read:
@@ -118,5 +124,120 @@ class StoreTest {
         assertFalse(state.isRunning)
         assertEquals(0L, state.taskId)
         assertEquals("", state.taskTitle)
+    }
+
+    @Test
+    fun stopwatchModeCountsElapsedAndRecordsEntryOnStop() {
+        val task = Task(id = 44L, title = "Open research", syncId = "sync-44")
+        TaskStore.save(context, listOf(task))
+
+        val prefs = TaskStore.prefs(context)
+        val startedAt = System.currentTimeMillis() - 75_000L
+        prefs.edit {
+            putString("timer_kind", "running")
+            putString("timer_mode", "stopwatch")
+            putLong("current_task_id", 44L)
+            putString("current_task_title", "Open research")
+            putLong("timer_started_at", startedAt)
+            putInt("timer_total_seconds", 0)
+        }
+
+        val state = TimerStore.current(context)
+        assertTrue(state.isRunning)
+        assertEquals("stopwatch", state.mode)
+        assertTrue("expected >= 74s elapsed, got ${state.elapsedSeconds}", state.elapsedSeconds >= 74)
+
+        TimerStore.stop(context, notifyService = false, recordEntry = true)
+        assertTrue(TaskStore.taskLoggedSeconds(context, 44L) >= 74)
+        assertTrue(TaskStore.todayLoggedSeconds(context) >= 74)
+    }
+
+    @Test
+    fun syncMergeAppliesRemoteTasksSubtasksAndTimeEntries() {
+        TaskStore.save(context, emptyList())
+        TaskStore.saveRawTimeEntries(context, emptyList())
+
+        val now = System.currentTimeMillis()
+        val resp = JSONObject().apply {
+            put("tasks", JSONArray().apply {
+                put(JSONObject().apply {
+                    put("id", "remote-parent-1")
+                    put("parent_id", JSONObject.NULL)
+                    put("title", "Synced parent")
+                    put("notes", "From desktop")
+                    put("status", "todo")
+                    put("scheduled_date", TaskStore.todayString())
+                    put("timebox_start_min", 600)
+                    put("timebox_duration_min", 30)
+                    put("reminder_enabled", 1)
+                    put("sort_order", 0)
+                    put("repeat_rule", "daily")
+                    put("created_at", now)
+                    put("updated_at", now)
+                    put("deleted_at", JSONObject.NULL)
+                })
+                put(JSONObject().apply {
+                    put("id", "remote-child-1")
+                    put("parent_id", "remote-parent-1")
+                    put("title", "Synced child")
+                    put("notes", "")
+                    put("status", "done")
+                    put("scheduled_date", JSONObject.NULL)
+                    put("timebox_start_min", JSONObject.NULL)
+                    put("timebox_duration_min", JSONObject.NULL)
+                    put("reminder_enabled", 0)
+                    put("sort_order", 1)
+                    put("repeat_rule", "none")
+                    put("created_at", now)
+                    put("updated_at", now)
+                    put("deleted_at", JSONObject.NULL)
+                })
+            })
+            put("time_entries", JSONArray().apply {
+                put(JSONObject().apply {
+                    put("id", "entry-1")
+                    put("task_id", "remote-parent-1")
+                    put("mode", "pomodoro")
+                    put("started_at", now - 1_500_000L)
+                    put("ended_at", now)
+                    put("duration_sec", 1500)
+                    put("created_at", now)
+                    put("updated_at", now)
+                    put("deleted_at", JSONObject.NULL)
+                })
+            })
+        }
+
+        RemoteTimerSync.mergeSyncResponse(context, resp, emptySet(), emptySet())
+
+        val loaded = TaskStore.load(context)
+        val parent = loaded.first { it.syncId == "remote-parent-1" }
+        val child = loaded.first { it.syncId == "remote-child-1" }
+        assertEquals("Synced parent", parent.title)
+        assertEquals("daily", parent.repeatRule)
+        assertEquals(30, parent.timeboxMinutes)
+        assertEquals(parent.id, child.parentId)
+        assertTrue(child.done)
+        assertEquals(1500, TaskStore.taskLoggedSeconds(context, parent.id))
+    }
+
+    @Test
+    fun repeatAdvanceLabelFormatsTomorrowAndFutureDates() {
+        val base = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 7, 10, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.time
+        val tomorrow = Calendar.getInstance().apply {
+            time = base
+            add(Calendar.DAY_OF_YEAR, 1)
+        }.time
+        val nextWeek = Calendar.getInstance().apply {
+            time = base
+            add(Calendar.DAY_OF_YEAR, 7)
+        }.time
+
+        assertEquals("Advanced to Tomorrow", RepeatRules.advanceLabel(tomorrow, base))
+        assertTrue(RepeatRules.advanceLabel(nextWeek, base).startsWith("Advanced to "))
+        assertFalse(RepeatRules.advanceLabel(nextWeek, base) == "Advanced to Tomorrow")
     }
 }

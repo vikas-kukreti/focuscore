@@ -35,15 +35,46 @@ struct FocusCoreApp: App {
 /// icon and no main window. All UI is driven from the menu bar item and the global hotkey.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    nonisolated(unsafe) private var localKeyMonitor: Any?
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         FocusCoreService.shared.open()
         Task {
             await NotificationManager.shared.requestAuthorization()
         }
         GlobalHotkey.shared.register()
+        localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            let isBareSpace = event.keyCode == 49
+                && !flags.contains(.command)
+                && !flags.contains(.control)
+                && !flags.contains(.option)
+                && !flags.contains(.shift)
+            guard isBareSpace else { return event }
+
+            return MainActor.assumeIsolated {
+                if NSApp.keyWindow?.firstResponder is NSText { return event }
+
+                let service = FocusCoreService.shared
+                switch service.timerState.kind {
+                case .running:
+                    service.pauseTimer()
+                    return nil
+                case .paused:
+                    service.resumeTimer()
+                    return nil
+                default:
+                    return event
+                }
+            }
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        if let localKeyMonitor {
+            NSEvent.removeMonitor(localKeyMonitor)
+            self.localKeyMonitor = nil
+        }
         GlobalHotkey.shared.unregister()
         FocusCoreService.shared.close()
     }

@@ -15,12 +15,36 @@ namespace focuscore {
     /// Quick-add a top-level task. Returns the new task id.
     focuscore_quick_add(title: String, scheduled_date: String?): Result<String, String>;
 
+    focuscore_quick_add_with_repeat(
+        title: String,
+        scheduled_date: String?,
+        repeat_rule: String,
+    ): Result<String, String>;
+
+    focuscore_quick_add_subtask(parent_id: String, title: String): Result<String, String>;
+
     /// List today's tasks (optionally filtered by scheduled_date).
     focuscore_list_tasks(scheduled_date: String?): List<Task>;
 
     focuscore_get_task(id: String): Task?;
 
     focuscore_update_task(task: Task): Result<(), String>;
+
+    focuscore_update_task_fields(
+        id: String,
+        title: String,
+        notes: String,
+        repeat_rule: String,
+    ): Result<(), String>;
+
+    focuscore_set_task_timebox(
+        id: String,
+        start_min: i32,
+        duration_min: i32,
+        scheduled_date: String?,
+    ): Result<(), String>;
+
+    focuscore_complete_task(id: String, today: String): Result<(), String>;
 
     focuscore_delete_task(id: String): Result<(), String>;
 
@@ -86,6 +110,7 @@ namespace focuscore {
         timebox_duration_min: u32?,
         reminder_enabled: bool,
         sort_order: i32,
+        repeat_rule: String,
         created_at: u64,
         updated_at: u64,
         deleted_at: u64?,

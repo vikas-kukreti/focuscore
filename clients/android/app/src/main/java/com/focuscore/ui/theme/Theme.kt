@@ -70,38 +70,60 @@ private val DarkColors = darkColorScheme(
 object FocusColors {
     private val breakLight = Color(0xFF3D7A68)
     private val breakDark = Color(0xFF5BB59C)
+    private val breakSoftLight = Color(0xFFE3EFEA)
+    private val breakSoftDark = Color(0x245BB59C)
     private val pauseLight = Color(0xFFB07D2B)
     private val pauseDark = Color(0xFFE0A952)
+    private val pauseSoftLight = Color(0xFFF4ECDD)
+    private val pauseSoftDark = Color(0x24E0A952)
     private val successLight = Color(0xFF3B7A57)
     private val successDark = Color(0xFF5CB88A)
+    private val successSoftLight = Color(0xFFE3EFE7)
+    private val successSoftDark = Color(0x245CB88A)
     private val errorLight = Color(0xFFB54A44)
     private val errorDark = Color(0xFFE07878)
+    private val errorSoftLight = Color(0xFFF5E4E3)
+    private val errorSoftDark = Color(0x24E07878)
 
     @Composable
     fun breakAccent(): Color = if (isSystemInDarkTheme()) breakDark else breakLight
 
     @Composable
+    fun breakSoft(): Color = if (isSystemInDarkTheme()) breakSoftDark else breakSoftLight
+
+    @Composable
     fun pauseAccent(): Color = if (isSystemInDarkTheme()) pauseDark else pauseLight
+
+    @Composable
+    fun pauseSoft(): Color = if (isSystemInDarkTheme()) pauseSoftDark else pauseSoftLight
 
     @Composable
     fun successAccent(): Color = if (isSystemInDarkTheme()) successDark else successLight
 
     @Composable
+    fun successSoft(): Color = if (isSystemInDarkTheme()) successSoftDark else successSoftLight
+
+    @Composable
     fun errorAccent(): Color = if (isSystemInDarkTheme()) errorDark else errorLight
+
+    @Composable
+    fun errorSoft(): Color = if (isSystemInDarkTheme()) errorSoftDark else errorSoftLight
 }
 
 private val AppTypography = Typography(
     headlineLarge = TextStyle(
         fontWeight = FontWeight.Bold,
-        fontSize = 34.sp,
-        lineHeight = 38.sp,
-        letterSpacing = (-0.5).sp,
+        fontSize = 36.sp,
+        lineHeight = 40.sp,
+        letterSpacing = (-0.7).sp,
+        fontFeatureSettings = "tnum",
     ),
     headlineMedium = TextStyle(
         fontWeight = FontWeight.SemiBold,
         fontSize = 26.sp,
         lineHeight = 32.sp,
         letterSpacing = (-0.25).sp,
+        fontFeatureSettings = "tnum",
     ),
     titleLarge = TextStyle(
         fontWeight = FontWeight.SemiBold,
@@ -125,6 +147,7 @@ private val AppTypography = Typography(
         fontSize = 11.sp,
         lineHeight = 14.sp,
         letterSpacing = 0.4.sp,
+        fontFeatureSettings = "tnum",
     ),
 )
 

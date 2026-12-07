@@ -112,6 +112,11 @@ class FocusService : Service() {
 
     private fun showCelebration(transition: TimerTransition) {
         val breakStarted = transition == TimerTransition.BREAK_STARTED
+        val celebrationKey = when (transition) {
+            TimerTransition.BREAK_STARTED -> "break_start"
+            TimerTransition.BREAK_ENDED -> "break_end"
+            else -> "session_end"
+        }
         val title = when (transition) {
             TimerTransition.BREAK_STARTED -> "Break time"
             TimerTransition.BREAK_ENDED -> "Break complete"
@@ -126,20 +131,20 @@ class FocusService : Service() {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setAutoCancel(true)
-            .setContentIntent(celebrationIntent(breakStarted))
-            .setFullScreenIntent(celebrationIntent(breakStarted), true)
+            .setContentIntent(celebrationIntent(celebrationKey, if (breakStarted) 2 else 3))
+            .setFullScreenIntent(celebrationIntent(celebrationKey, if (breakStarted) 2 else 3), true)
             .build()
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.notify(CELEBRATION_ID, content)
     }
 
-    private fun celebrationIntent(breakStarted: Boolean): PendingIntent {
+    private fun celebrationIntent(kind: String, requestCode: Int): PendingIntent {
         val intent = Intent(this, MainActivity::class.java).apply {
-            putExtra(EXTRA_CELEBRATION, if (breakStarted) "break" else "end")
+            putExtra(EXTRA_CELEBRATION, kind)
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         return PendingIntent.getActivity(
-            this, if (breakStarted) 2 else 3, intent,
+            this, requestCode, intent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
     }
@@ -182,6 +187,14 @@ class FocusService : Service() {
 
         val text = when {
             state.isStarting -> getString(R.string.notification_starting, state.startingSeconds)
+            state.mode == "stopwatch" && running -> {
+                val mins = (state.elapsedSeconds / 60).toInt()
+                "Stopwatch · ${mins}m elapsed"
+            }
+            state.mode == "stopwatch" -> {
+                val mins = (state.elapsedSeconds / 60).toInt()
+                "Stopwatch paused · ${mins}m"
+            }
             state.phase == "break" && running -> "Break · $minutes min left"
             running -> getString(R.string.notification_focusing, minutes)
             else -> getString(R.string.notification_paused, minutes)
@@ -201,13 +214,22 @@ class FocusService : Service() {
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
 
         if (running && !state.isStarting) {
-            // Count down to the real end time, not from a synthetic base.
-            val endAt = System.currentTimeMillis() + remaining * 1000L
-            builder
-                .setUsesChronometer(true)
-                .setChronometerCountDown(true)
-                .setWhen(endAt)
-                .setShowWhen(true)
+            if (state.mode == "stopwatch") {
+                val startedAt = System.currentTimeMillis() - state.elapsedSeconds * 1000L
+                builder
+                    .setUsesChronometer(true)
+                    .setChronometerCountDown(false)
+                    .setWhen(startedAt)
+                    .setShowWhen(true)
+            } else {
+                // Count down to the real end time, not from a synthetic base.
+                val endAt = System.currentTimeMillis() + remaining * 1000L
+                builder
+                    .setUsesChronometer(true)
+                    .setChronometerCountDown(true)
+                    .setWhen(endAt)
+                    .setShowWhen(true)
+            }
         } else {
             builder.setUsesChronometer(false).setShowWhen(false)
         }

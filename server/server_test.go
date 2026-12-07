@@ -275,3 +275,44 @@ func TestSyncSoftDeletePropagates(t *testing.T) {
 		t.Fatalf("expected soft-deleted task with deleted_at, got %+v", sr.Tasks)
 	}
 }
+
+func TestSyncRepeatRuleAndTimeEntriesRoundTrip(t *testing.T) {
+	srv := newTestServer(t)
+	defer srv.Close()
+
+	now := time.Now().UnixMilli()
+	parent := taskRow{
+		ID:              "parent-1",
+		Title:           "Deep work",
+		Status:          "todo",
+		RepeatRule:      "weekdays",
+		CreatedAt:       now,
+		UpdatedAt:       now,
+		ReminderEnabled: 1,
+	}
+	entry := timeEntryRow{
+		ID:          "entry-1",
+		TaskID:      "parent-1",
+		Mode:        "pomodoro",
+		StartedAt:   now - 1500_000,
+		EndedAt:     now,
+		DurationSec: 1500,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+	resp, out := postSync(t, srv, &syncRequest{
+		LastSync:    0,
+		Tasks:       []taskRow{parent},
+		TimeEntries: []timeEntryRow{entry},
+	}, testToken)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("sync status = %d, want 200", resp.StatusCode)
+	}
+	sr := unmarshalSync(t, out)
+	if len(sr.Tasks) != 1 || sr.Tasks[0].RepeatRule != "weekdays" {
+		t.Fatalf("expected repeat_rule weekdays, got %+v", sr.Tasks)
+	}
+	if len(sr.TimeEntries) != 1 || sr.TimeEntries[0].DurationSec != 1500 {
+		t.Fatalf("expected time entry with 1500s, got %+v", sr.TimeEntries)
+	}
+}

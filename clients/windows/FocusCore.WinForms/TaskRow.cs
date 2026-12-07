@@ -6,9 +6,9 @@ using System.Windows.Forms;
 namespace FocusCore.WinForms;
 
 /// <summary>
-/// Owner-drawn hairline task row: rounded-square checkbox, title + compact
-/// metadata, and a play action revealed on hover/selection. The row also
-/// supports Space (toggle), Enter (start) and Delete.
+/// Owner-drawn hairline task row: rounded-square checkbox with animated check
+/// stroke, title + compact metadata (timebox, repeat, subtasks, notes), and
+/// progressive-disclosure Edit + Play actions revealed on hover/selection.
 /// </summary>
 internal sealed class TaskRow : Control
 {
@@ -16,26 +16,36 @@ internal sealed class TaskRow : Control
     private readonly Font _titleDoneFont;
     private readonly Font _metaFont;
     private readonly ToolTip _tip = new();
+    private readonly System.Windows.Forms.Timer _anim = new() { Interval = 20 };
+
     private bool _hover;
     private bool _overCheck;
+    private bool _overEdit;
     private bool _overPlay;
+    private float _actionAlpha;
+    private float _checkProgress;
 
     public TaskItem Task { get; }
     public bool IsActive { get; set; }
     public bool IsSelected { get; set; }
     public bool ShowDate { get; set; }
+    public int SubtaskDone { get; set; }
+    public int SubtaskTotal { get; set; }
 
     public event Action<TaskItem>? ToggleRequested;
     public event Action<TaskItem>? PlayRequested;
+    public event Action<TaskItem>? EditRequested;
     public event Action<TaskItem>? DeleteRequested;
     public event Action<TaskItem>? Selected;
 
-    private Rectangle CheckRect => new(12, (Height - 15) / 2, 15, 15);
+    private Rectangle CheckRect => new(12, (Height - 16) / 2, 16, 16);
+    private Rectangle EditRect => new(Width - 70, (Height - 24) / 2, 26, 24);
     private Rectangle PlayRect => new(Width - 40, (Height - 24) / 2, 26, 24);
 
     public TaskRow(TaskItem task)
     {
         Task = task;
+        _checkProgress = task.Done ? 1f : 0f;
         Height = 52;
         DoubleBuffered = true;
         SetStyle(
@@ -53,18 +63,82 @@ internal sealed class TaskRow : Control
         _titleFont = FocusTheme.Ui(9.75f);
         _titleDoneFont = FocusTheme.Ui(9.75f, FontStyle.Strikeout);
         _metaFont = FocusTheme.Ui(8.25f);
-        _tip.SetToolTip(this, "Double-click to start focus");
+        _tip.SetToolTip(this, "Double-click to start focus · Right-click for options");
+
+        _anim.Tick += (_, _) => StepAnimation();
 
         var menu = new ContextMenuStrip();
         var start = new ToolStripMenuItem("Start focus");
         start.Click += (_, _) => PlayRequested?.Invoke(Task);
+        var edit = new ToolStripMenuItem("Edit details…");
+        edit.Click += (_, _) => EditRequested?.Invoke(Task);
         var delete = new ToolStripMenuItem("Delete task");
         delete.Click += (_, _) => DeleteRequested?.Invoke(Task);
         menu.Items.Add(start);
+        menu.Items.Add(edit);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(delete);
         menu.Opening += (_, _) => start.Enabled = !Task.Done;
         ContextMenuStrip = menu;
+    }
+
+    public void AnimateCompletion(bool done)
+    {
+        float target = done ? 1f : 0f;
+        if (!SystemInformation.UIEffectsEnabled)
+        {
+            _checkProgress = target;
+            Invalidate();
+            return;
+        }
+        _checkProgress = done ? 0.05f : 0.95f;
+        if (!_anim.Enabled) _anim.Start();
+    }
+
+    private void TriggerActionFade()
+    {
+        float target = ShouldShowActions() ? 1f : 0f;
+        if (!SystemInformation.UIEffectsEnabled)
+        {
+            _actionAlpha = target;
+            Invalidate();
+            return;
+        }
+        if (!_anim.Enabled) _anim.Start();
+    }
+
+    private bool ShouldShowActions() => IsActive || IsSelected || _hover || Focused;
+
+    private void StepAnimation()
+    {
+        bool dirty = false;
+
+        float actionTarget = ShouldShowActions() ? 1f : 0f;
+        float actionDelta = actionTarget - _actionAlpha;
+        if (Math.Abs(actionDelta) < 0.04f)
+        {
+            _actionAlpha = actionTarget;
+        }
+        else
+        {
+            _actionAlpha += actionDelta * 0.35f;
+            dirty = true;
+        }
+
+        float checkTarget = Task.Done ? 1f : 0f;
+        float checkDelta = checkTarget - _checkProgress;
+        if (Math.Abs(checkDelta) < 0.04f)
+        {
+            _checkProgress = checkTarget;
+        }
+        else
+        {
+            _checkProgress += checkDelta * 0.30f;
+            dirty = true;
+        }
+
+        if (!dirty) _anim.Stop();
+        Invalidate();
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -72,6 +146,12 @@ internal sealed class TaskRow : Control
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+
+        if (!SystemInformation.UIEffectsEnabled)
+        {
+            _actionAlpha = ShouldShowActions() ? 1f : 0f;
+            _checkProgress = Task.Done ? 1f : 0f;
+        }
 
         Color background;
         if (IsActive)
@@ -105,28 +185,47 @@ internal sealed class TaskRow : Control
         }
 
         var check = CheckRect;
-        if (Task.Done)
+        if (_checkProgress > 0.05f)
         {
-            FocusTheme.FillRounded(g, check, 3, FocusTheme.Primary);
+            int fillAlpha = (int)Math.Clamp(255 * _checkProgress, 0, 255);
+            FocusTheme.FillRounded(g, check, 3, Color.FromArgb(fillAlpha, FocusTheme.Primary));
+        }
+        FocusTheme.DrawRounded(
+            g,
+            check,
+            3,
+            Task.Done ? FocusTheme.Primary : FocusTheme.OutlineStrong,
+            1.2f);
+
+        if (_checkProgress > 0.08f)
+        {
             using var pen = new Pen(FocusTheme.OnPrimary, 1.7f)
             {
                 StartCap = LineCap.Round,
                 EndCap = LineCap.Round,
+                LineJoin = LineJoin.Round,
             };
-            g.DrawLines(pen, new[]
+            var p0 = new PointF(check.Left + 3.8f, check.Top + 8.0f);
+            var p1 = new PointF(check.Left + 6.6f, check.Top + 10.8f);
+            var p2 = new PointF(check.Left + 11.8f, check.Top + 4.8f);
+            float t = Math.Clamp(_checkProgress, 0f, 1f);
+            if (t <= 0.45f)
             {
-                new PointF(check.Left + 3.8f, check.Top + 7.6f),
-                new PointF(check.Left + 6.3f, check.Top + 10.3f),
-                new PointF(check.Left + 11.2f, check.Top + 4.6f),
-            });
-        }
-        else
-        {
-            FocusTheme.DrawRounded(g, check, 3, FocusTheme.OutlineStrong, 1.2f);
+                float s = t / 0.45f;
+                var mid = new PointF(p0.X + (p1.X - p0.X) * s, p0.Y + (p1.Y - p0.Y) * s);
+                g.DrawLine(pen, p0, mid);
+            }
+            else
+            {
+                float s = (t - 0.45f) / 0.55f;
+                var end = new PointF(p1.X + (p2.X - p1.X) * s, p1.Y + (p2.Y - p1.Y) * s);
+                g.DrawLines(pen, new[] { p0, p1, end });
+            }
         }
 
-        bool showPlay = (IsActive || IsSelected || _hover) && !Task.Done;
-        int textRight = Width - (showPlay ? 52 : 12);
+        bool actionsVisible = ShouldShowActions() || _actionAlpha > 0.04f;
+        int reservedRight = actionsVisible ? (Task.Done ? 50 : 82) : 12;
+        int textRight = Width - reservedRight;
         var titleRect = new Rectangle(38, 7, Math.Max(10, textRight - 38), 20);
         TextRenderer.DrawText(
             g,
@@ -140,7 +239,7 @@ internal sealed class TaskRow : Control
         string meta = MetaText();
         if (meta.Length > 0)
         {
-            var metaRect = new Rectangle(38, 27, Math.Max(10, Width - 50), 15);
+            var metaRect = new Rectangle(38, 27, Math.Max(10, textRight - 38), 15);
             TextRenderer.DrawText(
                 g,
                 meta,
@@ -151,19 +250,40 @@ internal sealed class TaskRow : Control
                 TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
         }
 
-        if (showPlay)
+        int alpha = (int)Math.Clamp(255 * _actionAlpha, 0, 255);
+        if (alpha > 8)
         {
-            var play = PlayRect;
-            FocusTheme.FillRounded(g, play, 5, FocusTheme.PrimaryContainer);
-            using var brush = new SolidBrush(FocusTheme.Primary);
-            float cx = play.Left + play.Width / 2f + 1f;
-            float cy = play.Top + play.Height / 2f;
-            g.FillPolygon(brush, new[]
+            var editRect = Task.Done ? PlayRect : EditRect;
+            Color editBg = _overEdit
+                ? FocusTheme.Blend(FocusTheme.SurfaceSubtle, FocusTheme.Primary, 0.14)
+                : FocusTheme.SurfaceSubtle;
+            FocusTheme.FillRounded(g, editRect, 5, Color.FromArgb(alpha, editBg));
+            using (var dotBrush = new SolidBrush(Color.FromArgb(alpha, FocusTheme.TextMuted)))
             {
-                new PointF(cx - 3f, cy - 4.5f),
-                new PointF(cx + 4f, cy),
-                new PointF(cx - 3f, cy + 4.5f),
-            });
+                float cy = editRect.Top + editRect.Height / 2f;
+                float cx = editRect.Left + editRect.Width / 2f;
+                g.FillEllipse(dotBrush, cx - 6f, cy - 1.5f, 3f, 3f);
+                g.FillEllipse(dotBrush, cx - 1.5f, cy - 1.5f, 3f, 3f);
+                g.FillEllipse(dotBrush, cx + 3f, cy - 1.5f, 3f, 3f);
+            }
+
+            if (!Task.Done)
+            {
+                var play = PlayRect;
+                Color playBg = _overPlay
+                    ? FocusTheme.Blend(FocusTheme.PrimaryContainer, FocusTheme.Primary, 0.18)
+                    : FocusTheme.PrimaryContainer;
+                FocusTheme.FillRounded(g, play, 5, Color.FromArgb(alpha, playBg));
+                using var brush = new SolidBrush(Color.FromArgb(alpha, FocusTheme.Primary));
+                float cx = play.Left + play.Width / 2f + 1f;
+                float cy = play.Top + play.Height / 2f;
+                g.FillPolygon(brush, new[]
+                {
+                    new PointF(cx - 3f, cy - 4.5f),
+                    new PointF(cx + 4f, cy),
+                    new PointF(cx - 3f, cy + 4.5f),
+                });
+            }
         }
 
         using (var hairline = new Pen(FocusTheme.Outline, 1f))
@@ -195,6 +315,10 @@ internal sealed class TaskRow : Control
         {
             parts.Add(Task.RepeatText);
         }
+        if (SubtaskTotal > 0)
+        {
+            parts.Add($"{SubtaskDone}/{SubtaskTotal}");
+        }
         if (!string.IsNullOrWhiteSpace(Task.Notes))
         {
             string notes = Task.Notes.Replace('\r', ' ').Replace('\n', ' ').Trim();
@@ -213,15 +337,20 @@ internal sealed class TaskRow : Control
     {
         base.OnMouseMove(e);
         bool overCheck = CheckRect.Contains(e.Location);
+        var activeEditRect = Task.Done ? PlayRect : EditRect;
+        bool overEdit = activeEditRect.Contains(e.Location);
         bool overPlay = !Task.Done && PlayRect.Contains(e.Location);
         bool hover = ClientRectangle.Contains(e.Location);
-        if (hover != _hover || overCheck != _overCheck || overPlay != _overPlay)
+        if (hover != _hover || overCheck != _overCheck || overEdit != _overEdit || overPlay != _overPlay)
         {
+            bool prevHover = _hover;
             _hover = hover;
             _overCheck = overCheck;
+            _overEdit = overEdit;
             _overPlay = overPlay;
-            Cursor = overCheck || overPlay ? Cursors.Hand : Cursors.Default;
-            Invalidate();
+            Cursor = overCheck || overEdit || overPlay ? Cursors.Hand : Cursors.Default;
+            if (prevHover != hover) TriggerActionFade();
+            else Invalidate();
         }
     }
 
@@ -230,9 +359,10 @@ internal sealed class TaskRow : Control
         base.OnMouseLeave(e);
         _hover = false;
         _overCheck = false;
+        _overEdit = false;
         _overPlay = false;
         Cursor = Cursors.Default;
-        Invalidate();
+        TriggerActionFade();
     }
 
     protected override void OnMouseDown(MouseEventArgs e)
@@ -245,9 +375,14 @@ internal sealed class TaskRow : Control
     {
         base.OnMouseUp(e);
         if (e.Button != MouseButtons.Left || !ClientRectangle.Contains(e.Location)) return;
+        var activeEditRect = Task.Done ? PlayRect : EditRect;
         if (CheckRect.Contains(e.Location))
         {
             ToggleRequested?.Invoke(Task);
+        }
+        else if (activeEditRect.Contains(e.Location))
+        {
+            EditRequested?.Invoke(Task);
         }
         else if (!Task.Done && PlayRect.Contains(e.Location))
         {
@@ -263,7 +398,8 @@ internal sealed class TaskRow : Control
     {
         base.OnMouseDoubleClick(e);
         if (e.Button != MouseButtons.Left) return;
-        if (CheckRect.Contains(e.Location) || PlayRect.Contains(e.Location)) return;
+        var activeEditRect = Task.Done ? PlayRect : EditRect;
+        if (CheckRect.Contains(e.Location) || activeEditRect.Contains(e.Location) || PlayRect.Contains(e.Location)) return;
         if (!Task.Done) PlayRequested?.Invoke(Task);
     }
 
@@ -280,6 +416,11 @@ internal sealed class TaskRow : Control
             PlayRequested?.Invoke(Task);
             e.Handled = true;
         }
+        else if (e.KeyCode == Keys.F2)
+        {
+            EditRequested?.Invoke(Task);
+            e.Handled = true;
+        }
         else if (e.KeyCode == Keys.Delete)
         {
             DeleteRequested?.Invoke(Task);
@@ -290,19 +431,21 @@ internal sealed class TaskRow : Control
     protected override void OnGotFocus(EventArgs e)
     {
         base.OnGotFocus(e);
-        Invalidate();
+        TriggerActionFade();
     }
 
     protected override void OnLostFocus(EventArgs e)
     {
         base.OnLostFocus(e);
-        Invalidate();
+        TriggerActionFade();
     }
 
     protected override void Dispose(bool disposing)
     {
         if (disposing)
         {
+            _anim.Stop();
+            _anim.Dispose();
             _titleFont.Dispose();
             _titleDoneFont.Dispose();
             _metaFont.Dispose();

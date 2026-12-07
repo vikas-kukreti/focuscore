@@ -30,7 +30,7 @@ class FocusTileService : TileService() {
         } else {
             // Focus the first open task; fall back to an ad-hoc session when the
             // list is empty so the tile always does something useful.
-            val task = TaskStore.load(this).firstOrNull { !it.done }
+            val task = TaskStore.load(this).firstOrNull { !it.done && it.parentId == null }
                 ?: Task(id = System.currentTimeMillis(), title = getString(R.string.qs_tile_start))
             TimerStore.start(this, task)
         }

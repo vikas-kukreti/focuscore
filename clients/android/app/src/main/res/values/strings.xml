@@ -6,6 +6,8 @@
     <string name="resume">Resume</string>
     <string name="stop">Stop</string>
     <string name="done">Done</string>
+    <string name="reset">Reset</string>
+    <string name="stopwatch">Stopwatch</string>
 
     <!-- FocusService actions -->
     <string name="qs_tile_start">Start focus</string>

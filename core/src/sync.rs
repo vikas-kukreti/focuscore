@@ -86,11 +86,31 @@ impl SyncClient {
         *self.last_sync.lock().unwrap()
     }
 
-    pub fn sync(&self) -> Result<SyncResult, String> {
+    pub fn sync_with(&self, base_url: &str, token: &str) -> Result<SyncResult, String> {
+        let base_url = base_url.trim().trim_end_matches('/');
+        let token = token.trim();
+        if base_url.is_empty() || token.is_empty() {
+            return Err("sync URL and token are required".into());
+        }
+
         let store = self.store.lock().unwrap().clone();
         let store = store.ok_or("sync store not set")?;
 
-        let last_sync = self.last_sync();
+        let stored_url = store
+            .get_sync_meta("last_sync_url")
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        let last_sync = if stored_url == base_url {
+            store
+                .get_sync_meta("last_sync_ms")
+                .ok()
+                .flatten()
+                .and_then(|s| s.parse::<i64>().ok())
+                .unwrap_or_else(|| self.last_sync())
+        } else {
+            0
+        };
 
         let dirty_tasks = store.dirty_tasks().map_err(|e| e.to_string())?;
         let dirty_entries = store.dirty_time_entries().map_err(|e| e.to_string())?;
@@ -103,8 +123,8 @@ impl SyncClient {
 
         let client = ureq::Agent::new_with_defaults();
         let response = client
-            .post(&format!("{}{}", self.base_url, SYNC_PATH))
-            .header("Authorization", &format!("Bearer {}", self.token))
+            .post(&format!("{}{}", base_url, SYNC_PATH))
+            .header("Authorization", &format!("Bearer {}", token))
             .header("Content-Type", "application/json")
             .send_json(&req)
             .map_err(|e| format!("sync request failed: {}", e))?;
@@ -130,12 +150,16 @@ impl SyncClient {
                     timebox_duration_min: t.timebox_duration_min,
                     reminder_enabled: t.reminder_enabled != 0,
                     sort_order: t.sort_order,
-                    repeat_rule: t.repeat_rule.clone(),
+                    repeat_rule: if t.repeat_rule.is_empty() {
+                        "none".into()
+                    } else {
+                        t.repeat_rule.clone()
+                    },
                     created_at: t.created_at,
                     updated_at: t.updated_at,
                     deleted_at: t.deleted_at,
                 };
-                store.update_task(&task).map_err(|e| e.to_string())?;
+                store.upsert_synced_task(&task).map_err(|e| e.to_string())?;
                 tasks_pulled += 1;
             }
         }
@@ -156,7 +180,9 @@ impl SyncClient {
                 updated_at: payload.updated_at,
                 deleted_at: payload.deleted_at,
             };
-            store.insert_time_entry(&entry).map_err(|e| e.to_string())?;
+            store
+                .upsert_synced_time_entry(&entry)
+                .map_err(|e| e.to_string())?;
             entries_pulled += 1;
         }
 
@@ -171,6 +197,8 @@ impl SyncClient {
 
         let now = time_now_ms();
         self.set_last_sync(now);
+        let _ = store.set_sync_meta("last_sync_url", base_url);
+        let _ = store.set_sync_meta("last_sync_ms", &now.to_string());
 
         Ok(SyncResult {
             tasks_pushed: dirty_tasks.len() as i32,
@@ -178,6 +206,12 @@ impl SyncClient {
             entries_pushed: dirty_entries.len() as i32,
             entries_pulled,
         })
+    }
+
+    pub fn sync(&self) -> Result<SyncResult, String> {
+        let base_url = self.base_url.clone();
+        let token = self.token.clone();
+        self.sync_with(&base_url, &token)
     }
 }
 

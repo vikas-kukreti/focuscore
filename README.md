@@ -54,15 +54,15 @@ See `.github/workflows/`. Releases attach platform artifacts; download from the
 
 ## Download
 
-Latest release: **v0.3.7**
+Latest release: **v0.3.8**
 
 | Platform | Download |
 |---|---|
-| Android (7.0+) | [FocusCore-0.3.7-release.apk](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.7/FocusCore-0.3.7-release.apk) |
-| Windows x64 | [FocusCore-0.3.7-windows-x64.exe](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.7/FocusCore-0.3.7-windows-x64.exe) |
-| macOS 13+ (universal) | [FocusCore-0.3.7-macos.dmg](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.7/FocusCore-0.3.7-macos.dmg) |
+| Android (7.0+) | [FocusCore-0.3.8-release.apk](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.8/FocusCore-0.3.8-release.apk) |
+| Windows x64 | [FocusCore-0.3.8-windows-x64.exe](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.8/FocusCore-0.3.8-windows-x64.exe) |
+| macOS 13+ (universal) | [FocusCore-0.3.8-macos.dmg](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.8/FocusCore-0.3.8-macos.dmg) |
 
-Checksums are listed in the [release notes](https://github.com/vikas-kukreti/focuscore/releases/tag/v0.3.7).
+Checksums are listed in the [release notes](https://github.com/vikas-kukreti/focuscore/releases/tag/v0.3.8).
 
 ### Windows prerequisites
 

@@ -15,7 +15,7 @@ enum CelebrationWindow {
         }
         let hosting = NSHostingController(rootView: view)
         let panel = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 440, height: 344),
+            contentRect: NSRect(x: 0, y: 0, width: 400, height: 332),
             styleMask: [.borderless, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -129,9 +129,9 @@ private struct CelebrationView: View {
             .buttonStyle(CelebrationButtonStyle(accent: accent))
             .keyboardShortcut(.defaultAction)
         }
-        .padding(.top, 26)
-        .padding(.bottom, 24)
-        .frame(width: 440, height: 344)
+        .padding(.top, 24)
+        .padding(.bottom, 22)
+        .frame(width: 400, height: 332)
         .background(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .fill(FocusTheme.surface)

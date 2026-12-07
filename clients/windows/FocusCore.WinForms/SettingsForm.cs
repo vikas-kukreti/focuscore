@@ -17,6 +17,7 @@ internal sealed class SettingsForm : Form
     private readonly StatusDot _statusDot = new();
     private readonly Label _message = new();
     private readonly ToggleSwitch _autostart = new();
+    private readonly RoundedButton _disconnect;
     private readonly RoundedButton _save;
     private readonly RoundedButton _sync;
 
@@ -35,6 +36,8 @@ internal sealed class SettingsForm : Form
         BackColor = FocusTheme.Bg;
         ForeColor = FocusTheme.Text;
         Font = FocusTheme.Ui(9.5f);
+        KeyPreview = true;
+        KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) Close(); };
 
         var mark = new FocusMarkControl
         {
@@ -147,6 +150,12 @@ internal sealed class SettingsForm : Form
         close.Click += (_, _) => Close();
         Controls.Add(close);
 
+        _disconnect = FocusTheme.SecondaryButton("Disconnect");
+        _disconnect.Location = new Point(104, 404);
+        _disconnect.Size = new Size(92, 32);
+        _disconnect.Click += (_, _) => Disconnect();
+        Controls.Add(_disconnect);
+
         _sync = FocusTheme.SecondaryButton("Sync now");
         _sync.Location = new Point(274, 404);
         _sync.Size = new Size(96, 32);
@@ -159,10 +168,11 @@ internal sealed class SettingsForm : Form
         _save.Click += (_, _) => Save();
         Controls.Add(_save);
         AcceptButton = _save;
+        CancelButton = close;
 
         Controls.Add(new Label
         {
-            Text = "FocusCore 0.3.7 · One thing at a time.",
+            Text = "FocusCore 0.3.8 · One thing at a time.",
             Location = new Point(24, 446),
             Size = new Size(300, 18),
             Font = FocusTheme.Ui(8.25f),
@@ -230,8 +240,20 @@ internal sealed class SettingsForm : Form
     private bool Configured =>
         !string.IsNullOrWhiteSpace(_server.Text) && !string.IsNullOrWhiteSpace(_token.Text);
 
+    private bool UrlValid
+    {
+        get
+        {
+            string url = _server.Text.Trim();
+            return url.Length == 0 ||
+                url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                url.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
     private void UpdateConfiguredStatus()
     {
+        _disconnect.Visible = Configured;
         if (Configured)
         {
             _statusText.Text = SyncSucceeded
@@ -248,8 +270,26 @@ internal sealed class SettingsForm : Form
         }
     }
 
+    private void Disconnect()
+    {
+        _server.Text = string.Empty;
+        _token.Text = string.Empty;
+        SystemIntegration.SaveSyncSettings(string.Empty, string.Empty);
+        SettingsChanged = true;
+        SyncSucceeded = false;
+        _message.ForeColor = FocusTheme.SuccessAccent;
+        _message.Text = "Disconnected. Everything stays on this PC.";
+        UpdateConfiguredStatus();
+    }
+
     private void Save()
     {
+        if (!UrlValid)
+        {
+            _message.ForeColor = FocusTheme.ErrorAccent;
+            _message.Text = "Server URL must start with http:// or https://.";
+            return;
+        }
         SystemIntegration.SaveSyncSettings(_server.Text, _token.Text);
         SettingsChanged = true;
         SyncSucceeded = false;
@@ -264,6 +304,12 @@ internal sealed class SettingsForm : Form
     {
         string server = _server.Text.Trim();
         string token = _token.Text.Trim();
+        if (!UrlValid)
+        {
+            _message.ForeColor = FocusTheme.ErrorAccent;
+            _message.Text = "Server URL must start with http:// or https://.";
+            return;
+        }
         if (server.Length == 0 || token.Length == 0)
         {
             _message.ForeColor = FocusTheme.ErrorAccent;

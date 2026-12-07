@@ -89,7 +89,8 @@ pub struct TimerEngine {
     started_at: Option<i64>,
     paused_duration_sec: i32, // accumulated paused time while running
     paused_at: Option<i64>,   // set when paused, None when running
-    remaining_sec: i32,       // frozen remaining when paused/stopped
+    remaining_sec: i32,       // frozen remaining when paused/stopped (Pomodoro)
+    paused_elapsed_sec: i32,  // frozen elapsed when paused (Stopwatch)
     break_length_sec: i32,
     updated_at: i64,
 }
@@ -111,6 +112,7 @@ impl TimerEngine {
             paused_duration_sec: 0,
             paused_at: None,
             remaining_sec: DEFAULT_WORK_SEC,
+            paused_elapsed_sec: 0,
             break_length_sec: DEFAULT_BREAK_SEC,
             updated_at: 0,
         }
@@ -137,8 +139,13 @@ impl TimerEngine {
             TimerStateKind::Idle
         };
 
-        let remaining = self.current_remaining().max(0);
-        let elapsed = (self.total_sec - remaining).max(0).min(self.total_sec);
+        let (remaining, elapsed) = if self.mode == TimerMode::Stopwatch {
+            (0, self.current_stopwatch_elapsed().max(0))
+        } else {
+            let rem = self.current_remaining().max(0);
+            let el = (self.total_sec - rem).max(0).min(self.total_sec);
+            (rem, el)
+        };
         TimerState {
             kind,
             task_id: self.task_id.clone(),
@@ -163,12 +170,25 @@ impl TimerEngine {
         }
 
         let now = time_now_ms();
+        let started = self.started_at.unwrap_or(now);
+        let phase_end_ms =
+            started + (self.total_sec as i64 + self.paused_duration_sec as i64) * 1000;
         if self.phase == TimerPhase::Work && self.break_length_sec > 0 {
-            self.phase = TimerPhase::Break;
-            self.total_sec = self.break_length_sec;
-            self.started_at = Some(now);
-            self.paused_duration_sec = 0;
-            self.remaining_sec = self.total_sec;
+            let break_end_ms = phase_end_ms + (self.break_length_sec as i64) * 1000;
+            if now < break_end_ms {
+                self.phase = TimerPhase::Break;
+                self.total_sec = self.break_length_sec;
+                self.started_at = Some(phase_end_ms.max(0));
+                self.paused_duration_sec = 0;
+                self.remaining_sec = self.current_remaining().max(0);
+            } else {
+                // Both work and break finished while the device was asleep.
+                self.phase = TimerPhase::Work;
+                self.started_at = None;
+                self.paused_at = None;
+                self.paused_duration_sec = 0;
+                self.remaining_sec = 0;
+            }
         } else {
             self.phase = TimerPhase::Work;
             self.started_at = None;
@@ -179,8 +199,26 @@ impl TimerEngine {
         self.updated_at = now;
     }
 
+    fn current_stopwatch_elapsed(&self) -> i32 {
+        let Some(started) = self.started_at else {
+            return 0;
+        };
+        if self.paused_at.is_some() {
+            return self.paused_elapsed_sec.max(0);
+        }
+        let now = time_now_ms();
+        if now <= started {
+            return 0;
+        }
+        let elapsed_ms = (now - started).max(0) - (self.paused_duration_sec as i64) * 1000;
+        (elapsed_ms / 1000).max(0) as i32
+    }
+
     /// Current remaining seconds derived from wall-clock (not stored).
     fn current_remaining(&self) -> i32 {
+        if self.mode == TimerMode::Stopwatch {
+            return 0;
+        }
         if self.started_at.is_none() {
             return self.remaining_sec;
         }
@@ -213,21 +251,31 @@ impl TimerEngine {
 
     pub fn start(&mut self, task_id: String, mode: TimerMode, total_sec: i32) {
         let now = time_now_ms();
-        // If resuming a paused timer, keep remaining_sec and add the paused
-        // duration gap so paused time isn't double counted.
-        if self.paused_at.is_some() {
-            let pause_elapsed_ms = now - self.paused_at.unwrap();
-            self.paused_duration_sec += (pause_elapsed_ms / 1000) as i32;
-            self.paused_at = None;
+        let effective_total = if mode == TimerMode::Stopwatch {
+            0
         } else {
-            // Fresh start: reset remaining to total and show the get-ready
-            // countdown before the first work second is counted.
-            self.phase = TimerPhase::Work;
-            self.total_sec = total_sec;
-            self.remaining_sec = total_sec;
-            self.started_at = Some(now + (START_COUNTDOWN_SEC as i64) * 1000);
-            self.paused_duration_sec = 0;
+            total_sec.max(1)
+        };
+        // Only resume when continuing the exact paused session; picking a new
+        // task or length begins a fresh session with the 5s get-ready ring.
+        let same_paused = self.paused_at.is_some()
+            && self.task_id.as_deref() == Some(task_id.as_str())
+            && self.mode == mode
+            && self.total_sec == effective_total;
+        if same_paused {
+            self.resume();
+            return;
         }
+
+        // Fresh start: reset remaining to total and show the get-ready
+        // countdown before the first work second is counted.
+        self.phase = TimerPhase::Work;
+        self.total_sec = effective_total;
+        self.remaining_sec = effective_total;
+        self.paused_elapsed_sec = 0;
+        self.paused_at = None;
+        self.started_at = Some(now + (START_COUNTDOWN_SEC as i64) * 1000);
+        self.paused_duration_sec = 0;
         self.task_id = Some(task_id);
         self.mode = mode;
         self.updated_at = now;
@@ -238,7 +286,12 @@ impl TimerEngine {
             return;
         }
         let now = time_now_ms();
-        self.remaining_sec = self.current_remaining().max(0);
+        if self.mode == TimerMode::Stopwatch {
+            self.paused_elapsed_sec = self.current_stopwatch_elapsed().max(0);
+            self.remaining_sec = 0;
+        } else {
+            self.remaining_sec = self.current_remaining().max(0);
+        }
         self.paused_at = Some(now);
         self.updated_at = now;
     }
@@ -248,24 +301,37 @@ impl TimerEngine {
             return;
         }
         let now = time_now_ms();
-        let pause_elapsed_ms = now - self.paused_at.unwrap();
-        self.paused_duration_sec += (pause_elapsed_ms / 1000) as i32;
         self.paused_at = None;
-        // Resume immediately; the get-ready countdown is only for fresh starts.
-        let elapsed = self.total_sec - self.remaining_sec.max(0);
+        // `started_at` is shifted to reflect elapsed work directly, so reset
+        // `paused_duration_sec` to 0 instead of double-subtracting the gap.
+        self.paused_duration_sec = 0;
+        let elapsed = if self.mode == TimerMode::Stopwatch {
+            self.paused_elapsed_sec.max(0)
+        } else {
+            (self.total_sec - self.remaining_sec.max(0)).max(0)
+        };
         self.started_at = Some(now - (elapsed as i64) * 1000);
         self.updated_at = now;
     }
 
     pub fn stop(&mut self) -> Option<i32> {
         let _ = self.started_at?;
-        let completed_sec = (self.total_sec - self.current_remaining().max(0)).max(0);
+        let completed_sec = if self.mode == TimerMode::Stopwatch {
+            self.current_stopwatch_elapsed().max(0)
+        } else {
+            (self.total_sec - self.current_remaining().max(0)).max(0)
+        };
         // Reset to idle but keep the user's break preference.
         self.started_at = None;
         self.paused_at = None;
         self.paused_duration_sec = 0;
+        self.paused_elapsed_sec = 0;
         self.phase = TimerPhase::Work;
-        self.remaining_sec = self.total_sec;
+        self.remaining_sec = if self.mode == TimerMode::Stopwatch {
+            0
+        } else {
+            self.total_sec
+        };
         self.updated_at = time_now_ms();
         Some(completed_sec)
     }
@@ -290,6 +356,22 @@ impl TimerEngine {
 
     pub fn task_id(&self) -> Option<String> {
         self.task_id.clone()
+    }
+
+    pub fn total_sec(&self) -> i32 {
+        self.total_sec
+    }
+
+    pub fn mode(&self) -> TimerMode {
+        self.mode.clone()
+    }
+
+    pub fn started_at_ms(&self) -> Option<i64> {
+        self.started_at
+    }
+
+    pub fn phase(&self) -> TimerPhase {
+        self.phase
     }
 
     pub fn snapshot(&self) -> TimerSnapshot {
@@ -342,6 +424,16 @@ impl TimerEngine {
         self.paused_at = snapshot.paused_at;
         self.paused_duration_sec = snapshot.paused_duration_sec.max(0);
         self.remaining_sec = snapshot.remaining_sec.max(0);
+        if self.mode == TimerMode::Stopwatch {
+            self.paused_elapsed_sec = match (snapshot.started_at, snapshot.paused_at) {
+                (Some(s), Some(p)) if p > s => {
+                    (((p - s) / 1000) as i32 - self.paused_duration_sec).max(0)
+                }
+                _ => 0,
+            };
+        } else {
+            self.paused_elapsed_sec = 0;
+        }
         self.break_length_sec = snapshot.break_length_sec.max(0);
         self.updated_at = snapshot.updated_at;
     }
@@ -414,5 +506,66 @@ mod tests {
         let decoded: TimerSnapshot = serde_json::from_str(&json).unwrap();
         assert_eq!(decoded.break_length_sec, 600);
         assert_eq!(decoded.kind, "starting");
+    }
+
+    #[test]
+    fn pause_and_resume_does_not_rollback_remaining() {
+        let mut t = TimerEngine::new();
+        t.start("t1".into(), TimerMode::Pomodoro, 1500);
+        let now = time_now_ms();
+        // Simulate 100s already elapsed while running.
+        t.started_at = Some(now - 100_000);
+        t.pause();
+        let paused = t.state();
+        assert!(matches!(paused.kind, TimerStateKind::Paused));
+        assert!((1399..=1400).contains(&paused.remaining_sec));
+
+        // Simulate 120s paused gap before resuming.
+        t.paused_at = Some(now - 120_000);
+        t.resume();
+        let resumed = t.state();
+        assert!(matches!(resumed.kind, TimerStateKind::Running));
+        assert!(
+            resumed.remaining_sec <= paused.remaining_sec,
+            "resumed remaining ({}) must not jump backwards above paused ({})",
+            resumed.remaining_sec,
+            paused.remaining_sec
+        );
+    }
+
+    #[test]
+    fn stopwatch_counts_elapsed_and_pauses_cleanly() {
+        let mut t = TimerEngine::new();
+        t.start("t1".into(), TimerMode::Stopwatch, 0);
+        let now = time_now_ms();
+        t.started_at = Some(now - 42_000);
+        let running = t.state();
+        assert!(matches!(running.kind, TimerStateKind::Running));
+        assert_eq!(running.elapsed_sec, 42);
+
+        t.pause();
+        let paused = t.state();
+        assert!(matches!(paused.kind, TimerStateKind::Paused));
+        assert_eq!(paused.elapsed_sec, 42);
+
+        t.resume();
+        let resumed = t.state();
+        assert!(matches!(resumed.kind, TimerStateKind::Running));
+        assert!(resumed.elapsed_sec >= 42);
+    }
+
+    #[test]
+    fn starting_different_task_while_paused_starts_fresh() {
+        let mut t = TimerEngine::new();
+        t.start("t1".into(), TimerMode::Pomodoro, 1500);
+        t.started_at = Some(time_now_ms() - 300_000);
+        t.pause();
+        assert!(t.state().remaining_sec <= 1200);
+
+        t.start("t2".into(), TimerMode::Pomodoro, 1500);
+        let st = t.state();
+        assert!(matches!(st.kind, TimerStateKind::Starting));
+        assert_eq!(st.task_id.as_deref(), Some("t2"));
+        assert_eq!(st.remaining_sec, 1500);
     }
 }

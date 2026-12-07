@@ -11,6 +11,7 @@ namespace FocusCore.WinForms;
 internal sealed class CelebrationForm : Form
 {
     private readonly Color _accent;
+    private readonly System.Windows.Forms.Timer _fade = new() { Interval = 16 };
 
     public CelebrationForm(CelebrationKind kind, string subtitle, string quote)
     {
@@ -32,7 +33,22 @@ internal sealed class CelebrationForm : Form
         Font = FocusTheme.Ui(10f);
         KeyPreview = true;
         DoubleBuffered = true;
+        Opacity = SystemInformation.UIEffectsEnabled ? 0.0 : 1.0;
         ApplyRegion();
+
+        _fade.Tick += (_, _) =>
+        {
+            if (Opacity >= 0.96)
+            {
+                Opacity = 1.0;
+                _fade.Stop();
+            }
+            else
+            {
+                Opacity = Math.Min(1.0, Opacity + 0.12);
+            }
+        };
+        if (SystemInformation.UIEffectsEnabled) Shown += (_, _) => _fade.Start();
 
         var mark = new FocusMarkControl
         {
@@ -156,6 +172,16 @@ internal sealed class CelebrationForm : Form
             2,
             _accent);
     }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _fade.Stop();
+            _fade.Dispose();
+        }
+        base.Dispose(disposing);
+    }
 }
 
 /// <summary>
@@ -165,6 +191,7 @@ internal sealed class CelebrationForm : Form
 internal sealed class GetReadyForm : Form
 {
     private readonly RingControl _ring = new();
+    private readonly System.Windows.Forms.Timer _fade = new() { Interval = 16 };
 
     public event Action? CancelRequested;
 
@@ -181,7 +208,22 @@ internal sealed class GetReadyForm : Form
         Font = FocusTheme.Ui(10f);
         KeyPreview = true;
         DoubleBuffered = true;
+        Opacity = SystemInformation.UIEffectsEnabled ? 0.0 : 1.0;
         ApplyRegion();
+
+        _fade.Tick += (_, _) =>
+        {
+            if (Opacity >= 0.96)
+            {
+                Opacity = 1.0;
+                _fade.Stop();
+            }
+            else
+            {
+                Opacity = Math.Min(1.0, Opacity + 0.14);
+            }
+        };
+        if (SystemInformation.UIEffectsEnabled) Shown += (_, _) => _fade.Start();
 
         _ring.Location = new Point(32, 48);
         _ring.Size = new Size(54, 54);
@@ -279,5 +321,15 @@ internal sealed class GetReadyForm : Form
             new Rectangle(32, 0, Width - 64, 4),
             2,
             FocusTheme.PauseAccent);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _fade.Stop();
+            _fade.Dispose();
+        }
+        base.Dispose(disposing);
     }
 }

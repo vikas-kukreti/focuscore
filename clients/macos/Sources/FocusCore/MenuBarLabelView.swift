@@ -17,8 +17,12 @@ struct MenuBarLabelView: View {
                     .lineLimit(1)
                     .frame(width: 92, alignment: .leading)
             } else if service.timerState.kind != .idle {
-                Text(formatted(seconds: service.timerState.remainingSec))
+                let clockSec = service.timerState.mode == .stopwatch
+                    ? service.timerState.elapsedSec
+                    : service.timerState.remainingSec
+                Text(formatted(seconds: clockSec))
                     .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    .monospacedDigit()
                 Text(service.timerState.phase == "break"
                      ? "Break"
                      : (activeTask?.title ?? "Focus"))

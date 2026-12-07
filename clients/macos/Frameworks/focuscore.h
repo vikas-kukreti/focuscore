@@ -29,6 +29,24 @@ char* focuscore_quick_add_with_repeat(const char* title,
                                       const char* scheduled_date,
                                       const char* repeat_rule);
 
+// Quick-adds a single-level subtask under `parent_id`.
+char* focuscore_quick_add_subtask(const char* parent_id, const char* title);
+
+// Updates a task's title, notes, and repeat rule. Returns 0 on success.
+int32_t focuscore_update_task_fields(const char* task_id,
+                                     const char* title,
+                                     const char* notes,
+                                     const char* repeat_rule);
+
+// Assigns or clears a task's daily timebox (`start_min < 0` clears). Returns 0 on success.
+int32_t focuscore_set_task_timebox(const char* task_id,
+                                   int32_t start_min,
+                                   int32_t duration_min,
+                                   const char* scheduled_date);
+
+// Lists time entries as JSON (`task_id` may be NULL or "" for all entries).
+char* focuscore_list_time_entries(const char* task_id);
+
 // Completes a task. Repeating tasks advance to their next occurrence; `today`
 // is the local YYYY-MM-DD. Returns 0 on success.
 int32_t focuscore_complete_task(const char* task_id, const char* today);

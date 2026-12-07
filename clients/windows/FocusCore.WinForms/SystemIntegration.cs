@@ -46,6 +46,44 @@ public static class SystemIntegration
         key?.SetValue("SyncToken", token.Trim());
     }
 
+    public static string GetSessionMode()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(SettingsKeyPath);
+        return (key?.GetValue("SessionMode") as string) == "stopwatch" ? "stopwatch" : "pomodoro";
+    }
+
+    public static void SetSessionMode(string mode)
+    {
+        using var key = Registry.CurrentUser.CreateSubKey(SettingsKeyPath, writable: true);
+        key?.SetValue("SessionMode", mode == "stopwatch" ? "stopwatch" : "pomodoro");
+    }
+
+    public static int GetSessionDurationSec()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(SettingsKeyPath);
+        return key?.GetValue("SessionDurationSec") is int value && value >= 60 ? value : 25 * 60;
+    }
+
+    public static void SetSessionDurationSec(int seconds)
+    {
+        using var key = Registry.CurrentUser.CreateSubKey(SettingsKeyPath, writable: true);
+        key?.SetValue("SessionDurationSec", Math.Max(60, seconds));
+    }
+
+    public static int GetTaskDurationSec(string taskId, int fallback = 25 * 60)
+    {
+        if (string.IsNullOrEmpty(taskId)) return fallback;
+        using var key = Registry.CurrentUser.OpenSubKey($@"{SettingsKeyPath}\TaskDurations");
+        return key?.GetValue(taskId) is int value && value >= 60 ? value : fallback;
+    }
+
+    public static void SetTaskDurationSec(string taskId, int seconds)
+    {
+        if (string.IsNullOrEmpty(taskId)) return;
+        using var key = Registry.CurrentUser.CreateSubKey($@"{SettingsKeyPath}\TaskDurations", writable: true);
+        key?.SetValue(taskId, Math.Max(60, seconds));
+    }
+
     public static string ExecutablePath =>
         Environment.ProcessPath
         ?? Process.GetCurrentProcess().MainModule?.FileName

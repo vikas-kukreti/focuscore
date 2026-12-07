@@ -116,6 +116,7 @@ struct SyncSettingsView: View {
             HStack(spacing: 8) {
                 Button("Close") { dismiss() }
                     .buttonStyle(FocusSecondaryButtonStyle())
+                    .keyboardShortcut(.cancelAction)
                 Spacer()
                 if service.isSyncConfigured || !trimmedURL.isEmpty || !trimmedToken.isEmpty {
                     Button("Disconnect") {

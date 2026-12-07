@@ -4,23 +4,31 @@ import SwiftUI
 /// The 360 pt menu-bar popover.
 ///
 /// v2 keeps one vertical rhythm on every platform: header, hero timer card,
-/// inline quick add, `Today | All`, hairline task list, honest footer. The
-/// popover is the whole product on macOS — no separate main window.
+/// inline quick add, `Today | All`, hairline task list, honest footer.
+/// Task Detail and Timebox push cleanly inside the same 360 pt frame.
 struct MenuBarView: View {
     @EnvironmentObject var service: FocusCoreService
     @EnvironmentObject var coordinator: PopoverCoordinator
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var focusQuickAddOnAppear: Bool = false
 
+    @State private var route: PopoverRoute = .main
     @State private var quickAddTitle = ""
     @State private var quickAddRepeat = "none"
     @State private var scope: TaskScope = .today
     @State private var selectedTaskId: UUID?
     @State private var pendingDelete: TaskModel?
     @State private var showingSettings = false
-    @State private var tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
-    @State private var displaySeconds: Int = 0
+    @State private var toastMessage: String?
+    @State private var toastSeq = 0
     @FocusState private var quickAddFocused: Bool
+
+    private enum PopoverRoute: Equatable {
+        case main
+        case detail(UUID)
+        case timebox
+    }
 
     private enum TaskScope: String, CaseIterable, Identifiable {
         case today = "Today"
@@ -31,6 +39,20 @@ struct MenuBarView: View {
     private var activeTask: TaskModel? {
         guard let id = service.timerState.taskId else { return nil }
         return service.tasks.first { $0.id == id }
+    }
+
+    private var topLevelTasks: [TaskModel] {
+        service.tasks.filter { $0.deletedAt == nil && $0.parentId == nil }
+    }
+
+    private var subtaskCounts: [UUID: (done: Int, total: Int)] {
+        var counts: [UUID: (Int, Int)] = [:]
+        for task in service.tasks where task.deletedAt == nil {
+            guard let parentId = task.parentId else { continue }
+            let cur = counts[parentId] ?? (0, 0)
+            counts[parentId] = (cur.0 + (task.status == "done" ? 1 : 0), cur.1 + 1)
+        }
+        return counts
     }
 
     private var selectedTask: TaskModel? {
@@ -49,15 +71,19 @@ struct MenuBarView: View {
     private var isIdle: Bool { service.timerState.kind == .idle }
     private var isStarting: Bool { service.timerState.kind == .starting }
     private var isBreak: Bool { service.timerState.phase == "break" && !isIdle }
+    private var isStopwatch: Bool {
+        (isIdle ? service.preferredMode : (service.timerState.mode ?? service.preferredMode)) == .stopwatch
+    }
 
     private var shownSeconds: Int {
         if isStarting { return service.timerState.startingSec }
-        if isIdle && service.timerState.remainingSec == 0 { return 25 * 60 }
-        return displaySeconds
+        if isStopwatch { return isIdle ? 0 : service.timerState.elapsedSec }
+        if isIdle { return service.preferredDurationSec }
+        return service.timerState.remainingSec
     }
 
     private var progress: Double {
-        guard !isIdle else { return 0 }
+        guard !isIdle, !isStopwatch else { return 0 }
         let total = service.timerState.remainingSec + service.timerState.elapsedSec
         guard total > 0 else { return 0 }
         return min(max(Double(service.timerState.elapsedSec) / Double(total), 0), 1)
@@ -68,51 +94,86 @@ struct MenuBarView: View {
         switch scope {
         case .today:
             let cal = Calendar.current
-            filtered = service.tasks.filter {
-                guard $0.deletedAt == nil else { return false }
+            filtered = topLevelTasks.filter {
                 guard let date = $0.scheduledDate else { return true }
                 return cal.isDateInToday(date)
             }
         case .all:
-            filtered = service.tasks.filter { $0.deletedAt == nil }
+            filtered = topLevelTasks
         }
         return filtered.sorted { lhs, rhs in
             let lhsDone = lhs.status == "done"
             let rhsDone = rhs.status == "done"
             if lhsDone != rhsDone { return !lhsDone }
-            return (lhs.sortOrder, lhs.title) < (rhs.sortOrder, rhs.title)
+            return (lhs.sortOrder, lhs.title.lowercased()) < (rhs.sortOrder, rhs.title.lowercased())
         }
     }
 
     private var openCount: Int { visibleTasks.filter { $0.status != "done" }.count }
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            Rectangle()
-                .fill(FocusTheme.outline)
-                .frame(height: 1)
+        ZStack(alignment: .bottom) {
+            VStack(spacing: 0) {
+                header
+                Rectangle()
+                    .fill(FocusTheme.outline)
+                    .frame(height: 1)
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    timerCard
-                    quickAddSection
-                    taskSection
+                switch route {
+                case .main:
+                    mainContent
+                case .detail(let taskId):
+                    TaskDetailPopoverView(
+                        taskId: taskId,
+                        onBack: { navigate(to: .main) },
+                        onDelete: { task in pendingDelete = task },
+                        onToast: showToast,
+                        onOpenTimebox: { navigate(to: .timebox) }
+                    )
+                    .environmentObject(service)
+                    .frame(height: 492)
+                case .timebox:
+                    TimeboxPopoverView(
+                        onBack: { navigate(to: .main) },
+                        onToast: showToast
+                    )
+                    .environmentObject(service)
+                    .frame(height: 492)
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 14)
-            }
-            .scrollIndicators(.never)
-            .frame(height: contentHeight)
 
-            Rectangle()
-                .fill(FocusTheme.outline)
-                .frame(height: 1)
-            footer
+                Rectangle()
+                    .fill(FocusTheme.outline)
+                    .frame(height: 1)
+                footer
+            }
+            .frame(width: 360)
+            .background(FocusTheme.bg)
+
+            if let toastMessage {
+                Text(toastMessage)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(FocusTheme.text)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(FocusTheme.surface)
+                            .shadow(color: Color.black.opacity(0.18), radius: 6, y: 2)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(FocusTheme.outline, lineWidth: 1)
+                    )
+                    .padding(.bottom, 40)
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 4)))
+            }
         }
-        .frame(width: 360)
         .onExitCommand {
-            if isStarting { service.stopTimer() }
+            if isStarting {
+                service.resetTimer()
+            } else if route != .main {
+                navigate(to: .main)
+            }
         }
         .sheet(isPresented: $showingSettings) {
             SyncSettingsView()
@@ -128,7 +189,11 @@ struct MenuBarView: View {
             Button("Cancel", role: .cancel) { pendingDelete = nil }
             Button("Delete", role: .destructive) {
                 if let task = pendingDelete {
+                    if case .detail(let detailId) = route, detailId == task.id {
+                        navigate(to: .main)
+                    }
                     Task { await service.deleteTask(task: task) }
+                    showToast("Task deleted.")
                 }
                 pendingDelete = nil
             }
@@ -138,46 +203,79 @@ struct MenuBarView: View {
             } ?? "")
         }
         .onAppear {
-            displaySeconds = service.timerState.remainingSec
-            Task { await service.refreshTasks() }
+            Task {
+                await service.refreshTasks()
+                await service.refreshTimeEntries()
+            }
             if focusQuickAddOnAppear {
                 quickAddFocused = true
             }
         }
-        .onReceive(tick) { _ in
-            if isRunning {
-                displaySeconds = max(0, displaySeconds - 1)
-            } else {
-                displaySeconds = service.timerState.remainingSec
+        .task(id: toastSeq) {
+            guard toastMessage != nil else { return }
+            try? await Swift.Task.sleep(nanoseconds: 2_400_000_000)
+            if !Swift.Task.isCancelled {
+                if reduceMotion {
+                    toastMessage = nil
+                } else {
+                    withAnimation(.easeOut(duration: 0.14)) { toastMessage = nil }
+                }
             }
-        }
-        .onChange(of: service.timerState.remainingSec) { newValue in
-            displaySeconds = newValue
         }
     }
 
-    /// Grow with the list up to a cap, then let the single outer scroll view
-    /// handle the overflow. Nested scroll views collapse inside popovers.
+    private var mainContent: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                timerCard
+                quickAddSection
+                taskSection
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 14)
+        }
+        .scrollIndicators(.never)
+        .frame(height: contentHeight)
+    }
+
+    private func navigate(to next: PopoverRoute) {
+        if reduceMotion {
+            route = next
+        } else {
+            withAnimation(.easeOut(duration: 0.16)) { route = next }
+        }
+    }
+
+    private func showToast(_ message: String) {
+        toastSeq += 1
+        if reduceMotion {
+            toastMessage = message
+        } else {
+            withAnimation(.easeOut(duration: 0.18)) { toastMessage = message }
+        }
+    }
+
     private var contentHeight: CGFloat {
         let rows = visibleTasks.count
         let listHeight = visibleTasks.isEmpty ? 86 : CGFloat(min(rows, 5)) * 47
-        return min(550, 300 + listHeight)
+        return min(540, 312 + listHeight)
     }
 
     // MARK: Header
 
     private var header: some View {
-        HStack(spacing: 9) {
+        let focusedMin = service.todayFocusedSeconds / 60
+        let dateText = Date.now.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+        return HStack(spacing: 9) {
             FocusMark(size: 24)
             VStack(alignment: .leading, spacing: 0) {
                 Text("FocusCore")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(FocusTheme.text)
-                Text(Date.now.formatted(
-                    .dateTime.weekday(.abbreviated).month(.abbreviated).day()
-                ))
+                Text(focusedMin > 0 ? "\(dateText) · \(focusedMin)m focused" : dateText)
                     .font(.system(size: 10.5))
                     .foregroundStyle(FocusTheme.textMuted)
+                    .monospacedDigit()
             }
             Spacer(minLength: 6)
             syncChip
@@ -187,14 +285,15 @@ struct MenuBarView: View {
                 Image(systemName: "gearshape")
                     .font(.system(size: 12.5, weight: .medium))
                     .foregroundStyle(FocusTheme.textMuted)
-                    .frame(width: 26, height: 26)
+                    .frame(width: 28, height: 28)
                     .background(
                         RoundedRectangle(cornerRadius: FocusTheme.buttonRadius, style: .continuous)
                             .fill(FocusTheme.surfaceSubtle)
                     )
             }
             .buttonStyle(.plain)
-            .help("Sync settings")
+            .accessibilityLabel("Settings")
+            .help("Sync and startup settings")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -221,6 +320,7 @@ struct MenuBarView: View {
             )
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("Sync status: \(syncLabel)")
         .help(syncHelp)
     }
 
@@ -260,12 +360,18 @@ struct MenuBarView: View {
                 }
                 .frame(minHeight: 46)
             } else {
-                Text(isStarting ? "\(shownSeconds)" : formatted(seconds: shownSeconds))
-                    .font(.system(size: 36, weight: .bold, design: .monospaced))
-                    .tracking(-0.8)
-                    .monospacedDigit()
-                    .foregroundStyle(isIdle ? FocusTheme.textMuted : FocusTheme.text)
-                    .lineLimit(1)
+                HStack(alignment: .firstTextBaseline) {
+                    Text(formatted(seconds: shownSeconds))
+                        .font(.system(size: 36, weight: .bold, design: .monospaced))
+                        .tracking(-0.8)
+                        .monospacedDigit()
+                        .foregroundStyle(isIdle ? FocusTheme.textMuted : FocusTheme.text)
+                        .lineLimit(1)
+                    Spacer(minLength: 6)
+                    if isIdle {
+                        sessionModeMenu
+                    }
+                }
             }
 
             controls
@@ -277,6 +383,7 @@ struct MenuBarView: View {
                     Capsule()
                         .fill(progressColor)
                         .frame(width: max(0, geo.size.width * progress))
+                        .animation(reduceMotion ? nil : .linear(duration: 0.25), value: progress)
                 }
             }
             .frame(height: 3)
@@ -293,17 +400,63 @@ struct MenuBarView: View {
         )
     }
 
+    private var sessionModeMenu: some View {
+        Menu {
+            ForEach([15, 25, 45, 60], id: \.self) { mins in
+                Button {
+                    service.setPreferredSession(mode: .pomodoro, durationSec: mins * 60)
+                } label: {
+                    if service.preferredMode == .pomodoro && service.preferredDurationSec == mins * 60 {
+                        Label("\(mins)m Pomodoro", systemImage: "checkmark")
+                    } else {
+                        Text("\(mins)m Pomodoro")
+                    }
+                }
+            }
+            Divider()
+            Button {
+                service.setPreferredSession(mode: .stopwatch, durationSec: service.preferredDurationSec)
+            } label: {
+                if service.preferredMode == .stopwatch {
+                    Label("Stopwatch (open-ended)", systemImage: "checkmark")
+                } else {
+                    Text("Stopwatch (open-ended)")
+                }
+            }
+        } label: {
+            HStack(spacing: 3) {
+                Text(service.preferredMode == .stopwatch
+                     ? "Stopwatch"
+                     : "\(service.preferredDurationSec / 60)m")
+                    .font(.system(size: 10.5, weight: .medium))
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8.5, weight: .semibold))
+            }
+            .foregroundStyle(FocusTheme.textMuted)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3.5)
+            .background(
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .fill(FocusTheme.surfaceSubtle)
+            )
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .accessibilityLabel("Session length and mode")
+    }
+
     private var controls: some View {
         HStack(spacing: 6) {
             if isStarting {
-                Button("Cancel") { service.stopTimer() }
+                Button("Cancel") { service.resetTimer() }
                     .buttonStyle(FocusSecondaryButtonStyle())
             } else if isIdle || isPaused {
                 Button {
                     if isPaused {
                         service.resumeTimer()
                     } else {
-                        service.startTimer(taskId: startTarget?.id, mode: .pomodoro)
+                        service.startTimer(taskId: startTarget?.id)
                     }
                 } label: {
                     Label(isPaused ? "Resume" : "Start", systemImage: "play.fill")
@@ -311,21 +464,31 @@ struct MenuBarView: View {
                 .buttonStyle(FocusPrimaryButtonStyle())
             }
 
-            Button {
-                service.pauseTimer()
-            } label: {
-                Label("Pause", systemImage: "pause.fill")
+            if isRunning {
+                Button {
+                    service.pauseTimer()
+                } label: {
+                    Label("Pause", systemImage: "pause.fill")
+                }
+                .buttonStyle(FocusSecondaryButtonStyle())
             }
-            .buttonStyle(FocusSecondaryButtonStyle())
-            .disabled(!isRunning)
 
-            Button {
-                service.stopTimer()
-            } label: {
-                Label("Stop", systemImage: "stop.fill")
+            if isPaused {
+                Button("Reset") {
+                    service.resetTimer()
+                    showToast("Timer reset.")
+                }
+                .buttonStyle(FocusSecondaryButtonStyle())
             }
-            .buttonStyle(FocusSecondaryButtonStyle())
-            .disabled(isIdle)
+
+            if !isIdle && !isStarting {
+                Button {
+                    service.stopTimer()
+                } label: {
+                    Label("Stop", systemImage: "stop.fill")
+                }
+                .buttonStyle(FocusSecondaryButtonStyle())
+            }
 
             Spacer(minLength: 0)
         }
@@ -344,8 +507,8 @@ struct MenuBarView: View {
                                 ? FocusTheme.onPrimaryContainer
                                 : FocusTheme.textMuted
                         )
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2.5)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3.5)
                         .background(
                             RoundedRectangle(cornerRadius: 5, style: .continuous)
                                 .fill(
@@ -354,9 +517,11 @@ struct MenuBarView: View {
                                         : Color.clear
                                 )
                         )
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(isRunning || isStarting)
+                .accessibilityLabel(seconds == 0 ? "No breaks" : "\(seconds / 60)-minute break")
                 .help(seconds == 0 ? "No breaks" : "\(seconds / 60)-minute break")
             }
         }
@@ -371,6 +536,7 @@ struct MenuBarView: View {
     private var statusLabel: String {
         if isStarting { return "GET READY" }
         if isRunning && isBreak { return "BREAK" }
+        if isRunning && isStopwatch { return "STOPWATCH" }
         if isRunning { return "FOCUSING" }
         if isPaused { return isBreak ? "BREAK PAUSED" : "PAUSED" }
         return "READY"
@@ -410,7 +576,11 @@ struct MenuBarView: View {
                 .focused($quickAddFocused)
                 .onSubmit { addTask() }
                 .frame(maxWidth: .infinity, alignment: .leading)
-            RepeatMenu(selected: $quickAddRepeat)
+            RepeatChip(selected: $quickAddRepeat)
+            if !quickAddTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Button("Add") { addTask() }
+                    .buttonStyle(FocusPrimaryButtonStyle())
+            }
         }
         .padding(.leading, 9)
         .padding(.trailing, 5)
@@ -428,7 +598,13 @@ struct MenuBarView: View {
     private func addTask() {
         let title = quickAddTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return }
-        service.quickAdd(title: title, repeatRule: quickAddRepeat)
+        if let createdId = service.quickAdd(
+            title: title,
+            repeatRule: quickAddRepeat,
+            scheduledToday: scope == .today
+        ) {
+            selectedTaskId = createdId
+        }
         quickAddTitle = ""
         quickAddRepeat = "none"
     }
@@ -457,7 +633,11 @@ struct MenuBarView: View {
         HStack(spacing: 2) {
             ForEach(TaskScope.allCases) { item in
                 Button {
-                    scope = item
+                    if reduceMotion {
+                        scope = item
+                    } else {
+                        withAnimation(.easeOut(duration: 0.14)) { scope = item }
+                    }
                 } label: {
                     Text(item.rawValue)
                         .font(.system(size: 11, weight: .medium))
@@ -487,18 +667,29 @@ struct MenuBarView: View {
             ForEach(shown, id: \.element.id) { index, task in
                 TaskRow(
                     task: task,
+                    subtaskCounts: subtaskCounts[task.id],
                     isActive: service.timerState.taskId == task.id,
                     isSelected: selectedTaskId == task.id,
                     onSelect: {
                         selectedTaskId = task.id
                     },
+                    onOpenDetail: {
+                        selectedTaskId = task.id
+                        navigate(to: .detail(task.id))
+                    },
                     onFocus: {
                         selectedTaskId = task.id
-                        service.startTimer(taskId: task.id, mode: .pomodoro)
+                        service.startTimer(taskId: task.id)
                     },
                     onToggle: {
                         let done = task.status != "done"
-                        Task { await service.setDone(task: task, done: done) }
+                        let repeating = done && task.repeatRule != "none"
+                        Task {
+                            let nextDate = await service.setDone(task: task, done: done)
+                            if repeating {
+                                showToast(Self.advanceLabel(nextDate))
+                            }
+                        }
                     },
                     onDelete: {
                         pendingDelete = task
@@ -528,10 +719,10 @@ struct MenuBarView: View {
             Image(systemName: scope == .today ? "sun.max" : "tray")
                 .font(.system(size: 17, weight: .regular))
                 .foregroundStyle(FocusTheme.textMuted.opacity(0.7))
-            Text(scope == .today ? "Nothing scheduled for today." : "No tasks yet.")
+            Text("Nothing scheduled")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(FocusTheme.textMuted)
-            Text(scope == .today && !service.tasks.isEmpty
+            Text(scope == .today && !topLevelTasks.isEmpty
                  ? "Switch to All to see your full list."
                  : "Type above to add a task.")
                 .font(.system(size: 10.5))
@@ -553,15 +744,35 @@ struct MenuBarView: View {
 
     private var footer: some View {
         HStack(spacing: 6) {
-            Circle()
-                .fill(footerDot)
-                .frame(width: 6, height: 6)
-            Text(footerText)
+            Button {
+                showingSettings = true
+            } label: {
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(footerDot)
+                        .frame(width: 6, height: 6)
+                    Text(footerText)
+                        .font(.system(size: 10))
+                        .foregroundStyle(FocusTheme.textMuted)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+            }
+            .buttonStyle(.plain)
+
+            Spacer(minLength: 6)
+
+            Button(route == .timebox ? "Tasks" : "Timebox") {
+                navigate(to: route == .timebox ? .main : .timebox)
+            }
+            .buttonStyle(.plain)
+            .font(.system(size: 10, weight: .medium))
+            .foregroundStyle(FocusTheme.primary)
+
+            Text("·")
                 .font(.system(size: 10))
                 .foregroundStyle(FocusTheme.textMuted)
-                .lineLimit(1)
-                .truncationMode(.tail)
-            Spacer(minLength: 6)
+
             Button("Quit") { NSApp.terminate(nil) }
                 .buttonStyle(.plain)
                 .font(.system(size: 10, weight: .medium))
@@ -610,7 +821,7 @@ struct MenuBarView: View {
         case .connected:    return FocusTheme.successAccent
         case .syncing:      return FocusTheme.pauseAccent
         case .error:        return FocusTheme.errorAccent
-        case .disconnected: return FocusTheme.textMuted
+        case .disconnected: return FocusTheme.pauseAccent
         case .localOnly:    return FocusTheme.textMuted
         }
     }
@@ -640,29 +851,42 @@ struct MenuBarView: View {
         let total = max(0, seconds)
         return String(format: "%02d:%02d", total / 60, total % 60)
     }
+
+    private static func advanceLabel(_ nextDate: Date?) -> String {
+        guard let nextDate else { return "Advanced to Tomorrow" }
+        let cal = Calendar.current
+        if cal.isDateInTomorrow(nextDate) { return "Advanced to Tomorrow" }
+        let formatted = nextDate.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+        return "Advanced to \(formatted)"
+    }
 }
 
 // MARK: - Task row
 
 private struct TaskRow: View {
     let task: TaskModel
+    let subtaskCounts: (done: Int, total: Int)?
     let isActive: Bool
     let isSelected: Bool
     let onSelect: () -> Void
+    let onOpenDetail: () -> Void
     let onFocus: () -> Void
     let onToggle: () -> Void
     let onDelete: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
 
     private var isDone: Bool { task.status == "done" }
-    private var showPlay: Bool { (hovering || isActive || isSelected) && !isDone }
+    private var showActions: Bool { hovering || isActive || isSelected }
     private var highlighted: Bool { isActive || isSelected }
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 4) {
             Button(action: onToggle) {
                 FocusCheckbox(isDone: isDone)
+                    .frame(width: 26, height: 26)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help(isDone ? "Mark as not done" : "Mark as done")
@@ -683,25 +907,44 @@ private struct TaskRow: View {
             }
             Spacer(minLength: 4)
 
-            Button(action: onFocus) {
-                Image(systemName: "play.fill")
-                    .font(.system(size: 8.5, weight: .bold))
-                    .frame(width: 22, height: 22)
-                    .background(
-                        RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .fill(FocusTheme.primaryContainer)
-                    )
-                    .foregroundStyle(FocusTheme.primary)
+            HStack(spacing: 4) {
+                Button(action: onOpenDetail) {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .frame(width: 22, height: 22)
+                        .background(
+                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                .fill(FocusTheme.surfaceSubtle)
+                        )
+                        .foregroundStyle(FocusTheme.textMuted)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Edit task details")
+                .help("Edit title, notes, subtasks and Pomodoro length")
+
+                if !isDone {
+                    Button(action: onFocus) {
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 8.5, weight: .bold))
+                            .frame(width: 22, height: 22)
+                            .background(
+                                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                    .fill(FocusTheme.primaryContainer)
+                            )
+                            .foregroundStyle(FocusTheme.primary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Start focus on \(task.title)")
+                    .help("Start a focus session on this task")
+                }
             }
-            .buttonStyle(.plain)
-            .opacity(showPlay ? 1 : 0)
-            .allowsHitTesting(showPlay)
-            .animation(.easeOut(duration: 0.14), value: hovering)
-            .help("Start a focus session on this task")
+            .opacity(showActions ? 1 : 0)
+            .allowsHitTesting(showActions)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: hovering)
         }
-        .padding(.leading, 14)
+        .padding(.leading, 9)
         .padding(.trailing, 10)
-        .padding(.vertical, 7)
+        .padding(.vertical, 5)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(highlighted ? FocusTheme.primaryContainer.opacity(isActive ? 0.7 : 0.35) : Color.clear)
         .overlay(alignment: .leading) {
@@ -714,12 +957,17 @@ private struct TaskRow: View {
         }
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
+        .onTapGesture(count: 2) { onOpenDetail() }
         .onTapGesture(perform: onSelect)
         .contextMenu {
             Button(action: onFocus) {
                 Label("Start focus", systemImage: "play.fill")
             }
             .disabled(isDone)
+            Button(action: onOpenDetail) {
+                Label("Edit details…", systemImage: "square.and.pencil")
+            }
+            Divider()
             Button(role: .destructive, action: onDelete) {
                 Label("Delete task", systemImage: "trash")
             }
@@ -728,13 +976,16 @@ private struct TaskRow: View {
 
     private var detailText: String? {
         var parts: [String] = []
-        let repeatLabel = RepeatMenu.label(for: task.repeatRule)
+        let repeatLabel = RepeatChip.label(for: task.repeatRule)
         if !repeatLabel.isEmpty { parts.append(repeatLabel) }
         if let startMin = task.timeboxStartMin {
             parts.append(String(format: "%d:%02d", startMin / 60, startMin % 60)
-                + (task.timeboxDurationMin.map { " · \($0) min" } ?? ""))
+                + (task.timeboxDurationMin.map { " · \($0)m" } ?? ""))
         }
-        if !task.notes.isEmpty { parts.append(task.notes) }
+        if let subtaskCounts, subtaskCounts.total > 0 {
+            parts.append("\(subtaskCounts.done)/\(subtaskCounts.total)")
+        }
+        if !task.notes.isEmpty { parts.append(task.notes.replacingOccurrences(of: "\n", with: " ")) }
         if parts.isEmpty, let day = task.scheduledDate {
             parts.append(day.formatted(date: .abbreviated, time: .omitted))
         }
@@ -742,11 +993,460 @@ private struct TaskRow: View {
     }
 }
 
+// MARK: - Task Detail Subview (inside 360 pt popover)
+
+private struct TaskDetailPopoverView: View {
+    @EnvironmentObject var service: FocusCoreService
+
+    let taskId: UUID
+    let onBack: () -> Void
+    let onDelete: (TaskModel) -> Void
+    let onToast: (String) -> Void
+    let onOpenTimebox: () -> Void
+
+    @State private var title: String = ""
+    @State private var notes: String = ""
+    @State private var repeatRule: String = "none"
+    @State private var durationSec: Int = 25 * 60
+    @State private var newSubtaskTitle: String = ""
+
+    private var task: TaskModel? {
+        service.tasks.first { $0.id == taskId && $0.deletedAt == nil }
+    }
+
+    private var subtasks: [TaskModel] {
+        service.tasks
+            .filter { $0.deletedAt == nil && $0.parentId == taskId }
+            .sorted { ($0.status == "done" ? 1 : 0, $0.sortOrder, $0.title) < ($1.status == "done" ? 1 : 0, $1.sortOrder, $1.title) }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    Button {
+                        onBack()
+                    } label: {
+                        Label("Back", systemImage: "chevron.left")
+                    }
+                    .buttonStyle(FocusSecondaryButtonStyle())
+
+                    Spacer()
+
+                    if let task, task.status != "done" {
+                        Button("Complete") {
+                            Task {
+                                let next = await service.setDone(task: task, done: true)
+                                if task.repeatRule != "none" {
+                                    onToast(next.map {
+                                        Calendar.current.isDateInTomorrow($0)
+                                            ? "Advanced to Tomorrow"
+                                            : "Advanced to \($0.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))"
+                                    } ?? "Advanced to Tomorrow")
+                                } else {
+                                    onToast("Completed.")
+                                }
+                            }
+                        }
+                        .buttonStyle(FocusSecondaryButtonStyle())
+                    }
+
+                    if let task {
+                        Button {
+                            onDelete(task)
+                        } label: {
+                            Image(systemName: "trash")
+                                .foregroundStyle(FocusTheme.errorAccent)
+                        }
+                        .buttonStyle(FocusSecondaryButtonStyle())
+                        .accessibilityLabel("Delete task")
+                    }
+                }
+
+                if let task {
+                    // Pomodoro length & primary Start action
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("POMODORO")
+                                .font(.system(size: 10, weight: .semibold))
+                                .tracking(0.6)
+                                .foregroundStyle(FocusTheme.textMuted)
+                            Spacer()
+                            let loggedMin = service.taskFocusedSeconds(task.id) / 60
+                            if loggedMin > 0 {
+                                Text("\(loggedMin)m logged")
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(FocusTheme.textMuted)
+                                    .monospacedDigit()
+                            }
+                        }
+                        HStack(spacing: 6) {
+                            ForEach([15, 25, 45, 60], id: \.self) { mins in
+                                let sec = mins * 60
+                                Button {
+                                    durationSec = sec
+                                    service.setDurationSec(sec, for: task.id)
+                                } label: {
+                                    Text("\(mins)m")
+                                        .font(.system(size: 11, weight: .medium))
+                                        .foregroundStyle(durationSec == sec ? FocusTheme.onPrimaryContainer : FocusTheme.textMuted)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 4)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                                .fill(durationSec == sec ? FocusTheme.primaryContainer : FocusTheme.surfaceSubtle)
+                                        )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            Spacer()
+                        }
+                        Button {
+                            Task {
+                                await saveChanges(silent: true)
+                                service.startTimer(taskId: task.id, mode: .pomodoro, totalSeconds: durationSec)
+                                onBack()
+                            }
+                        } label: {
+                            Text("Start \(durationSec / 60)m focus")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(FocusPrimaryButtonStyle())
+                        .disabled(task.status == "done")
+                    }
+                    .padding(11)
+                    .background(
+                        RoundedRectangle(cornerRadius: FocusTheme.cardRadius, style: .continuous)
+                            .fill(FocusTheme.surface)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: FocusTheme.cardRadius, style: .continuous)
+                            .strokeBorder(FocusTheme.outline, lineWidth: 1)
+                    )
+
+                    // Repeat rule
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Repeat")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(FocusTheme.textMuted)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                ForEach(RepeatChip.options, id: \.self) { rule in
+                                    Button {
+                                        repeatRule = rule
+                                    } label: {
+                                        Text(rule == "none" ? "No repeat" : RepeatChip.compactLabel(for: rule))
+                                            .font(.system(size: 10.5, weight: .medium))
+                                            .foregroundStyle(repeatRule == rule ? FocusTheme.onPrimaryContainer : FocusTheme.textMuted)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 4)
+                                            .background(
+                                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                                    .fill(repeatRule == rule ? FocusTheme.primaryContainer : FocusTheme.surfaceSubtle)
+                                            )
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                    }
+
+                    // Title & Notes
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Title")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(FocusTheme.textMuted)
+                        TextField("Task title", text: $title)
+                            .focusField()
+
+                        Text("Notes")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(FocusTheme.textMuted)
+                            .padding(.top, 2)
+                        TextEditor(text: $notes)
+                            .font(.system(size: 12))
+                            .scrollContentBackground(.hidden)
+                            .foregroundStyle(FocusTheme.text)
+                            .padding(6)
+                            .frame(minHeight: 68, maxHeight: 96)
+                            .background(
+                                RoundedRectangle(cornerRadius: FocusTheme.fieldRadius, style: .continuous)
+                                    .fill(FocusTheme.surface)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: FocusTheme.fieldRadius, style: .continuous)
+                                    .strokeBorder(FocusTheme.outline, lineWidth: 1)
+                            )
+                    }
+
+                    // Timebox line
+                    HStack {
+                        if let start = task.timeboxStartMin {
+                            Text("Timebox: \(String(format: "%02d:%02d", start / 60, start % 60)) · \(task.timeboxDurationMin ?? 30)m")
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(FocusTheme.textMuted)
+                            Spacer()
+                            Button("Clear") {
+                                Task {
+                                    await service.setTimebox(taskId: task.id, startMin: -1)
+                                    onToast("Timebox cleared.")
+                                }
+                            }
+                            .buttonStyle(FocusSecondaryButtonStyle())
+                        } else {
+                            Text("Not timeboxed")
+                                .font(.system(size: 11))
+                                .foregroundStyle(FocusTheme.textMuted)
+                            Spacer()
+                            Button("Schedule") { onOpenTimebox() }
+                                .buttonStyle(FocusSecondaryButtonStyle())
+                        }
+                    }
+
+                    // Subtasks
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("Subtasks")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(FocusTheme.textMuted)
+                            Spacer()
+                            if !subtasks.isEmpty {
+                                Text("\(subtasks.filter { $0.status == "done" }.count)/\(subtasks.count)")
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(FocusTheme.textMuted)
+                            }
+                        }
+
+                        VStack(spacing: 4) {
+                            ForEach(subtasks) { sub in
+                                HStack(spacing: 6) {
+                                    Button {
+                                        Task { await service.setDone(task: sub, done: sub.status != "done") }
+                                    } label: {
+                                        FocusCheckbox(isDone: sub.status == "done")
+                                            .frame(width: 22, height: 22)
+                                            .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+
+                                    Text(sub.title)
+                                        .font(.system(size: 12))
+                                        .strikethrough(sub.status == "done")
+                                        .foregroundStyle(sub.status == "done" ? FocusTheme.textMuted : FocusTheme.text)
+                                        .lineLimit(1)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                                    Button {
+                                        Task { await service.deleteTask(task: sub) }
+                                    } label: {
+                                        Image(systemName: "xmark")
+                                            .font(.system(size: 9, weight: .semibold))
+                                            .foregroundStyle(FocusTheme.textMuted)
+                                            .frame(width: 20, height: 20)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("Remove subtask")
+                                }
+                            }
+
+                            HStack(spacing: 6) {
+                                TextField("Add a subtask", text: $newSubtaskTitle)
+                                    .focusField()
+                                    .onSubmit { addSubtask() }
+                                Button("Add") { addSubtask() }
+                                    .buttonStyle(FocusSecondaryButtonStyle())
+                                    .disabled(newSubtaskTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            }
+                        }
+                    }
+
+                    Button {
+                        Task { await saveChanges(silent: false) }
+                    } label: {
+                        Text("Save changes")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(FocusPrimaryButtonStyle())
+                } else {
+                    Text("Task not found.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(FocusTheme.textMuted)
+                }
+            }
+            .padding(14)
+        }
+        .scrollIndicators(.never)
+        .onAppear { syncFieldsFromTask() }
+        .onChange(of: taskId) { _ in syncFieldsFromTask() }
+    }
+
+    private func syncFieldsFromTask() {
+        guard let task else { return }
+        title = task.title
+        notes = task.notes
+        repeatRule = task.repeatRule
+        durationSec = service.durationSec(for: task.id)
+    }
+
+    private func addSubtask() {
+        let trimmed = newSubtaskTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        newSubtaskTitle = ""
+        Task { await service.quickAddSubtask(parentId: taskId, title: trimmed) }
+    }
+
+    private func saveChanges(silent: Bool) async {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        await service.updateTaskFields(id: taskId, title: trimmed, notes: notes, repeatRule: repeatRule)
+        service.setDurationSec(durationSec, for: taskId)
+        if !silent { onToast("Saved changes.") }
+    }
+}
+
+// MARK: - Timebox Subview (06:00–23:00, 30-minute slots)
+
+private struct TimeboxPopoverView: View {
+    @EnvironmentObject var service: FocusCoreService
+
+    let onBack: () -> Void
+    let onToast: (String) -> Void
+
+    private var openTasks: [TaskModel] {
+        service.tasks
+            .filter { $0.deletedAt == nil && $0.parentId == nil && $0.status != "done" }
+            .sorted { ($0.sortOrder, $0.title.lowercased()) < ($1.sortOrder, $1.title.lowercased()) }
+    }
+
+    private var scheduledToday: [TaskModel] {
+        let cal = Calendar.current
+        return service.tasks.filter {
+            guard $0.deletedAt == nil && $0.parentId == nil && $0.timeboxStartMin != nil else { return false }
+            guard let day = $0.scheduledDate else { return true }
+            return cal.isDateInToday(day)
+        }
+    }
+
+    private var nowMinutes: Int {
+        let comps = Calendar.current.dateComponents([.hour, .minute], from: Date())
+        return (comps.hour ?? 0) * 60 + (comps.minute ?? 0)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Button {
+                    onBack()
+                } label: {
+                    Label("Back", systemImage: "chevron.left")
+                }
+                .buttonStyle(FocusSecondaryButtonStyle())
+
+                Spacer()
+
+                Text("06:00–23:00")
+                    .font(.system(size: 10.5, design: .monospaced))
+                    .foregroundStyle(FocusTheme.textMuted)
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Timebox")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(FocusTheme.text)
+                Text("30-minute blocks · Tap a slot to assign")
+                    .font(.system(size: 11))
+                    .foregroundStyle(FocusTheme.textMuted)
+            }
+
+            ScrollView {
+                VStack(spacing: 4) {
+                    ForEach(Array(stride(from: 6 * 60, through: 23 * 60, by: 30)), id: \.self) { slotMin in
+                        let isNow = nowMinutes >= slotMin && nowMinutes < slotMin + 30
+                        let owner = scheduledToday.first { $0.timeboxStartMin == slotMin }
+                        Menu {
+                            if let owner {
+                                Button("Clear “\(owner.title)”") {
+                                    Task {
+                                        await service.setTimebox(taskId: owner.id, startMin: -1)
+                                        onToast("Cleared \(slotLabel(slotMin)).")
+                                    }
+                                }
+                                Divider()
+                            }
+                            if openTasks.isEmpty {
+                                Button("Add a task first to assign") {}
+                                    .disabled(true)
+                            } else {
+                                ForEach(openTasks.prefix(12)) { task in
+                                    Button(task.title) {
+                                        Task {
+                                            await service.setTimebox(taskId: task.id, startMin: slotMin, durationMin: 30)
+                                            onToast("Scheduled at \(slotLabel(slotMin)).")
+                                        }
+                                    }
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 8) {
+                                Text(slotLabel(slotMin))
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .foregroundStyle(isNow ? FocusTheme.onPrimaryContainer : FocusTheme.textMuted)
+                                    .frame(width: 40, alignment: .leading)
+
+                                Circle()
+                                    .fill(isNow ? FocusTheme.primary : FocusTheme.outline)
+                                    .frame(width: 6, height: 6)
+
+                                Text(owner?.title ?? "Free")
+                                    .font(.system(size: 12, weight: owner != nil ? .medium : .regular))
+                                    .foregroundStyle(
+                                        isNow ? FocusTheme.onPrimaryContainer
+                                            : owner != nil ? FocusTheme.text : FocusTheme.textMuted
+                                    )
+                                    .lineLimit(1)
+
+                                Spacer()
+
+                                Text(isNow ? "Now · 30m" : (owner != nil ? "30m" : ""))
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(isNow ? FocusTheme.onPrimaryContainer : FocusTheme.textMuted)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 8)
+                            .background(
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .fill(isNow ? FocusTheme.primaryContainer : (owner != nil ? FocusTheme.surface : Color.clear))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .strokeBorder(
+                                        isNow ? FocusTheme.primary.opacity(0.5)
+                                            : (owner != nil ? FocusTheme.outline : Color.clear),
+                                        lineWidth: 1
+                                    )
+                            )
+                            .contentShape(Rectangle())
+                        }
+                        .menuStyle(.borderlessButton)
+                        .menuIndicator(.hidden)
+                    }
+                }
+            }
+            .scrollIndicators(.never)
+        }
+        .padding(14)
+    }
+
+    private func slotLabel(_ min: Int) -> String {
+        String(format: "%02d:%02d", min / 60, min % 60)
+    }
+}
+
 // MARK: - Recurrence picker
 
-/// Compact repeat chip used by inline quick add. The first option reads
-/// "Once" so capture stays short; the menu spells everything out.
-private struct RepeatMenu: View {
+/// Compact repeat chip used by inline quick add. Tapping cycles through rules
+/// one-handedly; right-click opens the full menu.
+private struct RepeatChip: View {
     @Binding var selected: String
 
     static let options = ["none", "daily", "weekdays", "weekly", "monthly"]
@@ -766,19 +1466,9 @@ private struct RepeatMenu: View {
     }
 
     var body: some View {
-        Menu {
-            ForEach(Self.options, id: \.self) { rule in
-                Button {
-                    selected = rule
-                } label: {
-                    if selected == rule {
-                        Label(rule == "none" ? "No repeat" : String(Self.label(for: rule).dropFirst(2)),
-                              systemImage: "checkmark")
-                    } else {
-                        Text(rule == "none" ? "No repeat" : String(Self.label(for: rule).dropFirst(2)))
-                    }
-                }
-            }
+        Button {
+            let idx = Self.options.firstIndex(of: selected) ?? 0
+            selected = Self.options[(idx + 1) % Self.options.count]
         } label: {
             HStack(spacing: 3) {
                 Image(systemName: "repeat")
@@ -786,16 +1476,25 @@ private struct RepeatMenu: View {
                 Text(Self.compactLabel(for: selected))
                     .font(.system(size: 10, weight: .medium))
             }
-            .foregroundStyle(selected == "none" ? FocusTheme.textMuted : FocusTheme.primary)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 3)
+            .foregroundStyle(selected == "none" ? FocusTheme.textMuted : FocusTheme.onPrimaryContainer)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3.5)
             .background(
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(FocusTheme.surfaceSubtle)
+                    .fill(selected == "none" ? FocusTheme.surfaceSubtle : FocusTheme.primaryContainer)
             )
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
+        .buttonStyle(.plain)
+        .contextMenu {
+            ForEach(Self.options, id: \.self) { rule in
+                Button {
+                    selected = rule
+                } label: {
+                    Text(rule == "none" ? "No repeat" : Self.compactLabel(for: rule))
+                }
+            }
+        }
+        .accessibilityLabel("Repeat rule: \(Self.compactLabel(for: selected)). Click to cycle.")
+        .help("Repeat: \(Self.compactLabel(for: selected)). Click to cycle.")
     }
 }

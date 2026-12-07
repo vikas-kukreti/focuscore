@@ -146,11 +146,21 @@ public final class NotificationManager: NSObject, UNUserNotificationCenterDelega
         let taskId = (response.notification.request.content.userInfo["taskId"] as? String)
             .flatMap { UUID(uuidString: $0) }
 
-        // TODO: forward actions to FocusCoreService:
-        // start-break / extend-5m / mark-done (pomodoro-complete)
-        // snooze-5m / view-task (timebox-start)
-        _ = action
-        _ = taskId
+        Swift.Task { @MainActor in
+            let service = FocusCoreService.shared
+            switch action {
+            case "mark-done":
+                if let taskId, let task = service.tasks.first(where: { $0.id == taskId }) {
+                    _ = await service.setDone(task: task, done: true)
+                }
+            case "extend-5m":
+                service.startTimer(taskId: taskId, mode: .pomodoro, totalSeconds: 5 * 60)
+            case "view-task":
+                PopoverCoordinator.shared.openQuickAdd()
+            default:
+                break
+            }
+        }
 
         completionHandler()
     }

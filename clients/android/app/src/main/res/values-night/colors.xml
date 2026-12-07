@@ -1,7 +1,7 @@
 <resources>
-    <color name="focuscore_primary">#C2C1FF</color>
-    <color name="focuscore_background">#111218</color>
-    <color name="focuscore_surface">#18191F</color>
-    <color name="focuscore_on_background">#E5E2EA</color>
-    <color name="focuscore_on_surface_variant">#C8C6D0</color>
+    <color name="focuscore_primary">#8B9FD9</color>
+    <color name="focuscore_background">#0C0D10</color>
+    <color name="focuscore_surface">#15171C</color>
+    <color name="focuscore_on_background">#F4F5F7</color>
+    <color name="focuscore_on_surface_variant">#989DA8</color>
 </resources>
