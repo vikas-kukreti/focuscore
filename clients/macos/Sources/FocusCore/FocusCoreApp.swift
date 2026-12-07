@@ -52,21 +52,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 && !flags.contains(.shift)
             guard isBareSpace else { return event }
 
-            return MainActor.assumeIsolated {
-                if NSApp.keyWindow?.firstResponder is NSText { return event }
+            let shouldToggle = MainActor.assumeIsolated { () -> Bool in
+                if NSApp.keyWindow?.firstResponder is NSText { return false }
 
                 let service = FocusCoreService.shared
                 switch service.timerState.kind {
                 case .running:
                     service.pauseTimer()
-                    return nil
+                    return true
                 case .paused:
                     service.resumeTimer()
-                    return nil
+                    return true
                 default:
-                    return event
+                    return false
                 }
             }
+            return shouldToggle ? nil : event
         }
     }
 
