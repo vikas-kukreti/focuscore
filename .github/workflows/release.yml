@@ -40,3 +40,64 @@ jobs:
           prerelease: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  server-release:
+    name: Build and Upload Sync Server Assets
+    runs-on: ubuntu-latest
+    needs: release
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27"
+          cache: true
+      - name: Run sync server tests
+        working-directory: server
+        run: go test ./... -v
+      - name: Cross-compile fcs binaries and generate checksums
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          LDFLAGS="-s -w -X main.version=${VERSION}"
+          build_target() {
+            local goos="$1" goarch="$2" out="$3"
+            echo "Building ${out} (${goos}/${goarch}, version=${VERSION})..."
+            (
+              cd server
+              CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" \
+                go build -trimpath -ldflags "$LDFLAGS" -o "../dist/${out}" .
+            )
+          }
+          build_target linux   amd64 fcs-linux-amd64
+          build_target linux   arm64 fcs-linux-arm64
+          build_target windows amd64 fcs-windows-amd64.exe
+          build_target darwin  amd64 fcs-darwin-amd64
+          build_target darwin  arm64 fcs-darwin-arm64
+
+          cp install-server.sh dist/install-server.sh
+          cp install-server.ps1 dist/install-server.ps1
+          chmod +x dist/install-server.sh
+
+          (
+            cd dist
+            sha256sum \
+              fcs-linux-amd64 \
+              fcs-linux-arm64 \
+              fcs-windows-amd64.exe \
+              fcs-darwin-amd64 \
+              fcs-darwin-arm64 \
+              install-server.sh \
+              install-server.ps1 > focuscore-server-SHA256SUMS
+          )
+          ls -lh dist/
+          cat dist/focuscore-server-SHA256SUMS
+      - name: Upload server assets to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release upload "$GITHUB_REF_NAME" dist/* \
+            --clobber \
+            --repo "$GITHUB_REPOSITORY"

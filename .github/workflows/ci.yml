@@ -33,6 +33,17 @@ jobs:
           cache: true
       - run: go test ./... -v
         working-directory: server
+      - name: Cross-compile server binaries and check installer syntax
+        run: |
+          set -euo pipefail
+          bash -n install-server.sh
+          for target in "linux/amd64" "linux/arm64" "windows/amd64" "darwin/amd64" "darwin/arm64"; do
+            goos="${target%/*}"
+            goarch="${target#*/}"
+            ext=""
+            if [ "$goos" = "windows" ]; then ext=".exe"; fi
+            (cd server && CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" go build -trimpath -ldflags "-s -w -X main.version=ci" -o "/tmp/fcs-${goos}-${goarch}${ext}" .)
+          done
 
   rust-test:
     name: Rust core tests
@@ -49,4 +60,4 @@ jobs:
       - uses: actions/checkout@v7
       - run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq sqlite3 >/dev/null 2>&1
-          sqlite3 :memory: < schema.sql && echo "SCHEMA_OK"
+          sqlite3 :memory: < server/schema.sql && echo "SCHEMA_OK"

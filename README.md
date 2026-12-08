@@ -54,15 +54,15 @@ See `.github/workflows/`. Releases attach platform artifacts; download from the
 
 ## Download
 
-Latest release: **v0.3.10**
+Latest release: **v0.3.11**
 
 | Platform | Download |
 |---|---|
-| Android (7.0+) | [FocusCore-0.3.10-release.apk](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.10/FocusCore-0.3.10-release.apk) |
-| Windows x64 | [FocusCore-0.3.10-windows-x64.exe](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.10/FocusCore-0.3.10-windows-x64.exe) |
-| macOS 13+ (universal) | [FocusCore-0.3.10-macos.dmg](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.10/FocusCore-0.3.10-macos.dmg) |
+| Android (7.0+) | [FocusCore-0.3.11-release.apk](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.11/FocusCore-0.3.11-release.apk) |
+| Windows x64 | [FocusCore-0.3.11-windows-x64.exe](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.11/FocusCore-0.3.11-windows-x64.exe) |
+| macOS 13+ (universal) | [FocusCore-0.3.11-macos.dmg](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.11/FocusCore-0.3.11-macos.dmg) |
 
-Checksums are listed in the [release notes](https://github.com/vikas-kukreti/focuscore/releases/tag/v0.3.10).
+Checksums are listed in the [release notes](https://github.com/vikas-kukreti/focuscore/releases/tag/v0.3.11).
 
 ### Windows prerequisites
 
@@ -72,6 +72,91 @@ once before launching it on a clean PC. There is no Windows App SDK, ONNX, or
 DirectML requirement. Most Windows 10 and 11 development machines already have
 the .NET Desktop Runtime; without it Windows shows the standard install prompt
 instead of starting.
+
+## Sync Server
+
+FocusCore works completely locally without a server. If you want cross-device
+task and live timer/break sync, install the standalone `fcs` sync server on any
+machine on your home network or tailnet (no root or admin privileges required).
+
+### Install
+
+**Linux / WSL / macOS:**
+
+```bash
+curl -fsSL https://github.com/vikas-kukreti/focuscore/releases/latest/download/install-server.sh | bash
+```
+
+**Windows (PowerShell):**
+
+```powershell
+irm https://github.com/vikas-kukreti/focuscore/releases/latest/download/install-server.ps1 | iex
+```
+
+Both installers verify the binary against `focuscore-server-SHA256SUMS`, install
+`fcs` to a user-local directory (`~/.local/bin/fcs` or `%LOCALAPPDATA%\FocusCore\bin\fcs.exe`),
+generate a random Bearer token, configure login autostart, and start the server.
+
+To inspect an installer before running it:
+
+```bash
+curl -fsSLO https://github.com/vikas-kukreti/focuscore/releases/latest/download/install-server.sh
+less install-server.sh
+bash install-server.sh
+```
+
+```powershell
+Invoke-WebRequest https://github.com/vikas-kukreti/focuscore/releases/latest/download/install-server.ps1 -OutFile install-server.ps1
+Get-Content .\install-server.ps1
+.\install-server.ps1
+```
+
+Installer flags:
+- Linux/WSL/macOS: `--no-autostart`, `--bind <addr>`, `--version <tag>`, `--help` (when piping to `bash`, pass flags after `bash -s -- ...`).
+- Windows: `-NoAutostart`, `-Bind <addr>`, `-Version <tag>`, `-Help`.
+
+### Management commands
+
+| Command | Purpose |
+|---|---|
+| `fcs install` | Create config/data dirs, generate token if absent, optionally enable autostart, and start |
+| `fcs start` | Start the sync server in the background (pass `--foreground` to stay attached) |
+| `fcs stop` | Stop the background server cleanly and remove its PID file |
+| `fcs restart` | Stop and start the server |
+| `fcs status` | Show running state, bind address, LAN URL(s), token, paths, autostart state, and version |
+| `fcs serve` | Run the HTTP sync server in the foreground |
+| `fcs autostart [on\|off\|status]` | Enable (default), disable, or inspect login autostart |
+| `fcs update` | Check latest GitHub release, verify SHA-256, and update `fcs` in place |
+| `fcs uninstall` | Stop server, remove autostart and binary (`--purge` also deletes config, DB, and logs) |
+| `fcs version` / `fcs help` | Print version or command help |
+
+### Config and data locations
+
+| Platform | Config (`server.json`) | Database & PID | Logs (`server.log`) |
+|---|---|---|---|
+| Linux / WSL | `~/.config/focuscore/server.json` | `~/.local/share/focuscore/` | `~/.local/state/focuscore/server.log` |
+| macOS | `~/Library/Application Support/FocusCore/server.json` | `~/Library/Application Support/FocusCore/` | `~/Library/Logs/FocusCore/server.log` |
+| Windows | `%LOCALAPPDATA%\FocusCore\server.json` | `%LOCALAPPDATA%\FocusCore\` | `%LOCALAPPDATA%\FocusCore\server.log` |
+
+Config files are created with `0600` permissions on Unix. Environment variables
+`FOCUSCORE_ADDR`, `FOCUSCORE_DB`, and `SYNC_AUTH_TOKEN` override `server.json`
+when set. On Linux/WSL without systemd (for example, WSL2 before systemd is
+enabled), `fcs autostart` exits with a message while `fcs start` / `fcs stop`
+continue to work manually.
+
+### Connect your clients
+
+Run `fcs status` to read your **LAN URL** (default port `8080`) and **Auth token**, then:
+
+- **Android:** Open **Settings → Cross-device sync**, enter **Server URL** and **Bearer token**, tap **Save**, then **Sync now**.
+- **macOS:** Open **Settings**, enter **Server URL** and **Access token**, click **Save**, then **Sync Now**.
+- **Windows:** Open **Settings → Cross-device sync**, enter **Server URL** and **Bearer token**, click **Save**, then **Sync now**.
+
+### Network and security guidance
+
+- **Local network (LAN):** By default `fcs` binds `0.0.0.0:8080` over plain HTTP and requires a generated 256-bit Bearer token (`fcs` refuses to bind a non-loopback address with an empty token). On Windows, allow the Windows Defender Firewall prompt for Private networks if prompted.
+- **Public internet / remote access:** Do **not** port-forward raw HTTP port `8080` directly to the internet. Use [Tailscale](https://tailscale.com/) (recommended) or put `fcs` behind an HTTPS reverse proxy (Caddy, Nginx, Cloudflare Tunnel) bound to `127.0.0.1:8080`.
+- **Keep tokens out of shell history:** Read your token from `fcs status` instead of passing secrets inline in interactive shell commands.
 
 ## Design
 

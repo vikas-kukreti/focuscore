@@ -9,9 +9,9 @@
     <AssemblyName>FocusCore</AssemblyName>
     <RootNamespace>FocusCore.WinForms</RootNamespace>
     <ApplicationIcon>FocusCore.ico</ApplicationIcon>
-    <Version>0.3.10</Version>
-    <FileVersion>0.3.10.0</FileVersion>
-    <AssemblyVersion>0.3.10.0</AssemblyVersion>
+    <Version>0.3.11</Version>
+    <FileVersion>0.3.11.0</FileVersion>
+    <AssemblyVersion>0.3.11.0</AssemblyVersion>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>false</SelfContained>
     <PublishSelfContained>false</PublishSelfContained>

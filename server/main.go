@@ -1,507 +1,692 @@
-// FocusCore sync server — single static Go binary.
-//
-// Endpoints:
-//   GET  /health          health check
-//   POST /sync            delta sync (LWW conflict resolution, soft deletes)
-//
-// Auth: static Bearer token from the SYNC_AUTH_TOKEN environment variable.
-//
-// Storage: SQLite via modernc.org/sqlite (pure Go, CGO-free). Schema is the
-// shared repo-root schema.sql so there is a single source of truth.
-
 package main
 
 import (
-	"database/sql"
-	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
-	"log"
-	"net/http"
+	"io"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
-
-	_ "modernc.org/sqlite"
+	"time"
 )
 
-const (
-	healthPath = "/health"
-	syncPath   = "/sync"
-	timerPath  = "/timer"
-	schemaPath = "../schema.sql"
-)
-
-type server struct {
-	db   *sql.DB
-	token string
-}
-
-// ----- request / response types -----
-
-type syncRequest struct {
-	LastSync    int64         `json:"last_sync"`
-	Tasks       []taskRow     `json:"tasks,omitempty"`
-	TimeEntries []timeEntryRow `json:"time_entries,omitempty"`
-}
-
-type syncResponse struct {
-	Tasks       []taskRow     `json:"tasks"`
-	TimeEntries []timeEntryRow `json:"time_entries"`
-}
-
-type taskRow struct {
-	ID                 string  `json:"id"`
-	ParentID           *string `json:"parent_id,omitempty"`
-	Title              string  `json:"title"`
-	Notes              string  `json:"notes"`
-	Status             string  `json:"status"`
-	ScheduledDate      *string `json:"scheduled_date,omitempty"`
-	TimeboxStartMin    *int    `json:"timebox_start_min,omitempty"`
-	TimeboxDurationMin *int    `json:"timebox_duration_min,omitempty"`
-	ReminderEnabled    int     `json:"reminder_enabled"`
-	SortOrder          int     `json:"sort_order"`
-	RepeatRule         string  `json:"repeat_rule"`
-	CreatedAt          int64   `json:"created_at"`
-	UpdatedAt          int64   `json:"updated_at"`
-	DeletedAt          *int64  `json:"deleted_at,omitempty"`
-	IsDirty            int     `json:"is_dirty"`
-}
-
-type timeEntryRow struct {
-	ID         string  `json:"id"`
-	TaskID     string  `json:"task_id"`
-	Mode       string  `json:"mode"`
-	StartedAt  int64   `json:"started_at"`
-	EndedAt    int64   `json:"ended_at"`
-	DurationSec int    `json:"duration_sec"`
-	CreatedAt  int64   `json:"created_at"`
-	UpdatedAt  int64   `json:"updated_at"`
-	DeletedAt  *int64  `json:"deleted_at,omitempty"`
-	IsDirty    int     `json:"is_dirty"`
-}
-
-// Live timer/break state shared by every device for one account.
-type timerRow struct {
-	Kind              string  `json:"kind"`
-	TaskID            *string `json:"task_id"`
-	TaskTitle         string  `json:"task_title"`
-	Mode              string  `json:"mode"`
-	Phase             string  `json:"phase"`
-	TotalSec          int     `json:"total_sec"`
-	StartedAt         *int64  `json:"started_at"`
-	PausedAt          *int64  `json:"paused_at"`
-	PausedDurationSec int     `json:"paused_duration_sec"`
-	RemainingSec      int     `json:"remaining_sec"`
-	BreakLengthSec    int     `json:"break_length_sec"`
-	UpdatedAt         int64   `json:"updated_at"`
-}
-
-func idleTimer() timerRow {
-	return timerRow{
-		Kind:           "idle",
-		Mode:           "pomodoro",
-		Phase:          "work",
-		TotalSec:       25 * 60,
-		RemainingSec:   25 * 60,
-		BreakLengthSec: 5 * 60,
-	}
-}
-
-// ----- helpers -----
-
-func nullString(s *string) sql.NullString {
-	if s == nil {
-		return sql.NullString{Valid: false}
-	}
-	return sql.NullString{String: *s, Valid: true}
-}
-
-func nullInt64(i *int64) sql.NullInt64 {
-	if i == nil {
-		return sql.NullInt64{Valid: false}
-	}
-	return sql.NullInt64{Int64: *i, Valid: true}
-}
-
-func scanNullString(ns sql.NullString) *string {
-	if !ns.Valid {
-		return nil
-	}
-	return &ns.String
-}
-
-func scanNullInt64(ni sql.NullInt64) *int64 {
-	if !ni.Valid {
-		return nil
-	}
-	return &ni.Int64
-}
-
-func authOK(r *http.Request, token string) bool {
-	if token == "" {
-		// No token configured: allow local dev, but still require header presence.
-		return true
-	}
-	h := r.Header.Get("Authorization")
-	const bearer = "Bearer "
-	return strings.HasPrefix(h, bearer) && strings.TrimSpace(h[len(bearer):]) == token
-}
-
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
-}
-
-// ----- schema -----
-
-func applySchema(db *sql.DB) error {
-	data, err := os.ReadFile(schemaPath)
-	if err != nil {
-		return fmt.Errorf("read schema: %w", err)
-	}
-	_, err = db.Exec(string(data))
-	if err != nil {
-		return fmt.Errorf("apply schema: %w", err)
-	}
-	return nil
-}
-
-// ----- handlers -----
-
-func (s *server) health(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
-}
-
-func (s *server) sync(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	if !authOK(r, s.token) {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
-		return
-	}
-
-	var req syncRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
-		return
-	}
-
-	tx, err := s.db.Begin()
-	if err != nil {
-		http.Error(w, "begin tx", http.StatusInternalServerError)
-		return
-	}
-	defer tx.Rollback()
-
-	if err := pushTasks(tx, req.Tasks); err != nil {
-		http.Error(w, "push tasks: "+err.Error(), http.StatusInternalServerError)
-		return
-	}
-	if err := pushTimeEntries(tx, req.TimeEntries); err != nil {
-		http.Error(w, "push time entries: "+err.Error(), http.StatusInternalServerError)
-		return
-	}
-	if err := tx.Commit(); err != nil {
-		http.Error(w, "commit", http.StatusInternalServerError)
-		return
-	}
-
-	tasks, err := pullTasks(s.db, req.LastSync)
-	if err != nil {
-		http.Error(w, "pull tasks: "+err.Error(), http.StatusInternalServerError)
-		return
-	}
-	entries, err := pullTimeEntries(s.db, req.LastSync)
-	if err != nil {
-		http.Error(w, "pull time entries: "+err.Error(), http.StatusInternalServerError)
-		return
-	}
-
-	writeJSON(w, http.StatusOK, syncResponse{
-		Tasks:       tasks,
-		TimeEntries: entries,
-	})
-}
-
-// pushTasks applies client dirty rows using Last-Write-Wins (updated_at ms).
-func pushTasks(tx *sql.Tx, rows []taskRow) error {
-	for _, row := range rows {
-		var existing sql.NullInt64
-		err := tx.QueryRow(`SELECT updated_at FROM tasks WHERE id = ?`, row.ID).Scan(&existing)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-		if existing.Valid && existing.Int64 >= row.UpdatedAt {
-			// Server is newer or equal: keep server, clear dirty flag.
-			if _, err := tx.Exec(`UPDATE tasks SET is_dirty = 0 WHERE id = ?`, row.ID); err != nil {
-				return err
-			}
-			continue
-		}
-		if existing.Valid {
-			if _, err := tx.Exec(`
-				UPDATE tasks SET
-					parent_id = ?, title = ?, notes = ?, status = ?,
-					scheduled_date = ?, timebox_start_min = ?, timebox_duration_min = ?,
-					reminder_enabled = ?, sort_order = ?, repeat_rule = ?, created_at = ?,
-					updated_at = ?, deleted_at = ?, is_dirty = 0
-				WHERE id = ?`,
-				nullString(row.ParentID), row.Title, row.Notes, row.Status,
-				nullString(row.ScheduledDate), nullPtrInt(row.TimeboxStartMin), nullPtrInt(row.TimeboxDurationMin),
-				row.ReminderEnabled, row.SortOrder, row.RepeatRule, row.CreatedAt, row.UpdatedAt,
-				nullInt64(row.DeletedAt), row.ID); err != nil {
-				return err
-			}
-		} else {
-			if _, err := tx.Exec(`
-				INSERT INTO tasks
-				(id, parent_id, title, notes, status, scheduled_date, timebox_start_min,
-				 timebox_duration_min, reminder_enabled, sort_order, repeat_rule, created_at,
-				 updated_at, deleted_at, is_dirty)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
-				row.ID, nullString(row.ParentID), row.Title, row.Notes, row.Status,
-				nullString(row.ScheduledDate), nullPtrInt(row.TimeboxStartMin), nullPtrInt(row.TimeboxDurationMin),
-				row.ReminderEnabled, row.SortOrder, row.RepeatRule, row.CreatedAt, row.UpdatedAt,
-				nullInt64(row.DeletedAt)); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-func nullPtrInt(i *int) sql.NullInt64 {
-	if i == nil {
-		return sql.NullInt64{Valid: false}
-	}
-	return sql.NullInt64{Int64: int64(*i), Valid: true}
-}
-
-func pushTimeEntries(tx *sql.Tx, rows []timeEntryRow) error {
-	for _, row := range rows {
-		var existing sql.NullInt64
-		err := tx.QueryRow(`SELECT updated_at FROM time_entries WHERE id = ?`, row.ID).Scan(&existing)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-		if existing.Valid && existing.Int64 >= row.UpdatedAt {
-			if _, err := tx.Exec(`UPDATE time_entries SET is_dirty = 0 WHERE id = ?`, row.ID); err != nil {
-				return err
-			}
-			continue
-		}
-		if existing.Valid {
-			if _, err := tx.Exec(`
-				UPDATE time_entries SET
-					task_id = ?, mode = ?, started_at = ?, ended_at = ?, duration_sec = ?,
-					created_at = ?, updated_at = ?, deleted_at = ?, is_dirty = 0
-				WHERE id = ?`,
-				row.TaskID, row.Mode, row.StartedAt, row.EndedAt, row.DurationSec,
-				row.CreatedAt, row.UpdatedAt, nullInt64(row.DeletedAt), row.ID); err != nil {
-				return err
-			}
-		} else {
-			if _, err := tx.Exec(`
-				INSERT INTO time_entries
-				(id, task_id, mode, started_at, ended_at, duration_sec, created_at, updated_at, deleted_at, is_dirty)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
-				row.ID, row.TaskID, row.Mode, row.StartedAt, row.EndedAt, row.DurationSec,
-				row.CreatedAt, row.UpdatedAt, nullInt64(row.DeletedAt)); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-func pullTasks(db *sql.DB, lastSync int64) ([]taskRow, error) {
-	rows, err := db.Query(`
-		SELECT id, parent_id, title, notes, status, scheduled_date, timebox_start_min,
-			timebox_duration_min, reminder_enabled, sort_order, repeat_rule, created_at,
-			updated_at, deleted_at
-		FROM tasks WHERE updated_at > ? ORDER BY updated_at`, lastSync)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []taskRow
-	for rows.Next() {
-		var r taskRow
-		var pid, sd sql.NullString
-		var tsm, tdm sql.NullInt64
-		var da sql.NullInt64
-		if err := rows.Scan(&r.ID, &pid, &r.Title, &r.Notes, &r.Status, &sd,
-			&tsm, &tdm, &r.ReminderEnabled, &r.SortOrder, &r.RepeatRule,
-			&r.CreatedAt, &r.UpdatedAt, &da); err != nil {
-			return nil, err
-		}
-		r.ParentID = scanNullString(pid)
-		r.ScheduledDate = scanNullString(sd)
-		if tsm.Valid { v := int(tsm.Int64); r.TimeboxStartMin = &v }
-		if tdm.Valid { v := int(tdm.Int64); r.TimeboxDurationMin = &v }
-		r.DeletedAt = scanNullInt64(da)
-		out = append(out, r)
-	}
-	return out, rows.Err()
-}
-
-func pullTimeEntries(db *sql.DB, lastSync int64) ([]timeEntryRow, error) {
-	rows, err := db.Query(`
-		SELECT id, task_id, mode, started_at, ended_at, duration_sec, created_at, updated_at, deleted_at
-		FROM time_entries WHERE updated_at > ? ORDER BY updated_at`, lastSync)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []timeEntryRow
-	for rows.Next() {
-		var r timeEntryRow
-		var da sql.NullInt64
-		if err := rows.Scan(&r.ID, &r.TaskID, &r.Mode, &r.StartedAt, &r.EndedAt, &r.DurationSec,
-			&r.CreatedAt, &r.UpdatedAt, &da); err != nil {
-			return nil, err
-		}
-		r.DeletedAt = scanNullInt64(da)
-		out = append(out, r)
-	}
-	return out, rows.Err()
-}
-
-func loadTimer(db *sql.DB) (timerRow, error) {
-	row := idleTimer()
-	var taskID sql.NullString
-	var startedAt, pausedAt sql.NullInt64
-	err := db.QueryRow(`
-		SELECT kind, task_id, task_title, mode, phase, total_sec, started_at, paused_at,
-			paused_duration_sec, remaining_sec, break_length_sec, updated_at
-		FROM timer_state WHERE id = 1`).Scan(
-		&row.Kind, &taskID, &row.TaskTitle, &row.Mode, &row.Phase, &row.TotalSec,
-		&startedAt, &pausedAt, &row.PausedDurationSec, &row.RemainingSec,
-		&row.BreakLengthSec, &row.UpdatedAt)
-	if errors.Is(err, sql.ErrNoRows) {
-		return row, nil
-	}
-	if err != nil {
-		return row, err
-	}
-	row.TaskID = scanNullString(taskID)
-	row.StartedAt = scanNullInt64(startedAt)
-	row.PausedAt = scanNullInt64(pausedAt)
-	return row, nil
-}
-
-func saveTimer(db *sql.DB, row timerRow) error {
-	_, err := db.Exec(`
-		INSERT INTO timer_state
-		(id, kind, task_id, task_title, mode, phase, total_sec, started_at, paused_at,
-		 paused_duration_sec, remaining_sec, break_length_sec, updated_at)
-		VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(id) DO UPDATE SET
-			kind = excluded.kind,
-			task_id = excluded.task_id,
-			task_title = excluded.task_title,
-			mode = excluded.mode,
-			phase = excluded.phase,
-			total_sec = excluded.total_sec,
-			started_at = excluded.started_at,
-			paused_at = excluded.paused_at,
-			paused_duration_sec = excluded.paused_duration_sec,
-			remaining_sec = excluded.remaining_sec,
-			break_length_sec = excluded.break_length_sec,
-			updated_at = excluded.updated_at
-		WHERE excluded.updated_at >= timer_state.updated_at`,
-		row.Kind, nullString(row.TaskID), row.TaskTitle, row.Mode, row.Phase, row.TotalSec,
-		nullInt64(row.StartedAt), nullInt64(row.PausedAt), row.PausedDurationSec,
-		row.RemainingSec, row.BreakLengthSec, row.UpdatedAt)
-	return err
-}
-
-func (s *server) timer(w http.ResponseWriter, r *http.Request) {
-	if !authOK(r, s.token) {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
-		return
-	}
-
-	switch r.Method {
-	case http.MethodGet:
-		row, err := loadTimer(s.db)
-		if err != nil {
-			http.Error(w, "load timer: "+err.Error(), http.StatusInternalServerError)
-			return
-		}
-		writeJSON(w, http.StatusOK, row)
-	case http.MethodPost:
-		var incoming timerRow
-		if err := json.NewDecoder(r.Body).Decode(&incoming); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
-			return
-		}
-		if incoming.Kind == "" {
-			incoming.Kind = "idle"
-		}
-		if incoming.Mode == "" {
-			incoming.Mode = "pomodoro"
-		}
-		if incoming.Phase == "" {
-			incoming.Phase = "work"
-		}
-		if err := saveTimer(s.db, incoming); err != nil {
-			http.Error(w, "save timer: "+err.Error(), http.StatusInternalServerError)
-			return
-		}
-		// Return the authoritative row after Last-Write-Wins so a slower device
-		// receives the winner, not its own stale state.
-		row, err := loadTimer(s.db)
-		if err != nil {
-			http.Error(w, "load timer: "+err.Error(), http.StatusInternalServerError)
-			return
-		}
-		writeJSON(w, http.StatusOK, row)
-	default:
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-	}
-}
-
-func (s *server) routes() http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc(healthPath, s.health)
-	mux.HandleFunc(syncPath, s.sync)
-	mux.HandleFunc(timerPath, s.timer)
-	return mux
-}
+// version is set at build time via -ldflags "-X main.version=...".
+var version = "dev"
 
 func main() {
-	token := os.Getenv("SYNC_AUTH_TOKEN")
-	dbPath := os.Getenv("FOCUSCORE_DB")
-	if dbPath == "" {
-		dbPath = "focuscore.db"
+	cleanupLeftoverUpdateArtifacts()
+	os.Exit(runCLI(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+func runCLI(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		printUsage(stdout)
+		return 0
 	}
 
-	db, err := sql.Open("sqlite", dbPath)
+	cmd := args[0]
+	rest := args[1:]
+
+	switch cmd {
+	case "help", "--help", "-h":
+		printUsage(stdout)
+		return 0
+	case "version", "--version", "-v":
+		fmt.Fprintf(stdout, "fcs %s (%s/%s)\n", version, runtime.GOOS, runtime.GOARCH)
+		return 0
+	case "serve":
+		if err := cmdServe(rest); err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return 1
+		}
+		return 0
+	case "start":
+		if err := cmdStart(rest, stdout); err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return 1
+		}
+		return 0
+	case "stop":
+		if err := cmdStop(rest, stdout); err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return 1
+		}
+		return 0
+	case "restart":
+		if err := cmdRestart(rest, stdout); err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return 1
+		}
+		return 0
+	case "status":
+		if err := cmdStatus(rest, stdout); err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return 1
+		}
+		return 0
+	case "autostart":
+		if err := cmdAutostart(rest, stdout, stderr); err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return 1
+		}
+		return 0
+	case "install":
+		if err := cmdInstall(rest, stdout, stderr); err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return 1
+		}
+		return 0
+	case "update":
+		if err := cmdUpdate(rest, stdout); err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return 1
+		}
+		return 0
+	case "uninstall":
+		if err := cmdUninstall(rest, stdout); err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return 1
+		}
+		return 0
+	default:
+		fmt.Fprintf(stderr, "unknown command: %s\n\n", cmd)
+		printUsage(stderr)
+		return 2
+	}
+}
+
+func printUsage(w io.Writer) {
+	fmt.Fprint(w, `fcs — FocusCore sync server CLI
+
+Usage:
+  fcs <command> [flags]
+
+Commands:
+  install      Initialize config/data, enable autostart, and start the server
+  start        Start the sync server in the background (or --foreground)
+  stop         Stop the background sync server
+  restart      Restart the background sync server
+  status       Show server state, URLs, token, paths, autostart, and version
+  serve        Run the HTTP sync server in the foreground
+  autostart    Manage login autostart: [on|off|status] (defaults to on)
+  update       Download, verify, and apply the latest GitHub release
+  uninstall    Stop server, remove autostart and binary (--purge deletes data)
+  version      Print version information
+  help         Show this help message
+
+Flags:
+  install:
+    --yes, -y        Run non-interactively
+    --no-autostart   Do not configure login autostart
+    --bind <addr>    Bind address (default 0.0.0.0:8080)
+    --token <token>  Bearer auth token (auto-generated if omitted)
+    --db <path>      Database file path override
+
+  start:
+    --foreground, -f Run in the foreground instead of detaching
+    --bind <addr>    Temporary bind address override
+    --db <path>      Temporary database path override
+    --token <token>  Temporary Bearer token override
+
+  update:
+    --check          Check whether a newer release exists without installing
+    --force          Reinstall even if already on the latest version
+    --version <tag>  Install a specific release tag (e.g. v0.3.10)
+
+  uninstall:
+    --purge          Also remove config, database, and log files
+    --yes, -y        Run non-interactively
+
+Environment overrides:
+  FOCUSCORE_ADDR     Override configured bind address
+  FOCUSCORE_DB       Override configured SQLite database path
+  SYNC_AUTH_TOKEN    Override configured Bearer auth token
+`)
+}
+
+func newSubFlagSet(name string) *flag.FlagSet {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	return fs
+}
+
+func parseSubFlags(fs *flag.FlagSet, args []string) (helpRequested bool, err error) {
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return true, nil
+		}
+		return false, err
+	}
+	if fs.NArg() > 0 {
+		return false, fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	}
+	return false, nil
+}
+
+func resolveSelfExecutable() (string, error) {
+	exe, err := os.Executable()
 	if err != nil {
-		log.Fatalf("open db: %v", err)
+		return "", fmt.Errorf("locate current executable: %w", err)
 	}
-	defer db.Close()
+	if abs, err := filepath.Abs(exe); err == nil {
+		exe = abs
+	}
+	return exe, nil
+}
 
-	if err := applySchema(db); err != nil {
-		log.Fatalf("apply schema: %v", err)
+func cmdServe(args []string) error {
+	fs := newSubFlagSet("serve")
+	var bindFlag, dbFlag, tokenFlag string
+	fs.StringVar(&bindFlag, "bind", "", "bind address")
+	fs.StringVar(&dbFlag, "db", "", "database path")
+	fs.StringVar(&tokenFlag, "token", "", "auth token")
+	helpReq, err := parseSubFlags(fs, args)
+	if err != nil {
+		return err
+	}
+	if helpReq {
+		printUsage(os.Stdout)
+		return nil
 	}
 
-	addr := os.Getenv("FOCUSCORE_ADDR")
-	if addr == "" {
-		addr = ":8080"
+	paths, err := resolvePaths()
+	if err != nil {
+		return err
+	}
+	cfg, err := resolveEffectiveConfig(paths, true)
+	if err != nil {
+		return err
+	}
+	if bindFlag != "" {
+		cfg.Bind = bindFlag
+	}
+	if dbFlag != "" {
+		cfg.DBPath = dbFlag
+	}
+	if tokenFlag != "" {
+		cfg.Token = tokenFlag
+	}
+	return runServe(paths, cfg)
+}
+
+func cmdStart(args []string, stdout io.Writer) error {
+	fs := newSubFlagSet("start")
+	var foreground, foregroundShort bool
+	var bindFlag, dbFlag, tokenFlag string
+	fs.BoolVar(&foreground, "foreground", false, "run in foreground")
+	fs.BoolVar(&foregroundShort, "f", false, "run in foreground")
+	fs.StringVar(&bindFlag, "bind", "", "bind address")
+	fs.StringVar(&dbFlag, "db", "", "database path")
+	fs.StringVar(&tokenFlag, "token", "", "auth token")
+	helpReq, err := parseSubFlags(fs, args)
+	if err != nil {
+		return err
+	}
+	if helpReq {
+		printUsage(stdout)
+		return nil
 	}
 
-	s := &server{db: db, token: token}
-	log.Printf("focuscore sync server listening on %s", addr)
-	if err := http.ListenAndServe(addr, s.routes()); err != nil {
-		log.Fatalf("listen: %v", err)
+	paths, err := resolvePaths()
+	if err != nil {
+		return err
 	}
+	cfg, err := resolveEffectiveConfig(paths, true)
+	if err != nil {
+		return err
+	}
+	if bindFlag != "" {
+		cfg.Bind = bindFlag
+		_ = os.Setenv("FOCUSCORE_ADDR", bindFlag)
+	}
+	if dbFlag != "" {
+		cfg.DBPath = dbFlag
+		_ = os.Setenv("FOCUSCORE_DB", dbFlag)
+	}
+	if tokenFlag != "" {
+		cfg.Token = tokenFlag
+		_ = os.Setenv("SYNC_AUTH_TOKEN", tokenFlag)
+	}
+
+	if foreground || foregroundShort {
+		return runServe(paths, cfg)
+	}
+
+	if running, pid, _ := inspectServerStatus(paths); running {
+		fmt.Fprintf(stdout, "FocusCore server is already running (PID %d).\n", pid)
+		return nil
+	}
+
+	pid, err := startBackground(paths, cfg)
+	if err != nil {
+		return err
+	}
+
+	localURL, lanURLs := discoverURLs(cfg.Bind)
+	fmt.Fprintf(stdout, "FocusCore server started (PID %d).\n", pid)
+	fmt.Fprintf(stdout, "  Bind:   %s\n", cfg.Bind)
+	if localURL != "" {
+		fmt.Fprintf(stdout, "  Local:  %s\n", localURL)
+	}
+	for _, u := range lanURLs {
+		fmt.Fprintf(stdout, "  LAN:    %s\n", u)
+	}
+	fmt.Fprintf(stdout, "  Log:    %s\n", paths.LogFile)
+	return nil
+}
+
+func cmdStop(args []string, stdout io.Writer) error {
+	fs := newSubFlagSet("stop")
+	helpReq, err := parseSubFlags(fs, args)
+	if err != nil {
+		return err
+	}
+	if helpReq {
+		printUsage(stdout)
+		return nil
+	}
+
+	paths, err := resolvePaths()
+	if err != nil {
+		return err
+	}
+	running, pid, staleCleaned := inspectServerStatus(paths)
+	if !running {
+		if staleCleaned {
+			fmt.Fprintln(stdout, "FocusCore server is not running (cleaned stale PID file).")
+		} else {
+			fmt.Fprintln(stdout, "FocusCore server is not running.")
+		}
+		return nil
+	}
+	if err := stopProcess(paths, pid); err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "FocusCore server stopped (PID %d).\n", pid)
+	return nil
+}
+
+func cmdRestart(args []string, stdout io.Writer) error {
+	fs := newSubFlagSet("restart")
+	helpReq, err := parseSubFlags(fs, args)
+	if err != nil {
+		return err
+	}
+	if helpReq {
+		printUsage(stdout)
+		return nil
+	}
+
+	paths, err := resolvePaths()
+	if err != nil {
+		return err
+	}
+	if running, pid, _ := inspectServerStatus(paths); running {
+		if err := stopProcess(paths, pid); err != nil {
+			return fmt.Errorf("stop existing server: %w", err)
+		}
+		fmt.Fprintf(stdout, "FocusCore server stopped (PID %d).\n", pid)
+	}
+
+	cfg, err := resolveEffectiveConfig(paths, true)
+	if err != nil {
+		return err
+	}
+	pid, err := startBackground(paths, cfg)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "FocusCore server started (PID %d).\n", pid)
+	return nil
+}
+
+func cmdStatus(args []string, stdout io.Writer) error {
+	fs := newSubFlagSet("status")
+	helpReq, err := parseSubFlags(fs, args)
+	if err != nil {
+		return err
+	}
+	if helpReq {
+		printUsage(stdout)
+		return nil
+	}
+
+	paths, err := resolvePaths()
+	if err != nil {
+		return err
+	}
+	running, pid, staleCleaned := inspectServerStatus(paths)
+	cfg, cfgErr := resolveEffectiveConfig(paths, false)
+
+	_, autoDetail, autoErr := autostartStatus(paths)
+	if autoErr != nil {
+		autoDetail = fmt.Sprintf("unknown (%v)", autoErr)
+	}
+
+	if running {
+		if cfgErr == nil {
+			if err := probeHealth(cfg.Bind, 500*time.Millisecond); err == nil {
+				fmt.Fprintf(stdout, "Status:      running (PID %d, healthy)\n", pid)
+			} else {
+				fmt.Fprintf(stdout, "Status:      running (PID %d, health check failed: %v)\n", pid, err)
+			}
+		} else {
+			fmt.Fprintf(stdout, "Status:      running (PID %d)\n", pid)
+		}
+	} else if staleCleaned {
+		fmt.Fprintln(stdout, "Status:      stopped (cleaned stale PID file)")
+	} else {
+		fmt.Fprintln(stdout, "Status:      stopped")
+	}
+
+	fmt.Fprintf(stdout, "Version:     %s\n", version)
+	if cfgErr != nil {
+		fmt.Fprintf(stdout, "Config:      error reading %s (%v)\n", paths.ConfigFile, cfgErr)
+		fmt.Fprintf(stdout, "Data path:   %s\n", paths.DataDir)
+		fmt.Fprintf(stdout, "Log path:    %s\n", paths.LogFile)
+		fmt.Fprintf(stdout, "Autostart:   %s\n", autoDetail)
+		return nil
+	}
+
+	fmt.Fprintf(stdout, "Bind:        %s\n", cfg.Bind)
+	localURL, lanURLs := discoverURLs(cfg.Bind)
+	if localURL != "" {
+		fmt.Fprintf(stdout, "Local URL:   %s\n", localURL)
+	}
+	if len(lanURLs) > 0 {
+		fmt.Fprintf(stdout, "LAN URL(s):  %s\n", strings.Join(lanURLs, ", "))
+	} else if isLoopbackBind(cfg.Bind) {
+		fmt.Fprintln(stdout, "LAN URL(s):  none (bound to loopback)")
+	} else {
+		fmt.Fprintln(stdout, "LAN URL(s):  none detected")
+	}
+
+	if cfg.Token != "" {
+		fmt.Fprintf(stdout, "Auth token:  %s\n", cfg.Token)
+	} else {
+		fmt.Fprintln(stdout, "Auth token:  (not configured — run 'fcs install')")
+	}
+
+	if cfg.ConfigExists {
+		fmt.Fprintf(stdout, "Config path: %s\n", paths.ConfigFile)
+	} else {
+		fmt.Fprintf(stdout, "Config path: %s (not created yet)\n", paths.ConfigFile)
+	}
+	fmt.Fprintf(stdout, "Data path:   %s (db: %s)\n", paths.DataDir, cfg.DBPath)
+	fmt.Fprintf(stdout, "Log path:    %s\n", paths.LogFile)
+	fmt.Fprintf(stdout, "Autostart:   %s\n", autoDetail)
+	return nil
+}
+
+func cmdAutostart(args []string, stdout, stderr io.Writer) error {
+	action := "on"
+	if len(args) > 0 {
+		if args[0] == "--help" || args[0] == "-h" {
+			fmt.Fprintln(stdout, "Usage: fcs autostart [on|off|status]")
+			return nil
+		}
+		if len(args) > 1 {
+			fmt.Fprintln(stderr, "Usage: fcs autostart [on|off|status]")
+			return fmt.Errorf("unexpected argument %q", args[1])
+		}
+		action = strings.ToLower(strings.TrimSpace(args[0]))
+	}
+
+	paths, err := resolvePaths()
+	if err != nil {
+		return err
+	}
+
+	switch action {
+	case "on", "enable":
+		exePath, err := resolveSelfExecutable()
+		if err != nil {
+			return err
+		}
+		target, err := enableAutostart(exePath, paths)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(stdout, "Autostart enabled (%s).\n", target)
+		if runtime.GOOS == "linux" {
+			fmt.Fprintln(stdout, "Tip: on headless servers, run 'loginctl enable-linger \"$USER\"' so user services start before SSH login.")
+		}
+		return nil
+
+	case "off", "disable":
+		removed, err := disableAutostart(paths)
+		if err != nil {
+			return err
+		}
+		if removed {
+			fmt.Fprintln(stdout, "Autostart disabled.")
+		} else {
+			fmt.Fprintln(stdout, "Autostart is already disabled.")
+		}
+		return nil
+
+	case "status":
+		_, detail, err := autostartStatus(paths)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(stdout, "Autostart: %s\n", detail)
+		return nil
+
+	default:
+		fmt.Fprintln(stderr, "Usage: fcs autostart [on|off|status]")
+		return fmt.Errorf("unknown autostart action %q", args[0])
+	}
+}
+
+func cmdInstall(args []string, stdout, stderr io.Writer) error {
+	fs := newSubFlagSet("install")
+	var yes, yesShort, noAutostart bool
+	var bindFlag, tokenFlag, dbFlag string
+	fs.BoolVar(&yes, "yes", false, "accept defaults without prompting")
+	fs.BoolVar(&yesShort, "y", false, "accept defaults without prompting")
+	fs.BoolVar(&noAutostart, "no-autostart", false, "do not enable login autostart")
+	fs.StringVar(&bindFlag, "bind", "", "bind address")
+	fs.StringVar(&tokenFlag, "token", "", "auth token")
+	fs.StringVar(&dbFlag, "db", "", "database path")
+	helpReq, err := parseSubFlags(fs, args)
+	if err != nil {
+		return err
+	}
+	if helpReq {
+		printUsage(stdout)
+		return nil
+	}
+	_ = yes || yesShort
+
+	paths, err := resolvePaths()
+	if err != nil {
+		return err
+	}
+	if err := ensureAppDirs(paths); err != nil {
+		return err
+	}
+
+	cfg, exists, err := loadConfigFile(paths.ConfigFile)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		cfg = Config{
+			Bind:   defaultBind,
+			DBPath: paths.DBFile,
+		}
+	}
+	if bindFlag != "" {
+		cfg.Bind = bindFlag
+	} else if strings.TrimSpace(cfg.Bind) == "" {
+		cfg.Bind = defaultBind
+	}
+	if dbFlag != "" {
+		cfg.DBPath = dbFlag
+	} else if strings.TrimSpace(cfg.DBPath) == "" {
+		cfg.DBPath = paths.DBFile
+	}
+	if tokenFlag != "" {
+		cfg.Token = tokenFlag
+	} else if strings.TrimSpace(cfg.Token) == "" {
+		tok, err := generateToken()
+		if err != nil {
+			return err
+		}
+		cfg.Token = tok
+	}
+
+	if err := validateBindAndToken(cfg.Bind, cfg.Token, false); err != nil {
+		return err
+	}
+	if err := saveConfigFile(paths, cfg); err != nil {
+		return err
+	}
+
+	autostartState := "skipped (--no-autostart)"
+	if !noAutostart {
+		exePath, err := resolveSelfExecutable()
+		if err != nil {
+			return err
+		}
+		target, err := enableAutostart(exePath, paths)
+		if err != nil {
+			fmt.Fprintf(stderr, "Warning: could not enable autostart: %v\n", err)
+			autostartState = "unavailable (manual 'fcs start' required)"
+		} else {
+			autostartState = fmt.Sprintf("enabled (%s)", target)
+		}
+	}
+
+	// Restart if already running so any updated bind/token/db takes effect.
+	if running, pid, _ := inspectServerStatus(paths); running {
+		if err := stopProcess(paths, pid); err != nil {
+			return fmt.Errorf("stop existing server: %w", err)
+		}
+	}
+
+	effCfg, err := resolveEffectiveConfig(paths, false)
+	if err != nil {
+		return err
+	}
+	pid, err := startBackground(paths, effCfg)
+	if err != nil {
+		return err
+	}
+
+	localURL, lanURLs := discoverURLs(effCfg.Bind)
+
+	fmt.Fprintln(stdout, "")
+	fmt.Fprintln(stdout, "FocusCore sync server installed and running.")
+	fmt.Fprintf(stdout, "  PID:         %d\n", pid)
+	fmt.Fprintf(stdout, "  Bind:        %s\n", effCfg.Bind)
+	if localURL != "" {
+		fmt.Fprintf(stdout, "  Local URL:   %s\n", localURL)
+	}
+	if len(lanURLs) > 0 {
+		fmt.Fprintf(stdout, "  LAN URL(s):  %s\n", strings.Join(lanURLs, ", "))
+	}
+	fmt.Fprintf(stdout, "  Auth token:  %s\n", effCfg.Token)
+	fmt.Fprintf(stdout, "  Config:      %s\n", paths.ConfigFile)
+	fmt.Fprintf(stdout, "  Database:    %s\n", effCfg.DBPath)
+	fmt.Fprintf(stdout, "  Log:         %s\n", paths.LogFile)
+	fmt.Fprintf(stdout, "  Autostart:   %s\n", autostartState)
+	fmt.Fprintln(stdout, "")
+	fmt.Fprintln(stdout, "Next steps:")
+	fmt.Fprintln(stdout, "  1. Open FocusCore on Android, macOS, or Windows -> Settings -> Cross-device sync.")
+	if len(lanURLs) > 0 {
+		fmt.Fprintf(stdout, "  2. Enter Server URL (e.g. %s) and paste the Auth token above.\n", lanURLs[0])
+	} else if localURL != "" {
+		fmt.Fprintf(stdout, "  2. Enter Server URL (%s) and paste the Auth token above.\n", localURL)
+	}
+	fmt.Fprintln(stdout, "  3. Manage the server with: fcs status | fcs stop | fcs restart | fcs update | fcs uninstall")
+	if !isLoopbackBind(effCfg.Bind) {
+		fmt.Fprintln(stdout, "")
+		fmt.Fprintln(stdout, "Security note: the server listens on your network over HTTP. Keep your auth token")
+		fmt.Fprintln(stdout, "private and use Tailscale or an HTTPS reverse proxy instead of exposing port 8080")
+		fmt.Fprintln(stdout, "directly to the public internet.")
+	}
+	return nil
+}
+
+func cmdUpdate(args []string, stdout io.Writer) error {
+	fs := newSubFlagSet("update")
+	var checkOnly, force bool
+	var targetTag string
+	fs.BoolVar(&checkOnly, "check", false, "check for updates without installing")
+	fs.BoolVar(&force, "force", false, "reinstall even if up to date")
+	fs.StringVar(&targetTag, "version", "", "specific release tag")
+	helpReq, err := parseSubFlags(fs, args)
+	if err != nil {
+		return err
+	}
+	if helpReq {
+		printUsage(stdout)
+		return nil
+	}
+
+	paths, err := resolvePaths()
+	if err != nil {
+		return err
+	}
+
+	tag, changed, err := performUpdate(paths, updateOptions{
+		CheckOnly: checkOnly,
+		Force:     force,
+		TargetTag: targetTag,
+	})
+	if err != nil {
+		return err
+	}
+	if !changed {
+		fmt.Fprintf(stdout, "fcs is already up to date (%s).\n", tag)
+		return nil
+	}
+	if checkOnly {
+		fmt.Fprintf(stdout, "Update available: %s -> %s\n", version, tag)
+		return nil
+	}
+	fmt.Fprintf(stdout, "Updated fcs to %s.\n", tag)
+	return nil
+}
+
+func cmdUninstall(args []string, stdout io.Writer) error {
+	fs := newSubFlagSet("uninstall")
+	var purge, yes, yesShort bool
+	fs.BoolVar(&purge, "purge", false, "also remove config, database, and logs")
+	fs.BoolVar(&yes, "yes", false, "run non-interactively")
+	fs.BoolVar(&yesShort, "y", false, "run non-interactively")
+	helpReq, err := parseSubFlags(fs, args)
+	if err != nil {
+		return err
+	}
+	if helpReq {
+		printUsage(stdout)
+		return nil
+	}
+	_ = yes || yesShort
+
+	paths, err := resolvePaths()
+	if err != nil {
+		return err
+	}
+	exePath, err := resolveSelfExecutable()
+	if err != nil {
+		return err
+	}
+
+	if err := performUninstall(paths, exePath, purge); err != nil {
+		return err
+	}
+
+	fmt.Fprintln(stdout, "FocusCore server uninstalled (service stopped, autostart and binary removed).")
+	if purge {
+		fmt.Fprintln(stdout, "Configuration, database, and logs purged.")
+	} else {
+		fmt.Fprintf(stdout, "Configuration and database preserved:\n  Config: %s\n  Data:   %s\n", paths.ConfigFile, paths.DataDir)
+	}
+	return nil
 }

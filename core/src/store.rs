@@ -7,8 +7,8 @@ use std::sync::Mutex;
 use crate::models::{Task, TimeEntry, TimerMode};
 use crate::time_now_ms;
 
-/// Schema is the shared repo-root `schema.sql` — single source of truth.
-const SCHEMA: &str = include_str!("../../schema.sql");
+/// Schema is the shared `server/schema.sql` — single source of truth.
+const SCHEMA: &str = include_str!("../../server/schema.sql");
 
 pub struct Store {
     conn: Mutex<Connection>,
