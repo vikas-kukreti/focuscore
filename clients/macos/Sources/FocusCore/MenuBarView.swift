@@ -5,14 +5,16 @@ import SwiftUI
 ///
 /// v2 keeps one vertical rhythm on every platform: header, hero timer card,
 /// inline quick add, `Today | All`, hairline task list, honest footer.
-/// Task Detail and Timebox push cleanly inside the same 360 pt frame.
+/// Task Detail and Settings push cleanly inside the same 360 pt frame.
 struct MenuBarView: View {
     @EnvironmentObject var service: FocusCoreService
     @EnvironmentObject var coordinator: PopoverCoordinator
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.dismiss) private var dismissMenuBar
 
     var focusQuickAddOnAppear: Bool = false
+    var isCoordinatorPopover: Bool = false
 
     @State private var route: PopoverRoute = .main
     @State private var quickAddTitle = ""
@@ -20,7 +22,6 @@ struct MenuBarView: View {
     @State private var scope: TaskScope = .today
     @State private var selectedTaskId: UUID?
     @State private var pendingDelete: TaskModel?
-    @State private var showingSettings = false
     @State private var toastMessage: String?
     @State private var toastSeq = 0
     @FocusState private var quickAddFocused: Bool
@@ -28,7 +29,7 @@ struct MenuBarView: View {
     private enum PopoverRoute: Equatable {
         case main
         case detail(UUID)
-        case timebox
+        case settings
     }
 
     private enum TaskScope: String, CaseIterable, Identifiable {
@@ -128,18 +129,14 @@ struct MenuBarView: View {
                         taskId: taskId,
                         onBack: { navigate(to: .main) },
                         onDelete: { task in pendingDelete = task },
-                        onToast: showToast,
-                        onOpenTimebox: { navigate(to: .timebox) }
-                    )
-                    .environmentObject(service)
-                    .frame(height: 492)
-                case .timebox:
-                    TimeboxPopoverView(
-                        onBack: { navigate(to: .main) },
                         onToast: showToast
                     )
                     .environmentObject(service)
                     .frame(height: 492)
+                case .settings:
+                    SyncSettingsView(onBack: { navigate(to: .main) })
+                        .environmentObject(service)
+                        .frame(height: 492)
                 }
 
                 Rectangle()
@@ -168,10 +165,6 @@ struct MenuBarView: View {
                 navigate(to: .main)
             }
         }
-        .sheet(isPresented: $showingSettings) {
-            SyncSettingsView()
-                .environmentObject(service)
-        }
         .alert(
             "Delete task?",
             isPresented: Binding(
@@ -196,12 +189,29 @@ struct MenuBarView: View {
             } ?? "")
         }
         .onAppear {
+            if !isCoordinatorPopover {
+                coordinator.close()
+            }
             Task {
                 await service.refreshTasks()
                 await service.refreshTimeEntries()
             }
             if focusQuickAddOnAppear {
                 quickAddFocused = true
+            }
+        }
+        .onChange(of: coordinator.focusQuickAddToken) { _ in
+            navigate(to: .main)
+            quickAddFocused = true
+        }
+        .onChange(of: service.timerState.kind) { kind in
+            if kind == .starting {
+                dismissPopoverIfHosted()
+            }
+        }
+        .onChange(of: service.celebration?.id) { id in
+            if id != nil {
+                dismissPopoverIfHosted()
             }
         }
         .task(id: toastSeq) {
@@ -229,6 +239,14 @@ struct MenuBarView: View {
         }
         .scrollIndicators(.never)
         .frame(height: contentHeight)
+    }
+
+    private func dismissPopoverIfHosted() {
+        if isCoordinatorPopover {
+            coordinator.close()
+        } else {
+            dismissMenuBar()
+        }
     }
 
     private func navigate(to next: PopoverRoute) {
@@ -273,7 +291,7 @@ struct MenuBarView: View {
             Spacer(minLength: 6)
             syncChip
             Button {
-                showingSettings = true
+                navigate(to: .settings)
             } label: {
                 Image(systemName: "gearshape")
                     .font(.system(size: 12.5, weight: .medium))
@@ -298,7 +316,7 @@ struct MenuBarView: View {
 
     private var syncChip: some View {
         Button {
-            showingSettings = true
+            navigate(to: .settings)
         } label: {
             HStack(spacing: 4) {
                 Circle()
@@ -679,7 +697,7 @@ struct MenuBarView: View {
     private var footer: some View {
         HStack(spacing: 6) {
             Button {
-                showingSettings = true
+                navigate(to: .settings)
             } label: {
                 HStack(spacing: 5) {
                     Circle()
@@ -695,17 +713,6 @@ struct MenuBarView: View {
             .buttonStyle(.plain)
 
             Spacer(minLength: 6)
-
-            Button(route == .timebox ? "Tasks" : "Timebox") {
-                navigate(to: route == .timebox ? .main : .timebox)
-            }
-            .buttonStyle(.plain)
-            .font(.system(size: 10, weight: .medium))
-            .foregroundStyle(FocusTheme.primary)
-
-            Text("·")
-                .font(.system(size: 10))
-                .foregroundStyle(FocusTheme.textMuted)
 
             Button("Quit") { NSApp.terminate(nil) }
                 .buttonStyle(.plain)
@@ -912,10 +919,6 @@ private struct TaskRow: View {
         var parts: [String] = []
         let repeatLabel = RepeatChip.label(for: task.repeatRule)
         if !repeatLabel.isEmpty { parts.append(repeatLabel) }
-        if let startMin = task.timeboxStartMin {
-            parts.append(String(format: "%d:%02d", startMin / 60, startMin % 60)
-                + (task.timeboxDurationMin.map { " · \($0)m" } ?? ""))
-        }
         if let subtaskCounts, subtaskCounts.total > 0 {
             parts.append("\(subtaskCounts.done)/\(subtaskCounts.total)")
         }
@@ -936,7 +939,6 @@ private struct TaskDetailPopoverView: View {
     let onBack: () -> Void
     let onDelete: (TaskModel) -> Void
     let onToast: (String) -> Void
-    let onOpenTimebox: () -> Void
 
     @State private var title: String = ""
     @State private var notes: String = ""
@@ -1101,32 +1103,6 @@ private struct TaskDetailPopoverView: View {
                             )
                     }
 
-                    // Timebox line
-                    HStack {
-                        if let start = task.timeboxStartMin {
-                            Text("Timebox: \(String(format: "%02d:%02d", start / 60, start % 60)) · \(task.timeboxDurationMin ?? 30)m")
-                                .font(.system(size: 11, design: .monospaced))
-                                .foregroundStyle(FocusTheme.textMuted)
-                            Spacer()
-                            Button("Clear") {
-                                Task {
-                                    await service.setTimebox(taskId: task.id, startMin: -1)
-                                    onToast("Timebox cleared.")
-                                }
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                        } else {
-                            Text("Not timeboxed")
-                                .font(.system(size: 11))
-                                .foregroundStyle(FocusTheme.textMuted)
-                            Spacer()
-                            Button("Schedule") { onOpenTimebox() }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
-                        }
-                    }
-
                     // Subtasks
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
@@ -1226,151 +1202,6 @@ private struct TaskDetailPopoverView: View {
         await service.updateTaskFields(id: taskId, title: trimmed, notes: notes, repeatRule: repeatRule)
         service.setDurationSec(durationSec, for: taskId)
         if !silent { onToast("Saved changes.") }
-    }
-}
-
-// MARK: - Timebox Subview (06:00–23:00, 30-minute slots)
-
-private struct TimeboxPopoverView: View {
-    @EnvironmentObject var service: FocusCoreService
-    @Environment(\.colorSchemeContrast) private var contrast
-
-    let onBack: () -> Void
-    let onToast: (String) -> Void
-
-    private var openTasks: [TaskModel] {
-        service.tasks
-            .filter { $0.deletedAt == nil && $0.parentId == nil && $0.status != "done" }
-            .sorted { ($0.sortOrder, $0.title.lowercased()) < ($1.sortOrder, $1.title.lowercased()) }
-    }
-
-    private var scheduledToday: [TaskModel] {
-        let cal = Calendar.current
-        return service.tasks.filter {
-            guard $0.deletedAt == nil && $0.parentId == nil && $0.timeboxStartMin != nil else { return false }
-            guard let day = $0.scheduledDate else { return true }
-            return cal.isDateInToday(day)
-        }
-    }
-
-    private var nowMinutes: Int {
-        let comps = Calendar.current.dateComponents([.hour, .minute], from: Date())
-        return (comps.hour ?? 0) * 60 + (comps.minute ?? 0)
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Button {
-                    onBack()
-                } label: {
-                    Label("Back", systemImage: "chevron.left")
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-
-                Spacer()
-
-                Text("06:00–23:00")
-                    .font(.system(size: 10.5, design: .monospaced))
-                    .foregroundStyle(FocusTheme.textMuted)
-            }
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Timebox")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(FocusTheme.text)
-                Text("30-minute blocks · Tap a slot to assign")
-                    .font(.system(size: 11))
-                    .foregroundStyle(FocusTheme.textMuted)
-            }
-
-            ScrollView {
-                VStack(spacing: 4) {
-                    ForEach(Array(stride(from: 6 * 60, through: 23 * 60, by: 30)), id: \.self) { slotMin in
-                        let isNow = nowMinutes >= slotMin && nowMinutes < slotMin + 30
-                        let owner = scheduledToday.first { $0.timeboxStartMin == slotMin }
-                        Menu {
-                            if let owner {
-                                Button("Clear “\(owner.title)”") {
-                                    Task {
-                                        await service.setTimebox(taskId: owner.id, startMin: -1)
-                                        onToast("Cleared \(slotLabel(slotMin)).")
-                                    }
-                                }
-                                Divider()
-                            }
-                            if openTasks.isEmpty {
-                                Button("Add a task first to assign") {}
-                                    .disabled(true)
-                            } else {
-                                ForEach(openTasks.prefix(12)) { task in
-                                    Button(task.title) {
-                                        Task {
-                                            await service.setTimebox(taskId: task.id, startMin: slotMin, durationMin: 30)
-                                            onToast("Scheduled at \(slotLabel(slotMin)).")
-                                        }
-                                    }
-                                }
-                            }
-                        } label: {
-                            HStack(spacing: 8) {
-                                Text(slotLabel(slotMin))
-                                    .font(.system(size: 11, design: .monospaced))
-                                    .foregroundStyle(isNow ? FocusTheme.onPrimaryContainer : FocusTheme.textMuted)
-                                    .frame(width: 40, alignment: .leading)
-
-                                Circle()
-                                    .fill(isNow ? FocusTheme.primary : FocusTheme.outline)
-                                    .frame(width: 6, height: 6)
-
-                                Text(owner?.title ?? "Free")
-                                    .font(.system(size: 12, weight: owner != nil ? .medium : .regular))
-                                    .foregroundStyle(
-                                        isNow ? FocusTheme.onPrimaryContainer
-                                            : owner != nil ? FocusTheme.text : FocusTheme.textMuted
-                                    )
-                                    .lineLimit(1)
-
-                                Spacer()
-
-                                Text(isNow ? "Now · 30m" : (owner != nil ? "30m" : ""))
-                                    .font(.system(size: 10))
-                                    .foregroundStyle(isNow ? FocusTheme.onPrimaryContainer : FocusTheme.textMuted)
-                            }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 8)
-                            .background(
-                                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                    .fill(
-                                        isNow ? FocusTheme.primaryContainer
-                                            : (owner != nil
-                                               ? FocusTheme.surface.opacity(contrast == .increased ? 1.0 : 0.65)
-                                               : Color.clear)
-                                    )
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                    .strokeBorder(
-                                        isNow ? FocusTheme.primary.opacity(contrast == .increased ? 0.85 : 0.5)
-                                            : (owner != nil ? (contrast == .increased ? FocusTheme.outlineStrong : FocusTheme.outline) : Color.clear),
-                                        lineWidth: 1
-                                    )
-                            )
-                            .contentShape(Rectangle())
-                        }
-                        .menuStyle(.borderlessButton)
-                        .menuIndicator(.hidden)
-                    }
-                }
-            }
-            .scrollIndicators(.never)
-        }
-        .padding(14)
-    }
-
-    private func slotLabel(_ min: Int) -> String {
-        String(format: "%02d:%02d", min / 60, min % 60)
     }
 }
 

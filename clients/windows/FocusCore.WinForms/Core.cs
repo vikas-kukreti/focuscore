@@ -22,8 +22,6 @@ public sealed class TaskItem
     [JsonPropertyName("scheduled_date")] public string? ScheduledDate { get; set; }
     [JsonPropertyName("sort_order")] public int SortOrder { get; set; }
     [JsonPropertyName("repeat_rule")] public string RepeatRule { get; set; } = "none";
-    [JsonPropertyName("timebox_start_min")] public int? TimeboxStartMin { get; set; }
-    [JsonPropertyName("timebox_duration_min")] public int? TimeboxDurationMin { get; set; }
     [JsonPropertyName("updated_at")] public long UpdatedAt { get; set; }
 
     [JsonIgnore] public bool Done => Status == "done";
@@ -172,15 +170,6 @@ public sealed class CoreService
         finally { Free(i); Free(t); Free(n); Free(r); }
     }
 
-    public bool SetTaskTimebox(string id, int startMin, int durationMin, string? scheduledDate)
-    {
-        if (!_open) return false;
-        IntPtr i = ToUtf8(id);
-        IntPtr d = string.IsNullOrEmpty(scheduledDate) ? IntPtr.Zero : ToUtf8(scheduledDate);
-        try { return Native.focuscore_set_task_timebox(i, startMin, durationMin, d) == 0; }
-        finally { Free(i); Free(d); }
-    }
-
     public bool CompleteTask(string id, string today)
     {
         if (!_open) return false;
@@ -319,7 +308,6 @@ internal static class Native
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern IntPtr focuscore_quick_add_with_repeat(IntPtr title, IntPtr date, IntPtr repeat);
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern IntPtr focuscore_quick_add_subtask(IntPtr parentId, IntPtr title);
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int focuscore_update_task_fields(IntPtr taskId, IntPtr title, IntPtr notes, IntPtr repeatRule);
-    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int focuscore_set_task_timebox(IntPtr taskId, int startMin, int durationMin, IntPtr scheduledDate);
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern IntPtr focuscore_list_time_entries(IntPtr taskId);
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int focuscore_complete_task(IntPtr id, IntPtr today);
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int focuscore_set_task_status(IntPtr id, IntPtr status);

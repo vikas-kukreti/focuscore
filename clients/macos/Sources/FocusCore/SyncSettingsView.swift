@@ -1,10 +1,12 @@
 import SwiftUI
 
-/// Optional sync configuration. FocusCore is local-first: nothing leaves the Mac
-/// until a server URL and token are saved *and* a sync succeeds.
+/// Optional sync and startup configuration embedded inside the 360 pt popover.
+/// FocusCore is local-first: nothing leaves the Mac until a server URL and
+/// token are saved *and* a sync succeeds.
 struct SyncSettingsView: View {
     @EnvironmentObject var service: FocusCoreService
-    @Environment(\.dismiss) private var dismiss
+
+    let onBack: () -> Void
 
     @State private var url: String = ""
     @State private var token: String = ""
@@ -25,122 +27,139 @@ struct SyncSettingsView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 10) {
-                FocusMark(size: 28)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Settings")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(FocusTheme.text)
-                    Text("FocusCore is local-first. Sync is optional.")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(FocusTheme.textMuted)
-                }
-            }
-
-            Rectangle()
-                .fill(FocusTheme.outline)
-                .frame(height: 1)
-
-            Toggle(isOn: $launchAtLogin) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Launch at login")
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(FocusTheme.text)
-                    Text("Adds a per-user LaunchAgent (no admin required).")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(FocusTheme.textMuted)
-                }
-            }
-            .toggleStyle(.switch)
-            .onChange(of: launchAtLogin) { enabled in
-                do {
-                    try LaunchAgent.setEnabled(enabled)
-                    message = enabled ? "Added to login items." : "Removed from login items."
-                    messageIsError = false
-                } catch {
-                    launchAtLogin = LaunchAgent.isEnabled
-                    message = error.localizedDescription
-                    messageIsError = true
-                }
-            }
-
-            Rectangle()
-                .fill(FocusTheme.outline)
-                .frame(height: 1)
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Server URL")
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(FocusTheme.textMuted)
-                TextField("https://focus.example.com", text: $url)
-                    .textFieldStyle(.roundedBorder)
-                if !urlValid {
-                    Label("URL must start with http:// or https://", systemImage: "exclamationmark.triangle.fill")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(FocusTheme.errorAccent)
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Access token")
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(FocusTheme.textMuted)
-                SecureField("Paste your token", text: $token)
-                    .textFieldStyle(.roundedBorder)
-            }
-
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(statusColor)
-                    .frame(width: 6, height: 6)
-                Text(statusText)
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(FocusTheme.textMuted)
-            }
-
-            if let message {
-                Label(message, systemImage: messageIsError
-                      ? "exclamationmark.triangle.fill"
-                      : "checkmark.circle.fill")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(messageIsError ? FocusTheme.errorAccent : FocusTheme.successAccent)
-                    .lineLimit(2)
-            }
-
-            Rectangle()
-                .fill(FocusTheme.outline)
-                .frame(height: 1)
-
-            HStack(spacing: 8) {
-                Button("Close") { dismiss() }
-                    .buttonStyle(.bordered)
-                    .keyboardShortcut(.cancelAction)
-                Spacer()
-                if service.isSyncConfigured || !trimmedURL.isEmpty || !trimmedToken.isEmpty {
-                    Button("Disconnect") {
-                        service.saveSyncSettings(serverURL: "", token: "")
-                        url = ""
-                        token = ""
-                        message = "Disconnected. Everything stays local."
-                        messageIsError = false
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    Button {
+                        onBack()
+                    } label: {
+                        Label("Back", systemImage: "chevron.left")
                     }
                     .buttonStyle(.bordered)
+                    .keyboardShortcut(.cancelAction)
+
+                    Spacer()
                 }
-                Button("Sync Now") { runSync() }
-                    .buttonStyle(.bordered)
-                    .disabled(!canSync)
-                Button("Save") { save(andSync: false) }
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(!urlValid)
+                .controlSize(.small)
+
+                HStack(spacing: 10) {
+                    FocusMark(size: 26)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Settings")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(FocusTheme.text)
+                        Text("FocusCore is local-first. Sync is optional.")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(FocusTheme.textMuted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+
+                Rectangle()
+                    .fill(FocusTheme.outline)
+                    .frame(height: 1)
+
+                Toggle(isOn: $launchAtLogin) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Launch at login")
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(FocusTheme.text)
+                        Text("Adds a per-user LaunchAgent (no admin required).")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(FocusTheme.textMuted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .toggleStyle(.switch)
+                .onChange(of: launchAtLogin) { enabled in
+                    do {
+                        try LaunchAgent.setEnabled(enabled)
+                        message = enabled ? "Added to login items." : "Removed from login items."
+                        messageIsError = false
+                    } catch {
+                        launchAtLogin = LaunchAgent.isEnabled
+                        message = error.localizedDescription
+                        messageIsError = true
+                    }
+                }
+
+                Rectangle()
+                    .fill(FocusTheme.outline)
+                    .frame(height: 1)
+
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Server URL")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(FocusTheme.textMuted)
+                    TextField("https://focus.example.com", text: $url)
+                        .textFieldStyle(.roundedBorder)
+                    if !urlValid {
+                        Label("URL must start with http:// or https://", systemImage: "exclamationmark.triangle.fill")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(FocusTheme.errorAccent)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Access token")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(FocusTheme.textMuted)
+                    SecureField("Paste your token", text: $token)
+                        .textFieldStyle(.roundedBorder)
+                }
+
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(statusColor)
+                        .frame(width: 6, height: 6)
+                    Text(statusText)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(FocusTheme.textMuted)
+                }
+
+                if let message {
+                    Label(message, systemImage: messageIsError
+                          ? "exclamationmark.triangle.fill"
+                          : "checkmark.circle.fill")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(messageIsError ? FocusTheme.errorAccent : FocusTheme.successAccent)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Rectangle()
+                    .fill(FocusTheme.outline)
+                    .frame(height: 1)
+
+                HStack(spacing: 6) {
+                    if service.isSyncConfigured || !trimmedURL.isEmpty || !trimmedToken.isEmpty {
+                        Button("Disconnect") {
+                            service.saveSyncSettings(serverURL: "", token: "")
+                            url = ""
+                            token = ""
+                            message = "Disconnected. Everything stays local."
+                            messageIsError = false
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                    Spacer(minLength: 4)
+                    Button("Sync Now") { runSync() }
+                        .buttonStyle(.bordered)
+                        .disabled(!canSync)
+                    Button("Save") { save(andSync: false) }
+                        .buttonStyle(.borderedProminent)
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(!urlValid)
+                }
             }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(20)
-        .frame(width: 420)
+        .scrollIndicators(.never)
         .onAppear {
             url = service.serverURL
             token = service.token
+            launchAtLogin = LaunchAgent.isEnabled
         }
     }
 

@@ -5,7 +5,6 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.AndroidViewModel
-import com.focuscore.TimeboxReminderReceiver
 import com.focuscore.core.FocusCoreClient
 import com.focuscore.data.TaskStore
 import com.focuscore.model.RepeatRules
@@ -117,7 +116,6 @@ class TodayViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deleteTask(taskId: Long) {
-        TimeboxReminderReceiver.cancelTimeboxReminder(getApplication(), taskId)
         TaskStore.softDelete(getApplication(), taskId)
         _tasks.value = TaskStore.load(getApplication())
         WidgetUpdater.refresh(getApplication())
@@ -143,52 +141,6 @@ class TodayViewModel(application: Application) : AndroidViewModel(application) {
                 )
             } else {
                 it
-            }
-        }
-        save()
-    }
-
-    /** Assigns a timebox block directly onto an existing task (clearing any prior owner of that slot). */
-    fun setTimebox(taskId: Long, startAtMillis: Long, minutes: Int = 30) {
-        val now = System.currentTimeMillis()
-        var targetTitle = ""
-        val clearedOtherIds = mutableListOf<Long>()
-        _tasks.value = _tasks.value.map { task ->
-            when {
-                task.id == taskId -> {
-                    targetTitle = task.title
-                    task.copy(
-                        scheduledDate = task.scheduledDate ?: java.util.Date(startAtMillis),
-                        timeboxAt = startAtMillis,
-                        timeboxMinutes = minutes,
-                        updatedAt = now,
-                        isDirty = true,
-                    )
-                }
-                task.timeboxAt == startAtMillis -> {
-                    clearedOtherIds.add(task.id)
-                    task.copy(timeboxAt = null, timeboxMinutes = 0, updatedAt = now, isDirty = true)
-                }
-                else -> task
-            }
-        }
-        clearedOtherIds.forEach { TimeboxReminderReceiver.cancelTimeboxReminder(getApplication(), it) }
-        if (targetTitle.isNotEmpty()) {
-            TimeboxReminderReceiver.scheduleTimeboxReminder(
-                getApplication(), taskId, targetTitle, startAtMillis
-            )
-        }
-        save()
-    }
-
-    fun clearTimebox(taskId: Long) {
-        val now = System.currentTimeMillis()
-        TimeboxReminderReceiver.cancelTimeboxReminder(getApplication(), taskId)
-        _tasks.value = _tasks.value.map { task ->
-            if (task.id == taskId) {
-                task.copy(timeboxAt = null, timeboxMinutes = 0, updatedAt = now, isDirty = true)
-            } else {
-                task
             }
         }
         save()

@@ -118,6 +118,7 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
         totalSeconds: Int = _selectedDurationSeconds.intValue,
         mode: String = _selectedMode.value,
     ) {
+        dismissCelebration()
         TimerStore.start(getApplication(), task, totalSeconds, mode)
         FocusCoreClient.timerStart(task.id, totalSeconds)
         _uiState.value = TimerStore.current(getApplication())
@@ -128,6 +129,7 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
         totalSeconds: Int = _selectedDurationSeconds.intValue,
         mode: String = _selectedMode.value,
     ) {
+        dismissCelebration()
         TimerStore.startSession(getApplication(), 0L, "Focus session", totalSeconds, mode)
         _uiState.value = TimerStore.current(getApplication())
         viewModelScope.launch(Dispatchers.IO) { RemoteTimerSync.sync(getApplication()) }
@@ -202,9 +204,15 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun showCelebration(kind: String, customSubtitle: String? = null) {
+        val normalizedKind = when (kind) {
+            "break_start", "break" -> "break_start"
+            "break_end" -> "break_end"
+            else -> "session_end"
+        }
+        if (_celebration.value?.kind == normalizedKind) return
         val state = TimerStore.current(getApplication())
-        _celebration.value = when (kind) {
-            "break_start", "break" -> Celebration(
+        _celebration.value = when (normalizedKind) {
+            "break_start" -> Celebration(
                 kind = "break_start",
                 title = "Break time",
                 subtitle = customSubtitle?.takeIf { it.isNotBlank() }

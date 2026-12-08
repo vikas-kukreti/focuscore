@@ -1,7 +1,7 @@
 # FocusCore
 
 Native cross-platform personal productivity suite: tasks, subtasks, markdown notes,
-daily timeboxing, and task-linked Pomodoro/time tracking.
+and task-linked Pomodoro/time tracking.
 
 **Local-first, zero WebViews.** Every client uses native OS UI toolkits
 (<40 MB idle RAM, near-zero idle CPU).
@@ -54,15 +54,15 @@ See `.github/workflows/`. Releases attach platform artifacts; download from the
 
 ## Download
 
-Latest release: **v0.3.9**
+Latest release: **v0.3.10**
 
 | Platform | Download |
 |---|---|
-| Android (7.0+) | [FocusCore-0.3.9-release.apk](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.9/FocusCore-0.3.9-release.apk) |
-| Windows x64 | [FocusCore-0.3.9-windows-x64.exe](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.9/FocusCore-0.3.9-windows-x64.exe) |
-| macOS 13+ (universal) | [FocusCore-0.3.9-macos.dmg](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.9/FocusCore-0.3.9-macos.dmg) |
+| Android (7.0+) | [FocusCore-0.3.10-release.apk](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.10/FocusCore-0.3.10-release.apk) |
+| Windows x64 | [FocusCore-0.3.10-windows-x64.exe](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.10/FocusCore-0.3.10-windows-x64.exe) |
+| macOS 13+ (universal) | [FocusCore-0.3.10-macos.dmg](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.10/FocusCore-0.3.10-macos.dmg) |
 
-Checksums are listed in the [release notes](https://github.com/vikas-kukreti/focuscore/releases/tag/v0.3.9).
+Checksums are listed in the [release notes](https://github.com/vikas-kukreti/focuscore/releases/tag/v0.3.10).
 
 ### Windows prerequisites
 

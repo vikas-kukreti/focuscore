@@ -20,7 +20,7 @@ FocusCore is a **local-first personal productivity suite** built with native OS 
   2. **Hero Focus Card** (Status dot + eyebrow, break chips, active task, tabular `MM:SS` clock, Start/Pause/Stop, hairline progress bar)
   3. **Inline Quick-Add** (`What do you want to focus on?` + one-tap repeat cycling)
   4. **Segmented `Today | All` Toggle** + open task count
-  5. **Hairline Task List** (Native rounded-square checkbox, title, timebox/repeat metadata, hover/selection play button)
+  5. **Hairline Task List** (Native rounded-square checkbox, title, repeat/subtask metadata, hover/selection play button)
   6. **Honest Footer** (`Stored locally on this device` or live sync state)
 - **Native Controls, Native Surfaces:** Each client uses its OS's real UI toolkit, inheriting native platform materials and system color roles as the base (macOS popover material + AppKit semantic colors, Windows `SystemColors` + .NET 11 `SystemColorMode.System`, Android 12+ Material 3 dynamic color), with FocusCore's low-saturation **Stone & Slate** / **Crisp Obsidian** palette as the calm fallback and shared status accent tokens.
 
@@ -29,7 +29,7 @@ FocusCore is a **local-first personal productivity suite** built with native OS 
 ## 2. Color Tokens
 
 Base window, card, input, text, and hairline tokens come from the host OS when available:
-- **macOS:** Popover and sheet backdrops stay transparent to reveal system material; cards use `.thinMaterial` / `.regularMaterial` (or `.controlBackgroundColor` / `.windowBackgroundColor` under Increase Contrast); text, lines, and primary accent map to AppKit semantic colors (`.labelColor`, `.secondaryLabelColor`, `.separatorColor`, `.tertiaryLabelColor`, `.controlAccentColor`).
+- **macOS:** The popover backdrop stays transparent to reveal system material; inline settings render in the same popover; cards use `.thinMaterial` / `.regularMaterial` (or `.controlBackgroundColor` / `.windowBackgroundColor` under Increase Contrast); text, lines, and primary accent map to AppKit semantic colors (`.labelColor`, `.secondaryLabelColor`, `.separatorColor`, `.tertiaryLabelColor`, `.controlAccentColor`).
 - **Windows (WinForms):** Window, surface, text, and hairline roles map to `SystemColors` (`Control`, `Window`, `WindowText`, `GrayText`, `ControlDark`, `ControlDarkDark`, `Highlight`/`HotTrack` in High Contrast) with `Application.SetColorMode(SystemColorMode.System)` on .NET 11 and DWM dark title bar / `AppsUseLightTheme` fallback.
 - **Android:** Material 3 dynamic color (`dynamicLightColorScheme` / `dynamicDarkColorScheme` on Android 12+) supplies `background`, `surfaceContainer*`, `onSurface*`, `outline*`, and `primary*` roles.
 
@@ -76,7 +76,7 @@ The **Stone & Slate** tokens below serve as the fallback palette (Android 7–11
 ## 3. Typography & Hierarchy
 
 - **UI Sans:** Platform native (`Roboto` on Android, `SF Pro` on macOS, `Segoe UI Variable` on Windows).
-- **Clock & Timebox Numerals:** Tabular monospaced (`FontFamily.Monospace`, `.monospaced`, `Cascadia Mono` / `Consolas`).
+- **Clock Numerals:** Tabular monospaced (`FontFamily.Monospace`, `.monospaced`, `Cascadia Mono` / `Consolas`).
 - **Scale:**
   - **Clock:** `34–40 pt/sp` bold, tight tracking (`-0.02em`)
   - **Screen Title:** `19–20 pt/sp` semibold
@@ -100,15 +100,15 @@ The **Stone & Slate** tokens below serve as the fallback palette (Android 7–11
 
 ### Android (`focuscore_android_ui.html`)
 - **Toolkit:** Kotlin + Jetpack Compose (Material 3).
-- **Layout:** No bottom navigation bar; **Timebox** and **Settings** live as compact icon buttons in the `TopAppBar`.
+- **Layout:** No bottom navigation bar; **Settings** lives as a compact icon button in the `TopAppBar`.
 - **Native Details:** Android 12+ Material 3 dynamic color (`dynamicLightColorScheme` / `dynamicDarkColorScheme`) with Stone & Slate fallback, `16dp` `surfaceContainerLow` tonal cards, `SingleChoiceSegmentedButtonRow` (`Today | All`), `FilterChip` selectors, `4dp` rounded-square checkboxes, Glance home widget, Quick Settings tile, and sticky foreground-service notification.
 
 ### macOS (`focuscore_macos_ui.html`)
 - **Toolkit:** Swift 6 + SwiftUI.
 - **Layout:** Menu bar extra (`MM:SS` + truncated task) opening a `360 pt` translucent popover.
-- **Native Details:** Unpainted popover/sheet roots so system material shows through, `.thinMaterial` cards (solid `.controlBackgroundColor` under Increase Contrast), AppKit semantic text/line/accent colors (`.controlAccentColor`), native `.bordered`/`.borderedProminent` buttons, `NSSegmentedControl` (`Today | All` and `Off / 5m / 10m`), `3pt` checkboxes, inline Sync Settings sheet, and `.regularMaterial` floating `NSPanel` celebration across all spaces.
+- **Native Details:** Unpainted popover roots so system material shows through, `.thinMaterial` cards (solid `.controlBackgroundColor` under Increase Contrast), AppKit semantic text/line/accent colors (`.controlAccentColor`), native `.bordered`/`.borderedProminent` buttons, `NSSegmentedControl` (`Today | All` and `Off / 5m / 10m`), `3pt` checkboxes, inline Sync Settings route inside the same 360 pt popover, and a fullscreen dimmed celebration overlay with a centered `.regularMaterial` card across all spaces.
 
 ### Windows (`focuscore_windows_ui.html`)
 - **Toolkit:** C# + WinForms (.NET 11), styled to Fluent 2 proportions without WinUI 3 / Windows App SDK dependencies.
 - **Layout:** `760×820` native-chrome main window following the exact same vertical rhythm, including the `Today | All` segmented toggle above the task list.
-- **Native Details:** `Application.SetColorMode(SystemColorMode.System)` + `SystemColors`-backed surfaces/text (`Control`, `Window`, `WindowText`, `GrayText`, `ControlDark`, `Highlight`/`HotTrack`), `AppsUseLightTheme` + DWM dark title bar fallback, `SystemInformation.HighContrast` & `UIEffectsEnabled` support, standard WinForms buttons/text boxes, custom owner-drawn task rows/controls, system tray menu, and topmost `560×320` celebration window.
+- **Native Details:** `Application.SetColorMode(SystemColorMode.System)` + `SystemColors`-backed surfaces/text (`Control`, `Window`, `WindowText`, `GrayText`, `ControlDark`, `Highlight`/`HotTrack`), `AppsUseLightTheme` + DWM dark title bar fallback, `SystemInformation.HighContrast` & `UIEffectsEnabled` support, standard WinForms buttons/text boxes, custom owner-drawn task rows/controls, system tray menu, and a fullscreen dimmed overlay with a centered `560×320` celebration card.

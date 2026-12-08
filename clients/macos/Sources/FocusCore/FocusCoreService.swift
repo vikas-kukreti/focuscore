@@ -44,8 +44,6 @@ public struct TaskModel: Identifiable, Codable, Sendable, Equatable {
     public var notes: String
     public var status: String
     public var scheduledDate: Date?
-    public var timeboxStartMin: Int?    // minutes since midnight (local time)
-    public var timeboxDurationMin: Int?
     public var reminderEnabled: Bool
     public var sortOrder: Int
     /// `none` | `daily` | `weekdays` | `weekly` | `monthly`
@@ -73,8 +71,6 @@ private struct CoreTaskDTO: Decodable {
     let notes: String
     let status: String
     let scheduled_date: String?
-    let timebox_start_min: Int?
-    let timebox_duration_min: Int?
     let reminder_enabled: Bool
     let sort_order: Int
     let repeat_rule: String?
@@ -257,6 +253,8 @@ public final class FocusCoreService: ObservableObject {
 
     public func close() {
         stopPolling()
+        GetReadyWindow.close()
+        CelebrationWindow.close()
         focuscore_close()
         isOpen = false
         syncStatus = .localOnly
@@ -416,39 +414,12 @@ public final class FocusCoreService: ObservableObject {
         await refreshTasks()
     }
 
-    public func setTimebox(taskId: UUID, startMin: Int, durationMin: Int = 30) async {
-        guard isOpen else { return }
-        let day = Self.dayString()
-        let rc = taskId.uuidString.lowercased().withCString { idPtr in
-            if startMin < 0 {
-                return focuscore_set_task_timebox(idPtr, -1, 0, nil)
-            }
-            return day.withCString { dayPtr in
-                focuscore_set_task_timebox(idPtr, Int32(startMin), Int32(durationMin), dayPtr)
-            }
-        }
-        if rc == 0 {
-            await refreshTasks()
-            if startMin >= 0, let task = tasks.first(where: { $0.id == taskId }) {
-                var comps = Calendar.current.dateComponents([.year, .month, .day], from: Date())
-                comps.hour = startMin / 60
-                comps.minute = startMin % 60
-                if let fireDate = Calendar.current.date(from: comps), fireDate > Date() {
-                    NotificationManager.shared.scheduleTimeboxStart(
-                        taskId: taskId,
-                        title: task.title,
-                        at: fireDate
-                    )
-                }
-            }
-        }
-    }
-
     public func startTimer(taskId: UUID? = nil, mode: TimerMode? = nil, totalSeconds: Int? = nil) {
         guard isOpen else {
             errorMessage = "FocusCore database is not open"
             return
         }
+        CelebrationWindow.close()
         let effectiveMode = mode ?? preferredMode
         let effectiveSeconds: Int
         if effectiveMode == .stopwatch {
@@ -499,6 +470,7 @@ public final class FocusCoreService: ObservableObject {
 
     public func stopTimer() {
         guard isOpen else { return }
+        GetReadyWindow.close()
         _ = focuscore_timer_stop()
         timerState = .idle
         Task {
@@ -509,6 +481,7 @@ public final class FocusCoreService: ObservableObject {
 
     public func resetTimer() {
         guard isOpen else { return }
+        GetReadyWindow.close()
         focuscore_timer_reset()
         timerState = .idle
         Task { await syncTimer() }
@@ -540,8 +513,6 @@ public final class FocusCoreService: ObservableObject {
                     notes: dto.notes,
                     status: dto.status,
                     scheduledDate: scheduled,
-                    timeboxStartMin: dto.timebox_start_min,
-                    timeboxDurationMin: dto.timebox_duration_min,
                     reminderEnabled: dto.reminder_enabled,
                     sortOrder: dto.sort_order,
                     repeatRule: dto.repeat_rule ?? "none",
@@ -651,49 +622,62 @@ public final class FocusCoreService: ObservableObject {
             self.breakLengthSec = Int(breakLengthSec)
             UserDefaults.standard.set(self.breakLengthSec, forKey: DefaultsKey.breakLengthSec)
         }
+        if timerKind == .starting {
+            GetReadyWindow.show(seconds: Int(startingSec)) { [weak self] in
+                self?.resetTimer()
+            }
+        } else {
+            GetReadyWindow.close()
+        }
         detectCelebration(from: previous, to: timerState)
     }
 
     private func detectCelebration(from previous: TimerState, to current: TimerState) {
         guard previous.updatedAt != current.updatedAt else { return }
-        let wasWork = previous.phase == "work" && previous.kind != .idle
+        let wasWork = previous.phase == "work" && previous.kind == .running
         let nowBreak = current.phase == "break" && current.kind == .running
-        let wasBreak = previous.phase == "break" && previous.kind != .idle
+        let wasBreak = previous.phase == "break" && previous.kind == .running
 
         if wasWork && nowBreak {
             let minutes = max(1, current.breakLengthSec / 60)
-            celebration = Celebration(
+            presentCelebration(Celebration(
                 kind: .breakStarted,
                 quote: Quotes.breakQuote(),
                 detail: "\(minutes)-minute break begins now."
-            )
+            ))
             NotificationManager.shared.scheduleBreakStarted(
                 taskId: current.taskId,
                 title: activeTaskTitle(for: current)
             )
-            CelebrationWindow.show(celebration!)
             Task { await refreshTimeEntries() }
         } else if wasBreak && current.kind == .idle {
-            celebration = Celebration(
+            presentCelebration(Celebration(
                 kind: .breakEnded,
                 quote: Quotes.endQuote(),
                 detail: "Ready when you are."
-            )
+            ))
             NotificationManager.shared.scheduleBreakEnded()
-            CelebrationWindow.show(celebration!)
         } else if wasWork && current.kind == .idle {
             let minutes = max(1, (previous.elapsedSec + 30) / 60)
-            celebration = Celebration(
+            presentCelebration(Celebration(
                 kind: .sessionEnded,
                 quote: Quotes.endQuote(),
                 detail: "\(minutes)m logged · \(activeTaskTitle(for: previous))"
-            )
+            ))
             NotificationManager.shared.schedulePomodoroCompletion(
                 taskId: previous.taskId ?? UUID(),
                 title: activeTaskTitle(for: previous)
             )
-            CelebrationWindow.show(celebration!)
             Task { await refreshTimeEntries() }
+        }
+    }
+
+    private func presentCelebration(_ moment: Celebration) {
+        celebration = moment
+        CelebrationWindow.show(moment) { [weak self] in
+            if self?.celebration?.id == moment.id {
+                self?.celebration = nil
+            }
         }
     }
 
@@ -798,14 +782,6 @@ private func focuscore_update_task_fields(
     _ title: UnsafePointer<Int8>,
     _ notes: UnsafePointer<Int8>,
     _ repeatRule: UnsafePointer<Int8>
-) -> Int32
-
-@_silgen_name("focuscore_set_task_timebox")
-private func focuscore_set_task_timebox(
-    _ taskId: UnsafePointer<Int8>,
-    _ startMin: Int32,
-    _ durationMin: Int32,
-    _ scheduledDate: UnsafePointer<Int8>?
 ) -> Int32
 
 @_silgen_name("focuscore_list_time_entries")

@@ -1,6 +1,6 @@
 # FocusCore — Design Brief
 
-**Revision:** 2 · **Version:** 0.3.9 · **Design direction:** Native OS surfaces & materials (Stone & Slate fallback) · **Updated:** 2026-12-08
+**Revision:** 2 · **Version:** 0.3.10 · **Design direction:** Native OS surfaces & materials (Stone & Slate fallback) · **Updated:** 2026-12-08
 
 This document is the source of truth for product context, feature scope, platform
 differences, and visual direction. Share it with a design tool or designer as-is.
@@ -21,10 +21,9 @@ shipped 0.3.5 app differ, this brief states the target direction explicitly.
 ## 1. What FocusCore is
 
 FocusCore is a **local-first personal productivity suite** for people who want to
-decide what to do, block time for it, and actually start. It combines:
+decide what to do and actually start. It combines:
 
 - A clean task list with one level of subtasks and markdown notes.
-- A daily timebox calendar.
 - A task-linked Pomodoro timer and stopwatch.
 - Configurable breaks and celebratory moments.
 - Optional cross-device sync.
@@ -62,16 +61,16 @@ keeps one timer — and one break — in sync across your phone, laptop, and des
 
 - **Native surfaces first, Stone & Slate as fallback.** Each client inherits
   the host OS's own background, material, and semantic control colors — macOS
-  popover/sheet material and AppKit semantic colors (`.controlAccentColor`),
+  popover material and AppKit semantic colors (`.controlAccentColor`),
   Windows `SystemColors` and .NET 11 `SystemColorMode.System` dark mode, and
   Android 12+ Material 3 dynamic color — falling back to Stone & Slate where
   dynamic/system dark themes are unavailable.
 - **Unified layout.** All three platforms use the same vertical stack; the
   quick-add moves above the task list and the sync state moves into a quiet
   footer.
-- **Android retires the bottom bar.** Timebox and Settings become top app bar
-  icon buttons. `Today | All` becomes an in-screen segmented filter, and the
-  separate Inbox tab is folded into `All`.
+- **Android retires the bottom bar.** Settings becomes a top app bar icon button.
+  `Today | All` becomes an in-screen segmented filter, and the separate Inbox tab
+  is folded into `All`.
 - **Micro-interactions get names.** Breathing status dot, 5-second get-ready
   ring, animated checkmark, `Advanced to Tomorrow` toast, and progressive
   disclosure on desktop row actions.
@@ -93,7 +92,6 @@ keeps one timer — and one break — in sync across your phone, laptop, and des
 
 - "Help me get everything out of my head quickly."
 - "Show me what matters today, not my entire backlog."
-- "Let me reserve a realistic block for this task."
 - "Start a focus session without configuring a project system."
 - "Tell me when to stop and take a break."
 - "Keep the same timer running when I move from my laptop to my phone."
@@ -120,8 +118,8 @@ repeat logic, and timer engine run everywhere.
   dependency, no Acrylic/Mica requirement, no 90 MB runtime payload.
 - **macOS lives in the menu bar.** A 360 pt popover is the primary surface; it is
   not a full-window app.
-- **Android is one main screen in v2.** Timebox and Settings are pushed from the
-  top app bar; `Today | All` filters the same list. No bottom navigation.
+- **Android is one main screen in v2.** Task Detail and Settings are pushed from
+  the top app bar; `Today | All` filters the same list. No bottom navigation.
 - Android must survive process death and show a persistent foreground-service
   notification while a timer is active.
 - Dark mode is a first-class theme on all three.
@@ -168,20 +166,7 @@ Completing a **repeating** task advances its scheduled date and keeps it open.
 Show a short, non-blocking toast: **“Advanced to Tomorrow”** (or the matching
 next date). Completing a **one-off** task marks it done.
 
-### 5.3 Daily timeboxing
-
-- Reached from the **clock icon** in the Android top app bar, or the **Timebox**
-  link in the footer elsewhere.
-- A vertical day timeline from **06:00 to 23:00** in **30-minute slots**.
-- Each slot can be free or assigned a task name.
-- Assigned slots show the task title and “30 min”.
-- The current slot is highlighted with an accent dot, border, tinted background,
-  and **“Now · 30m”**.
-- Tap a slot to assign the active task or clear it.
-- Timebox metadata can also appear on a task row (start time, duration).
-- Android can fire an **exact alarm** when a scheduled block begins.
-
-### 5.4 Focus timer
+### 5.3 Focus timer
 
 - Task-linked **Pomodoro** or open-ended **Stopwatch**.
 - Pomodoro lengths: **15, 25, 45, 60 minutes** (default 25).
@@ -199,7 +184,7 @@ next date). Completing a **one-off** task marks it done.
   state.
 - **Space** toggles pause/resume on desktop when focus is not in a text field.
 
-### 5.5 Breaks and celebrations
+### 5.4 Breaks and celebrations
 
 - Break length per session: **Off**, **5m**, **10m** in compact chips; full labels
   **No breaks**, **5 minutes**, **10 minutes** where space allows.
@@ -211,8 +196,8 @@ next date). Completing a **one-off** task marks it done.
   1. **Break time** — work finished, break begins.
   2. **Break complete** — break ended.
   3. **Session complete** — a session with breaks disabled ends.
-- Celebrations appear as a **large floating card above other windows**, with a
-  native notification as backup.
+- Celebrations appear as a **fullscreen dimmed overlay with a centered card**
+  above other windows, with a native notification as backup.
 - Each celebration shows a title, a short subtitle, a **rotating quote**, and a
   single primary action (`Start break` or `Got it`).
 - Titles and subcopy:
@@ -223,17 +208,18 @@ next date). Completing a **one-off** task marks it done.
   short, dry, human, and never repeat the immediately previous one.
 - Celebration accents: break = sage/teal, break complete = green, session
   complete = amber.
-- The macOS celebration panel is ≈ 400 pt wide; the Windows celebration window
-  stays 560×320 and topmost; Android uses a large elevated dialog.
+- The macOS celebration card is ≈ 400 pt wide; the Windows card stays 560×320;
+  Android uses a large elevated card. All three sit centered on a fullscreen
+  dimmed scrim.
 
-### 5.6 Time tracking
+### 5.5 Time tracking
 
 - Completed or stopped intervals are logged automatically.
 - Each entry records task, mode (`pomodoro` / `stopwatch`), start, end, duration.
 - Aggregate daily and per-task totals.
 - Time is local and syncs like any other data.
 
-### 5.7 Optional cross-device sync
+### 5.6 Optional cross-device sync
 
 - Configure a **server URL** and **Bearer token** in Settings.
 - Sync states: **Local only / Synced / Syncing… / Sync error / Not synced**.
@@ -247,17 +233,16 @@ next date). Completing a **one-off** task marks it done.
 - The truth lives in a quiet footer chip: “Stored locally on this phone.” /
   “Stored locally on this Mac.” / the live sync state. Tapping it opens Settings.
 
-### 5.8 OS integrations
+### 5.7 OS integrations
 
 **Android**
 
-- **Main screen top app bar:** brand + date on the left; **Timebox** (clock) and
-  **Settings** (gear) icon buttons on the right. No bottom navigation in v2.
+- **Main screen top app bar:** brand + date on the left; **Settings** (gear)
+  icon button on the right. No bottom navigation in v2.
 - Sticky foreground-service notification with a live countdown, task title, and
   inline **Pause / Stop / Done** actions.
 - Notification states: `Focusing · N min left`, `Paused · N min left`,
   `Get ready · starting in N`.
-- Exact-time timebox reminders: “Timebox starting — Your timebox for ‘…’ begins now.”
 - **Quick Settings tile** to start/pause focus from the shade.
 - **Home screen widget** (Glance): “Today”, open count, active timer line, up to
   5 task rows with play buttons.
@@ -272,7 +257,7 @@ next date). Completing a **one-off** task marks it done.
   progress on the left; 38 pt tabular clock in the middle; Start/Pause and break
   selector on the right.
 - **Task list** is a `ListView`-style table: 3 px vertical selection pill,
-  rounded-square checkbox, task title, compact timebox/repeat metadata, and a
+  rounded-square checkbox, task title, compact repeat/subtask metadata, and a
   hover-revealed play action.
 - Persistent **system tray icon** with a context menu: Show FocusCore,
   Pause / Resume, Quick add, Quit.
@@ -287,8 +272,8 @@ next date). Completing a **one-off** task marks it done.
   timer card, inline quick-add, `Today | All` segmented control, hairline task
   list, and honest footer.
 - Global hotkey **Ctrl+Shift+Space**.
-- Native **UserNotifications** for timer and timebox moments.
-- Floating celebration panel that can join all spaces and appear above
+- Native **UserNotifications** for timer and break moments.
+- Fullscreen celebration overlay that can join all spaces and appear above
   full-screen apps.
 - Optional **LaunchAgent** autostart. No main window or Dock-centric workflow.
 
@@ -322,16 +307,7 @@ next date). Completing a **one-off** task marks it done.
 4. The row remains in `Today` if the next date qualifies; otherwise it moves to
    `All`.
 
-### Flow D — Plan the day
-
-1. Open **Timebox** from the top bar (Android) or footer link.
-2. Scan 06:00–23:00 in 30-minute rows.
-3. Tap a slot to assign the active task; the current slot is highlighted.
-4. Return to the main screen to see the scheduled list.
-5. At the slot start, receive a timebox reminder (Android exact alarm; native
-   notification elsewhere).
-
-### Flow E — Move between devices
+### Flow D — Move between devices
 
 1. Configure the same sync server/token on two devices.
 2. Start a session on the laptop.
@@ -339,7 +315,7 @@ next date). Completing a **one-off** task marks it done.
 4. Pause on the phone; the laptop reflects the pause.
 5. Finish the break; both return to idle.
 
-### Flow F — Recover from a stale or broken state
+### Flow E — Recover from a stale or broken state
 
 1. If sync fails, show a clear, non-blocking error chip.
 2. Keep local data usable.
@@ -355,8 +331,7 @@ next date). Completing a **one-off** task marks it done.
 
 | Screen | Purpose | Key elements |
 |---|---|---|
-| **Main (`Today` / `All`)** | Today’s plan, backlog, and the active timer | Top app bar (brand, date, Timebox and Settings icons); hero focus card (breathing status dot, eyebrow, `Off / 5m / 10m` chips, active task, 34 sp tabular clock, Start/Pause/Stop, 1 px progress); inline quick-add with repeat chip; `Today \| All` segmented control + open count; hairline task list with 4 dp rounded-square checkbox, title, compact metadata (timebox, repeat, subtask count), play action; honest footer |
-| **Timebox** | Day planning | Back; “06:00–23:00”; “30-minute blocks · Tap to assign”; 30-minute rows with current-slot tint, dot, border, “Now · 30m”; assign/clear dialog |
+| **Main (`Today` / `All`)** | Today’s plan, backlog, and the active timer | Top app bar (brand, date, Settings icon); hero focus card (breathing status dot, eyebrow, `Off / 5m / 10m` chips, active task, 34 sp tabular clock, Start/Pause/Stop, 1 px progress); inline quick-add with repeat chip; `Today \| All` segmented control + open count; hairline task list with 4 dp rounded-square checkbox, title, compact metadata (repeat, subtask count), play action; honest footer |
 | **Task detail** | Edit one task | Back, Delete; title; Pomodoro chips 15/25/45/60; repeat chips; notes field; primary `Start {n}m focus`; inline delete confirmation |
 | **Settings** | Local + sync config | Back; “Cross-device sync” card; server URL; Bearer token; Save; Sync now; status/help text |
 | **Get-ready overlay** | Pre-work countdown | Dimmed background, centered card, `GET READY`, 5→1 radial ring and numeral, “Start working in a moment.”, Esc to cancel |
@@ -374,8 +349,8 @@ next date). Completing a **one-off** task marks it done.
 | **Popover — quick add** | Capture | `NSTextField` with plus icon, repeat cycling chip, `⌃⇧␣` hint |
 | **Popover — list** | Today / All | `NSSegmentedControl`, open count, hairline rows with 3 pt checkbox, title, hover play action |
 | **Popover — footer** | Trust + exit | “Stored locally on this Mac.” or sync state, Quit |
-| **Sync settings sheet** | Configure sync | Server URL, token, Save & Sync, status |
-| **Celebration panel** | Break/session moment | 400 pt floating `NSPanel`: title, subtitle, quote, Got it; joins all spaces |
+| **Inline settings** | Configure sync | Back, server URL, token, Save & Sync, status; same 360 pt popover |
+| **Celebration overlay** | Break/session moment | Fullscreen dimmed scrim with a centered 400 pt card: title, subtitle, quote, Got it; joins all spaces |
 | **Notification** | Background alert | Native title/body with quote |
 
 ### Windows (single window + tray)
@@ -385,11 +360,11 @@ next date). Completing a **one-off** task marks it done.
 | **Main window** | Everything | 760×820 default; Fluent 2-inspired title bar with app mark, sync chip, window controls; stacked cards |
 | **Timer card** | Control the session | Horizontal: status dot + eyebrow + task + 3 px progress left; 38 pt tabular clock center; Start/Pause + `No breaks / 5 minutes / 10 minutes` selector right |
 | **Quick-add card** | Capture | Text field with plus icon, repeat cycling chip, Enter to add |
-| **Task list** | Today / All | Segmented filter + open count; `ListView` rows with 3 px vertical selection pill, rounded-square checkbox, title, compact metadata (timebox, repeat, subtask count), hover play |
+| **Task list** | Today / All | Segmented filter + open count; `ListView` rows with 3 px vertical selection pill, rounded-square checkbox, title, compact metadata (repeat, subtask count), hover play |
 | **Sync drawer** | Optional sync | Server URL, Bearer token, Save, Sync now, “Start with Windows” toggle |
 | **Tray menu** | Background control | Show FocusCore, Pause/Resume, Quick add, Quit |
 | **Tray notification** | Break/session alert | Title + rotating quote |
-| **Celebration window** | Break/session moment | Topmost 560×320 floating card, large title, subtitle, quote, Got it |
+| **Celebration overlay** | Break/session moment | Fullscreen dimmed scrim with a centered 560×320 card, large title, subtitle, quote, Got it |
 
 ---
 
@@ -445,10 +420,10 @@ confetti storms, stock photography, and saturated “AI purple.”
 
 **Base surfaces and text** inherit from the platform:
 
-- **macOS:** Popover and sheet backgrounds are left uncolored so system
-  material shows through; cards use `.thinMaterial` (or `.controlBackgroundColor`
-  under Increase Contrast) and `.regularMaterial` for the floating celebration
-  panel; text, lines, and primary accent map to `.labelColor`,
+- **macOS:** Popover backgrounds are left uncolored so system material shows
+  through; cards use `.thinMaterial` (or `.controlBackgroundColor` under
+  Increase Contrast) and `.regularMaterial` for the centered celebration card
+  over a dimmed fullscreen scrim; text, lines, and primary accent map to `.labelColor`,
   `.secondaryLabelColor`, `.separatorColor`, `.tertiaryLabelColor`, and
   `.controlAccentColor`.
 - **Windows (WinForms):** Window, card, input, text, and line tokens map to
@@ -523,7 +498,7 @@ gradient in the v2 pass; the ring-and-dot motif stays.
 
 - **UI sans:** the platform's native sans — Segoe UI Variable on Windows, SF Pro
   on Apple, Roboto on Android.
-- **Clock and timebox numerals:** tabular monospaced — `FontFamily.Monospace` on
+- **Clock numerals:** tabular monospaced — `FontFamily.Monospace` on
   Android, `.monospaced` on macOS, `Cascadia Mono` / `Consolas` on Windows.
 - **Scale:**
   - Clock: **34–40 sp/pt**, bold, tight tracking (`−0.02em`), leading none.
@@ -542,9 +517,9 @@ Every platform follows the same order:
    tabular clock, controls, hairline progress.
 3. **Inline quick-add** — one field, repeat cycling chip, Enter to submit.
 4. **`Today | All` segmented control** — with open count on the right.
-5. **Hairline task list** — checkbox, title, compact metadata (timebox, repeat,
+5. **Hairline task list** — checkbox, title, compact metadata (repeat,
    subtask progress), and play action.
-6. **Honest footer** — local-only or sync state; Timebox/Quit as appropriate.
+6. **Honest footer** — local-only or sync state; Quit on desktop.
    On Windows the sync state lives in the title-bar chip instead.
 
 Widths and padding:
@@ -560,9 +535,9 @@ Widths and padding:
   - Android: 16 dp cards, 8 dp chips/buttons, 4 dp checkboxes, 16 dp segmented,
     24–28 dp overlays.
   - macOS: 10 pt cards, 6 pt buttons/fields, 4 pt segmented, 3 pt checkboxes,
-    16 pt celebration panel.
+    16 pt celebration card.
   - Windows: 8 px cards, 4 px buttons/fields, 6 px segmented, 3 px checkboxes,
-    12 px celebration window.
+    12 px celebration card.
 - Cards are flat: 1 px hairline borders, tinted fills, minimal shadow. The
   celebration is the only strongly elevated surface.
 - Hairlines use `outline`; interactive borders use `outlineStrong` only for
@@ -606,7 +581,6 @@ cheerleading, no “crush your goals,” no exclamation-mark spam.
 - Celebration buttons: “Start break” · “Got it”
 - Celebration subcopy: “5-minute break begins now.” · “Ready when you are.” ·
   “25m logged · {task}”
-- Timebox: “30-minute blocks · Tap to assign” · “Free” · “Now · 30m”
 - Settings: “Cross-device sync” · “Local-first. Sync is optional and powers
   cross-device breaks.”
 - Footer: “Stored locally on this phone.” · “Stored locally on this Mac.” ·
@@ -656,7 +630,7 @@ Do not design these; they are out of scope for 0.3.x:
 
 - Projects, tags, boards, kanban, or nested folder hierarchies.
 - Team collaboration, shared workspaces, comments, or assignments.
-- Calendars beyond the daily 06:00–23:00 timebox view.
+- Calendars or daily timebox schedules.
 - Habit streaks, points, leaderboards, or gamified rewards.
 - AI planning, chat assistants, or automatic task generation.
 - Web or browser clients.
@@ -690,8 +664,8 @@ For each platform, produce:
 6. **Platform adaptations:**
    - Android: portrait phone, safe areas, top app bar, status/navigation bars,
      get-ready overlay, celebration dialog, notification and widget previews.
-   - macOS: 360 pt popover, menu bar label at 1x/2x, sync sheet, 400 pt
-     celebration panel.
+   - macOS: 360 pt popover, menu bar label at 1x/2x, inline settings, fullscreen
+     celebration overlay with a 400 pt card.
    - Windows: 760×820 Fluent 2-inspired WinForms window, resizable behavior,
      title bar, selection pill, tray menu, notification, 560×320 celebration.
 7. **Redlines / tokens** for color, type, spacing, radii, hairline rules, motion,
@@ -707,8 +681,8 @@ For each platform, produce:
 ## 14. Ready-to-paste prompt for a design tool
 
 > Design a native, local-first productivity app called **FocusCore** with the
-> tagline “One thing at a time.” It combines a task list, a daily timebox
-> planner, and a task-linked Pomodoro timer. The mood is a quiet instrument:
+> tagline “One thing at a time.” It combines a task list and a task-linked
+> Pomodoro timer. The mood is a quiet instrument:
 > inherit native OS materials and semantic system colors as the base (with warm
 > alabaster `#F6F5F2` light / crisp obsidian `#0C0D10` dark and slate-blue
 > `#4A5D80` / `#8B9FD9` as the calm fallback), 1 px hairlines, flat cards,
@@ -722,25 +696,25 @@ For each platform, produce:
 > Start/Pause/Stop, and a 1 px progress bar.
 >
 > Create high-fidelity light and dark screens for **Android** (single main
-> screen with top-app-bar Timebox and Settings icons, no bottom navigation;
-> Timebox; Task detail; Settings; 5-second GET READY overlay with a 5→1 radial
+> screen with top-app-bar Settings icon, no bottom navigation;
+> Task detail; Settings; 5-second GET READY overlay with a 5→1 radial
 > ring; break/session celebration; home widget; Quick Settings tile; foreground
 > notification), **macOS** (360 pt menu-bar popover with timer card, quick-add,
-> `NSSegmentedControl` Today/All, hairline list, sync footer; sync sheet; 400 pt
-> floating celebration panel), and **Windows** (760×820 Fluent 2-inspired window
+> `NSSegmentedControl` Today/All, hairline list, sync footer; inline settings;
+> fullscreen celebration overlay with a 400 pt card), and **Windows** (760×820 Fluent 2-inspired window
 > — visual target only, implemented in WinForms; horizontal timer card, inline
 > quick-add, segmented list with a 3 px selection pill, sync drawer; tray menu
-> and notification; 560×320 topmost celebration).
+> and notification; fullscreen celebration overlay with a centered 560×320 card).
 >
 > Core states: READY, GET READY (5→1 ring), FOCUSING, PAUSED, BREAK, BREAK
 > PAUSED. Break options are Off / 5m / 10m. Every fresh timer starts with a
 > 5-second get-ready countdown. Work rolls automatically into a break, then back
-> to idle. Break start, break end, and session end show a large floating
-> celebration with a rotating dry, human quote and a native notification. Tasks
+> to idle. Break start, break end, and session end show a fullscreen dimmed
+> celebration overlay with a centered card, a rotating dry human quote, and a
+> native notification. Tasks
 > support one level of subtasks, markdown notes, and repeat rules: Once, Daily,
 > Weekdays, Weekly, Monthly. Checking a repeating task keeps it open and shows
-> “Advanced to Tomorrow.” The timebox is 06:00–23:00 in 30-minute slots with the
-> current slot highlighted. Sync is optional (server URL + Bearer token) and
+> “Advanced to Tomorrow.” Sync is optional (server URL + Bearer token) and
 > shows Local only / Synced / Syncing / Sync error honestly in the footer.
 >
 > Keep controls native and uncluttered. The primary question on every screen is
@@ -756,7 +730,7 @@ The supplied v2 UI kit is checked into the repo at:
 
 - `design/ui-kit/DESIGN.md` — palette, type, micro-interactions, platform notes.
 - `design/ui-kit/focuscore_android_ui.html` — Material 3 screens and states.
-- `design/ui-kit/focuscore_macos_ui.html` — SwiftUI popover, sheet, celebration.
+- `design/ui-kit/focuscore_macos_ui.html` — SwiftUI popover, inline settings, celebration.
 - `design/ui-kit/focuscore_windows_ui.html` — Fluent 2-inspired window and tray.
 
 Treat the HTML as the visual reference, not as production code. It loads

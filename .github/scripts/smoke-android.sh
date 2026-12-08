@@ -68,9 +68,9 @@ restart_app() {
 assert_app_ui() {
   local xml="$1"
   # Assert on stable text that only renders when Compose has drawn the real
-  # v2 main screen: the brand header, the Today/All filter, and the Timebox
-  # action (content-desc on the top bar, text in the footer).
-  for needle in "FocusCore" "Today" "All" "Timebox"; do
+  # v2 main screen: the brand header, the Today/All filter, and the Settings
+  # action (content-desc on the top bar).
+  for needle in "FocusCore" "Today" "All" "Settings"; do
     if ! grep -q "\"$needle\"" "$xml"; then
       echo "::error::$needle missing from $xml (app UI did not render)"
       head -c 2000 "$xml" || true

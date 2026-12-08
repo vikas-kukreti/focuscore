@@ -6,55 +6,253 @@ using Microsoft.Win32;
 namespace FocusCore.WinForms;
 
 /// <summary>
-/// Large topmost celebration card. One action, one quote, above normal windows.
-/// Escape or the button dismisses it.
+/// Fullscreen (working-area) dimmed scrim that hosts a centered, topmost,
+/// non-taskbar card form. Escape, clicking outside the card, or the card's
+/// action/cancel control dismisses both forms cleanly.
 /// </summary>
-internal sealed class CelebrationForm : Form
+internal abstract class FullscreenOverlayForm : Form
+{
+    private readonly Rectangle _area;
+    private readonly CardSurfaceForm _card;
+    private readonly System.Windows.Forms.Timer _fade = new() { Interval = 16 };
+    private bool _closing;
+
+    protected Form CardForm => _card;
+    protected Control.ControlCollection CardControls => _card.Controls;
+
+    protected FullscreenOverlayForm(Size cardSize, string title)
+    {
+        _area = Screen.FromPoint(Cursor.Position).WorkingArea;
+
+        Text = title;
+        AutoScaleMode = AutoScaleMode.None;
+        FormBorderStyle = FormBorderStyle.None;
+        StartPosition = FormStartPosition.Manual;
+        Bounds = _area;
+        TopMost = true;
+        ShowInTaskbar = false;
+        BackColor = Color.Black;
+        KeyPreview = true;
+        DoubleBuffered = true;
+        Opacity = SystemInformation.UIEffectsEnabled ? 0.0 : TargetScrimOpacity;
+
+        _card = new CardSurfaceForm(cardSize, title, GetAccentColor)
+        {
+            Location = CenteredCardLocation(cardSize),
+            Opacity = SystemInformation.UIEffectsEnabled ? 0.0 : 1.0,
+        };
+
+        MouseDown += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Left) RequestDismiss();
+        };
+        KeyDown += HandleOverlayKeyDown;
+        _card.KeyDown += HandleOverlayKeyDown;
+        _card.FormClosing += (_, e) =>
+        {
+            if (!_closing && e.CloseReason == CloseReason.UserClosing)
+            {
+                e.Cancel = true;
+                RequestDismiss();
+            }
+        };
+
+        _fade.Tick += (_, _) => StepFade();
+        Shown += (_, _) =>
+        {
+            Bounds = _area;
+            _card.Location = CenteredCardLocation(_card.Size);
+            if (!_card.Visible && !IsDisposed && !_card.IsDisposed)
+            {
+                _card.Show(this);
+            }
+            if (SystemInformation.UIEffectsEnabled) _fade.Start();
+        };
+
+        SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
+    }
+
+    private double TargetScrimOpacity => FocusTheme.IsHighContrast ? 0.72 : 0.52;
+
+    private Point CenteredCardLocation(Size cardSize) => new(
+        _area.Left + Math.Max(0, (_area.Width - cardSize.Width) / 2),
+        _area.Top + Math.Max(0, (_area.Height - cardSize.Height) / 2));
+
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        Bounds = _area;
+    }
+
+    private void HandleOverlayKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.KeyCode == Keys.Escape)
+        {
+            e.Handled = true;
+            e.SuppressKeyPress = true;
+            RequestDismiss();
+        }
+    }
+
+    private void StepFade()
+    {
+        double targetScrim = TargetScrimOpacity;
+        double nextScrim = Math.Min(targetScrim, Opacity + 0.08);
+        double nextCard = Math.Min(1.0, _card.Opacity + 0.14);
+        Opacity = nextScrim;
+        if (!_card.IsDisposed) _card.Opacity = nextCard;
+        if (nextScrim >= targetScrim - 0.001 && nextCard >= 0.98)
+        {
+            Opacity = targetScrim;
+            if (!_card.IsDisposed) _card.Opacity = 1.0;
+            _fade.Stop();
+        }
+    }
+
+    protected abstract Color GetAccentColor();
+    protected abstract void OnApplyCardTheme();
+
+    protected virtual void RequestDismiss() => DismissOverlay();
+
+    public void DismissSilently() => DismissOverlay();
+
+    protected void DismissOverlay()
+    {
+        if (_closing || IsDisposed) return;
+        _closing = true;
+        _fade.Stop();
+        if (!_card.IsDisposed)
+        {
+            _card.Close();
+            _card.Dispose();
+        }
+        Close();
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        if (!_closing && e.CloseReason == CloseReason.UserClosing)
+        {
+            e.Cancel = true;
+            RequestDismiss();
+            return;
+        }
+        base.OnFormClosing(e);
+    }
+
+    private void OnUserPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e)
+    {
+        if (IsDisposed) return;
+        BeginInvoke(ApplyOverlayTheme);
+    }
+
+    protected override void OnSystemColorsChanged(EventArgs e)
+    {
+        base.OnSystemColorsChanged(e);
+        ApplyOverlayTheme();
+    }
+
+    protected void ApplyOverlayTheme()
+    {
+        FocusTheme.Refresh();
+        if (!_fade.Enabled && !_closing) Opacity = TargetScrimOpacity;
+        if (!_card.IsDisposed)
+        {
+            OnApplyCardTheme();
+            FocusTheme.ApplyThemeTree(_card);
+            _card.Invalidate();
+        }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
+            _fade.Stop();
+            _fade.Dispose();
+            if (!_card.IsDisposed) _card.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+
+    private sealed class CardSurfaceForm : Form
+    {
+        private readonly Func<Color> _accent;
+
+        public CardSurfaceForm(Size size, string title, Func<Color> accent)
+        {
+            _accent = accent;
+            Text = title;
+            AutoScaleMode = AutoScaleMode.None;
+            ClientSize = size;
+            FormBorderStyle = FormBorderStyle.None;
+            StartPosition = FormStartPosition.Manual;
+            TopMost = true;
+            ShowInTaskbar = false;
+            BackColor = FocusTheme.Surface;
+            ForeColor = FocusTheme.Text;
+            Font = FocusTheme.Ui(10f);
+            KeyPreview = true;
+            DoubleBuffered = true;
+            ApplyRegion();
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            ApplyRegion();
+        }
+
+        private void ApplyRegion()
+        {
+            if (Width <= 0 || Height <= 0) return;
+            using var path = FocusTheme.RoundedPath(new Rectangle(0, 0, Width, Height), 12);
+            var old = Region;
+            Region = new Region(path);
+            old?.Dispose();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            FocusTheme.DrawRounded(
+                e.Graphics,
+                new Rectangle(0, 0, Width - 1, Height - 1),
+                12,
+                FocusTheme.IsHighContrast ? FocusTheme.OutlineStrong : FocusTheme.Outline);
+            FocusTheme.FillRounded(
+                e.Graphics,
+                new Rectangle(32, 0, Width - 64, 4),
+                2,
+                _accent());
+        }
+    }
+}
+
+/// <summary>
+/// Fullscreen celebration modal over a dimmed scrim. Centered 560×320 card,
+/// one action, one quote, above normal windows. Escape, button, or scrim click dismisses.
+/// </summary>
+internal sealed class CelebrationForm : FullscreenOverlayForm
 {
     private readonly CelebrationKind _kind;
     private readonly Label _eyebrow;
     private readonly RoundedButton _action;
-    private readonly System.Windows.Forms.Timer _fade = new() { Interval = 16 };
 
     public CelebrationForm(CelebrationKind kind, string subtitle, string quote)
+        : base(new Size(560, 320), TitleFor(kind))
     {
         _kind = kind;
-        Color accent = Accent();
-
-        Text = TitleFor(kind);
-        ClientSize = new Size(560, 320);
-        FormBorderStyle = FormBorderStyle.None;
-        StartPosition = FormStartPosition.CenterScreen;
-        TopMost = true;
-        ShowInTaskbar = false;
-        BackColor = FocusTheme.Surface;
-        ForeColor = FocusTheme.Text;
-        Font = FocusTheme.Ui(10f);
-        KeyPreview = true;
-        DoubleBuffered = true;
-        Opacity = SystemInformation.UIEffectsEnabled ? 0.0 : 1.0;
-        ApplyRegion();
-
-        _fade.Tick += (_, _) =>
-        {
-            if (Opacity >= 0.96)
-            {
-                Opacity = 1.0;
-                _fade.Stop();
-            }
-            else
-            {
-                Opacity = Math.Min(1.0, Opacity + 0.12);
-            }
-        };
-        if (SystemInformation.UIEffectsEnabled) Shown += (_, _) => _fade.Start();
+        Color accent = GetAccentColor();
 
         var mark = new FocusMarkControl
         {
             Location = new Point(32, 30),
             Size = new Size(28, 28),
         };
-        Controls.Add(mark);
+        CardControls.Add(mark);
 
         _eyebrow = new Label
         {
@@ -65,7 +263,7 @@ internal sealed class CelebrationForm : Form
             ForeColor = accent,
             BackColor = Color.Transparent,
         };
-        Controls.Add(_eyebrow);
+        CardControls.Add(_eyebrow);
 
         var title = new Label
         {
@@ -77,7 +275,7 @@ internal sealed class CelebrationForm : Form
             BackColor = Color.Transparent,
             Tag = ThemeRole.PrimaryText,
         };
-        Controls.Add(title);
+        CardControls.Add(title);
 
         var sub = new Label
         {
@@ -90,7 +288,7 @@ internal sealed class CelebrationForm : Form
             AutoEllipsis = true,
             Tag = ThemeRole.MutedText,
         };
-        Controls.Add(sub);
+        CardControls.Add(sub);
 
         var rule = new Panel
         {
@@ -99,7 +297,7 @@ internal sealed class CelebrationForm : Form
             BackColor = FocusTheme.Outline,
             Tag = ThemeRole.Hairline,
         };
-        Controls.Add(rule);
+        CardControls.Add(rule);
 
         var quoteLabel = new Label
         {
@@ -112,7 +310,7 @@ internal sealed class CelebrationForm : Form
             TextAlign = ContentAlignment.MiddleCenter,
             Tag = ThemeRole.PrimaryText,
         };
-        Controls.Add(quoteLabel);
+        CardControls.Add(quoteLabel);
 
         _action = new RoundedButton
         {
@@ -124,24 +322,14 @@ internal sealed class CelebrationForm : Form
             CustomFore = FocusTheme.OnAccent,
             Font = FocusTheme.Ui(10f, FontStyle.Bold),
         };
-        _action.Click += (_, _) => Close();
-        Controls.Add(_action);
-        AcceptButton = _action;
+        _action.Click += (_, _) => DismissOverlay();
+        CardControls.Add(_action);
+        CardForm.AcceptButton = _action;
 
-        KeyDown += (_, e) =>
-        {
-            if (e.KeyCode == Keys.Escape)
-            {
-                e.Handled = true;
-                Close();
-            }
-        };
-
-        SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
-        ApplyTheme();
+        ApplyOverlayTheme();
     }
 
-    private Color Accent() => _kind switch
+    protected override Color GetAccentColor() => _kind switch
     {
         CelebrationKind.BreakStarted => FocusTheme.BreakAccent,
         CelebrationKind.BreakEnded => FocusTheme.SuccessAccent,
@@ -155,117 +343,32 @@ internal sealed class CelebrationForm : Form
         _ => "Session complete",
     };
 
-    private void OnUserPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e)
+    protected override void OnApplyCardTheme()
     {
-        if (IsDisposed) return;
-        BeginInvoke(ApplyTheme);
-    }
-
-    protected override void OnSystemColorsChanged(EventArgs e)
-    {
-        base.OnSystemColorsChanged(e);
-        ApplyTheme();
-    }
-
-    private void ApplyTheme()
-    {
-        FocusTheme.Refresh();
-        Color accent = Accent();
+        Color accent = GetAccentColor();
         _eyebrow.ForeColor = accent;
         _action.CustomBack = FocusTheme.IsHighContrast ? SystemColors.Highlight : accent;
         _action.CustomFore = FocusTheme.OnAccent;
-        FocusTheme.ApplyThemeTree(this);
-        Invalidate();
-    }
-
-    protected override void OnResize(EventArgs e)
-    {
-        base.OnResize(e);
-        ApplyRegion();
-    }
-
-    private void ApplyRegion()
-    {
-        if (Width <= 0 || Height <= 0) return;
-        using var path = FocusTheme.RoundedPath(new Rectangle(0, 0, Width, Height), 12);
-        var old = Region;
-        Region = new Region(path);
-        old?.Dispose();
-    }
-
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        base.OnPaint(e);
-        e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-        FocusTheme.DrawRounded(
-            e.Graphics,
-            new Rectangle(0, 0, Width - 1, Height - 1),
-            12,
-            FocusTheme.IsHighContrast ? FocusTheme.OutlineStrong : FocusTheme.Outline);
-        FocusTheme.FillRounded(
-            e.Graphics,
-            new Rectangle(32, 0, Width - 64, 4),
-            2,
-            Accent());
-    }
-
-    protected override void Dispose(bool disposing)
-    {
-        if (disposing)
-        {
-            SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
-            _fade.Stop();
-            _fade.Dispose();
-        }
-        base.Dispose(disposing);
     }
 }
 
 /// <summary>
-/// Small topmost five-second get-ready card. The in-window ring is the primary
-/// cue; this card keeps the countdown visible when the app is behind others.
+/// Fullscreen five-second get-ready modal over a dimmed scrim. Centered 390×210 card;
+/// Escape, Cancel, or clicking outside the card cancels back to idle.
 /// </summary>
-internal sealed class GetReadyForm : Form
+internal sealed class GetReadyForm : FullscreenOverlayForm
 {
     private readonly RingControl _ring = new();
     private readonly Label _eyebrow;
-    private readonly System.Windows.Forms.Timer _fade = new() { Interval = 16 };
 
     public event Action? CancelRequested;
 
     public GetReadyForm()
+        : base(new Size(390, 210), "Get ready")
     {
-        Text = "Get ready";
-        ClientSize = new Size(390, 210);
-        FormBorderStyle = FormBorderStyle.None;
-        StartPosition = FormStartPosition.CenterScreen;
-        TopMost = true;
-        ShowInTaskbar = false;
-        BackColor = FocusTheme.Surface;
-        ForeColor = FocusTheme.Text;
-        Font = FocusTheme.Ui(10f);
-        KeyPreview = true;
-        DoubleBuffered = true;
-        Opacity = SystemInformation.UIEffectsEnabled ? 0.0 : 1.0;
-        ApplyRegion();
-
-        _fade.Tick += (_, _) =>
-        {
-            if (Opacity >= 0.96)
-            {
-                Opacity = 1.0;
-                _fade.Stop();
-            }
-            else
-            {
-                Opacity = Math.Min(1.0, Opacity + 0.14);
-            }
-        };
-        if (SystemInformation.UIEffectsEnabled) Shown += (_, _) => _fade.Start();
-
         _ring.Location = new Point(32, 48);
         _ring.Size = new Size(54, 54);
-        Controls.Add(_ring);
+        CardControls.Add(_ring);
 
         _eyebrow = new Label
         {
@@ -276,7 +379,7 @@ internal sealed class GetReadyForm : Form
             ForeColor = FocusTheme.PauseAccent,
             BackColor = Color.Transparent,
         };
-        Controls.Add(_eyebrow);
+        CardControls.Add(_eyebrow);
 
         var headline = new Label
         {
@@ -288,7 +391,7 @@ internal sealed class GetReadyForm : Form
             BackColor = Color.Transparent,
             Tag = ThemeRole.PrimaryText,
         };
-        Controls.Add(headline);
+        CardControls.Add(headline);
 
         var detail = new Label
         {
@@ -300,13 +403,13 @@ internal sealed class GetReadyForm : Form
             BackColor = Color.Transparent,
             Tag = ThemeRole.MutedText,
         };
-        Controls.Add(detail);
+        CardControls.Add(detail);
 
         var cancel = FocusTheme.SecondaryButton("Cancel");
         cancel.Location = new Point(104, 126);
         cancel.Size = new Size(84, 28);
-        cancel.Click += (_, _) => CancelRequested?.Invoke();
-        Controls.Add(cancel);
+        cancel.Click += (_, _) => RequestDismiss();
+        CardControls.Add(cancel);
 
         var hint = new Label
         {
@@ -318,82 +421,29 @@ internal sealed class GetReadyForm : Form
             BackColor = Color.Transparent,
             Tag = ThemeRole.MutedText,
         };
-        Controls.Add(hint);
+        CardControls.Add(hint);
 
-        KeyDown += (_, e) =>
-        {
-            if (e.KeyCode == Keys.Escape)
-            {
-                e.Handled = true;
-                CancelRequested?.Invoke();
-            }
-        };
-
-        SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
-        ApplyTheme();
+        ApplyOverlayTheme();
     }
 
     public void SetSeconds(int seconds) => _ring.Seconds = seconds;
 
-    private void OnUserPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e)
-    {
-        if (IsDisposed) return;
-        BeginInvoke(ApplyTheme);
-    }
+    protected override Color GetAccentColor() => FocusTheme.PauseAccent;
 
-    protected override void OnSystemColorsChanged(EventArgs e)
+    protected override void OnApplyCardTheme()
     {
-        base.OnSystemColorsChanged(e);
-        ApplyTheme();
-    }
-
-    private void ApplyTheme()
-    {
-        FocusTheme.Refresh();
         _eyebrow.ForeColor = FocusTheme.PauseAccent;
-        FocusTheme.ApplyThemeTree(this);
-        Invalidate();
     }
 
-    protected override void OnResize(EventArgs e)
+    protected override void RequestDismiss()
     {
-        base.OnResize(e);
-        ApplyRegion();
-    }
-
-    private void ApplyRegion()
-    {
-        if (Width <= 0 || Height <= 0) return;
-        using var path = FocusTheme.RoundedPath(new Rectangle(0, 0, Width, Height), 12);
-        var old = Region;
-        Region = new Region(path);
-        old?.Dispose();
-    }
-
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        base.OnPaint(e);
-        e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-        FocusTheme.DrawRounded(
-            e.Graphics,
-            new Rectangle(0, 0, Width - 1, Height - 1),
-            12,
-            FocusTheme.IsHighContrast ? FocusTheme.OutlineStrong : FocusTheme.Outline);
-        FocusTheme.FillRounded(
-            e.Graphics,
-            new Rectangle(32, 0, Width - 64, 4),
-            2,
-            FocusTheme.PauseAccent);
-    }
-
-    protected override void Dispose(bool disposing)
-    {
-        if (disposing)
+        if (CancelRequested != null)
         {
-            SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
-            _fade.Stop();
-            _fade.Dispose();
+            CancelRequested.Invoke();
         }
-        base.Dispose(disposing);
+        else
+        {
+            DismissOverlay();
+        }
     }
 }

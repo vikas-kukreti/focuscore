@@ -58,17 +58,14 @@ public sealed class MainForm : Form
     private readonly List<TaskRow> _rows = new();
 
     private Label _footer = null!;
-    private LinkLabel _timeboxLink = null!;
     private Label _hint = null!;
 
-    // In-window subviews (Task Detail & Timebox) matching Android & macOS.
+    // In-window Task Detail subview matching Android & macOS.
     private Panel _detailPanel = null!;
     private string? _detailTaskId;
     private TextBox _detailTitle = null!;
     private TextBox _detailNotes = null!;
     private Label _detailLogged = null!;
-    private Label _detailTimeboxInfo = null!;
-    private RoundedButton _detailClearTimebox = null!;
     private RoundedButton _detailCompleteBtn = null!;
     private RoundedButton _detailStartBtn = null!;
     private Chip[] _detailDurChips = Array.Empty<Chip>();
@@ -77,10 +74,6 @@ public sealed class MainForm : Form
     private TextBox _subtaskInput = null!;
     private int _detailDurationSec = 25 * 60;
     private string _detailRepeatRule = "none";
-
-    private Panel _timeboxPanel = null!;
-    private Panel _timeboxScrollHost = null!;
-    private readonly List<Panel> _timeboxSlotRows = new();
 
     private string? _selectedTaskId;
     private string? _activeTaskId;
@@ -98,8 +91,8 @@ public sealed class MainForm : Form
     private int _syncTicks;
     private TimerState _last;
     private string _lastPhase = "work";
-    private string _lastNotifiedTimeboxKey = "";
     private GetReadyForm? _getReady;
+    private CelebrationForm? _celebration;
 
     private readonly string[] _repeatRules = { "none", "daily", "weekdays", "weekly", "monthly" };
     private readonly int[] _breakSeconds = { 0, 5 * 60, 10 * 60 };
@@ -134,7 +127,6 @@ public sealed class MainForm : Form
 
         BuildUi();
         BuildDetailPanel();
-        BuildTimeboxPanel();
         LoadSyncSettings();
 
         _tray = new NotifyIcon
@@ -559,31 +551,14 @@ public sealed class MainForm : Form
         {
             Text = "Stored locally on this PC.",
             Location = new Point(16, ClientSize.Height - 30),
-            Size = new Size(340, 18),
-            Anchor = AnchorStyles.Bottom | AnchorStyles.Left,
+            Size = new Size(ClientSize.Width - 220 - 32, 18),
+            Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
             Font = FocusTheme.Ui(8.5f),
             ForeColor = FocusTheme.TextMuted,
             BackColor = Color.Transparent,
             AutoEllipsis = true,
         };
         Controls.Add(_footer);
-
-        _timeboxLink = new LinkLabel
-        {
-            Text = "Timebox",
-            Location = new Point(ClientSize.Width - 290, ClientSize.Height - 30),
-            Size = new Size(64, 18),
-            Anchor = AnchorStyles.Bottom | AnchorStyles.Right,
-            Font = FocusTheme.Ui(8.5f, FontStyle.Bold),
-            LinkColor = FocusTheme.LinkAccent,
-            ActiveLinkColor = FocusTheme.LinkAccent,
-            VisitedLinkColor = FocusTheme.LinkAccent,
-            LinkBehavior = LinkBehavior.HoverUnderline,
-            BackColor = Color.Transparent,
-            TextAlign = ContentAlignment.MiddleRight,
-        };
-        _timeboxLink.LinkClicked += (_, _) => OpenTimeboxView();
-        Controls.Add(_timeboxLink);
 
         _hint = new Label
         {
@@ -824,31 +799,6 @@ public sealed class MainForm : Form
         saveBtn.Click += (_, _) => SaveDetailTask(silent: false);
         fieldsBox.Controls.Add(saveBtn);
 
-        _detailTimeboxInfo = new Label
-        {
-            Text = "Not timeboxed",
-            Location = new Point(16, 232),
-            Size = new Size(240, 20),
-            Font = FocusTheme.Ui(8.75f),
-            ForeColor = FocusTheme.TextMuted,
-            Tag = ThemeRole.MutedText,
-        };
-        fieldsBox.Controls.Add(_detailTimeboxInfo);
-
-        _detailClearTimebox = FocusTheme.SecondaryButton("Clear timebox");
-        _detailClearTimebox.Location = new Point(260, 228);
-        _detailClearTimebox.Size = new Size(106, 26);
-        _detailClearTimebox.Visible = false;
-        _detailClearTimebox.Click += (_, _) =>
-        {
-            if (_detailTaskId == null) return;
-            _core.SetTaskTimebox(_detailTaskId, -1, 0, null);
-            ShowToast("Timebox cleared.");
-            RefreshTasks();
-            OpenDetailView(_detailTaskId);
-        };
-        fieldsBox.Controls.Add(_detailClearTimebox);
-
         // Subtasks box
         var subtasksBox = new RoundedPanel
         {
@@ -924,18 +874,6 @@ public sealed class MainForm : Form
 
         int loggedMin = _core.TaskLoggedSeconds(task.Id) / 60;
         _detailLogged.Text = loggedMin > 0 ? $"{loggedMin}m logged" : "No time logged yet";
-
-        if (task.TimeboxStartMin is int startMin)
-        {
-            int dur = task.TimeboxDurationMin ?? 30;
-            _detailTimeboxInfo.Text = $"Timebox: {startMin / 60:00}:{startMin % 60:00} · {dur}m";
-            _detailClearTimebox.Visible = true;
-        }
-        else
-        {
-            _detailTimeboxInfo.Text = "Not timeboxed";
-            _detailClearTimebox.Visible = false;
-        }
 
         UpdateDetailChips();
         RebuildDetailSubtasks(all, task.Id);
@@ -1043,207 +981,6 @@ public sealed class MainForm : Form
         if (!silent) ShowToast("Saved changes.");
     }
 
-    // MARK: - In-window Timebox View (06:00–23:00, 30m slots)
-
-    private void BuildTimeboxPanel()
-    {
-        _timeboxPanel = new Panel
-        {
-            Location = new Point(16, 60),
-            Size = new Size(ClientSize.Width - 32, ClientSize.Height - 104),
-            Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
-            BackColor = FocusTheme.Bg,
-            Visible = false,
-            Tag = ThemeRole.BgPanel,
-        };
-        Controls.Add(_timeboxPanel);
-
-        var topBar = new Panel { Location = new Point(0, 0), Size = new Size(_timeboxPanel.Width, 44), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, Tag = ThemeRole.BgPanel };
-        _timeboxPanel.Controls.Add(topBar);
-
-        var backBtn = FocusTheme.SecondaryButton("← Back");
-        backBtn.Location = new Point(0, 6);
-        backBtn.Size = new Size(76, 28);
-        backBtn.Click += (_, _) => CloseSubview();
-        topBar.Controls.Add(backBtn);
-
-        topBar.Controls.Add(new Label
-        {
-            Text = "Timebox",
-            Location = new Point(88, 2),
-            Size = new Size(160, 22),
-            Font = FocusTheme.Ui(12f, FontStyle.Bold),
-            ForeColor = FocusTheme.Text,
-            Tag = ThemeRole.PrimaryText,
-        });
-        topBar.Controls.Add(new Label
-        {
-            Text = "30-minute blocks · Click a slot to assign a task",
-            Location = new Point(88, 23),
-            Size = new Size(340, 16),
-            Font = FocusTheme.Ui(8.5f),
-            ForeColor = FocusTheme.TextMuted,
-            Tag = ThemeRole.MutedText,
-        });
-        topBar.Controls.Add(new Label
-        {
-            Text = "06:00–23:00",
-            Location = new Point(topBar.Width - 110, 10),
-            Size = new Size(110, 20),
-            Anchor = AnchorStyles.Top | AnchorStyles.Right,
-            Font = FocusTheme.Mono(9f),
-            ForeColor = FocusTheme.TextMuted,
-            TextAlign = ContentAlignment.MiddleRight,
-            Tag = ThemeRole.MutedText,
-        });
-
-        _timeboxScrollHost = new RoundedPanel
-        {
-            Location = new Point(0, 52),
-            Size = new Size(_timeboxPanel.Width, _timeboxPanel.Height - 52),
-            Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
-            CornerRadius = 10,
-            Role = RoundedPanelRole.Surface,
-            AutoScroll = true,
-        };
-        _timeboxPanel.Controls.Add(_timeboxScrollHost);
-    }
-
-    private void OpenTimeboxView()
-    {
-        RebuildTimeboxRows();
-        ShowSubview(_timeboxPanel);
-    }
-
-    private void RebuildTimeboxRows()
-    {
-        foreach (var p in _timeboxSlotRows)
-        {
-            _timeboxScrollHost.Controls.Remove(p);
-            p.Dispose();
-        }
-        _timeboxSlotRows.Clear();
-
-        var all = _core.ListTasks().Where(t => string.IsNullOrEmpty(t.ParentId)).ToList();
-        var today = CoreService.Today();
-        var scheduledToday = all
-            .Where(t => t.TimeboxStartMin != null && (string.IsNullOrEmpty(t.ScheduledDate) || t.ScheduledDate == today))
-            .ToList();
-        var openTasks = all.Where(t => !t.Done).OrderBy(t => t.SortOrder).ThenBy(t => t.Title).ToList();
-
-        int nowMin = DateTime.Now.Hour * 60 + DateTime.Now.Minute;
-        int rowWidth = Math.Max(200, _timeboxScrollHost.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 4);
-        int y = 0;
-
-        for (int min = 6 * 60; min <= 23 * 60; min += 30)
-        {
-            int slotMin = min;
-            bool isNow = nowMin >= slotMin && nowMin < slotMin + 30;
-            var owner = scheduledToday.FirstOrDefault(t => t.TimeboxStartMin == slotMin);
-
-            var row = new Panel
-            {
-                Location = new Point(0, y),
-                Size = new Size(rowWidth, 42),
-                BackColor = isNow ? FocusTheme.PrimaryContainer : FocusTheme.Surface,
-                Cursor = Cursors.Hand,
-            };
-
-            if (isNow)
-            {
-                row.Controls.Add(new Panel
-                {
-                    Location = new Point(0, 8),
-                    Size = new Size(3, 26),
-                    BackColor = FocusTheme.IsHighContrast ? SystemColors.HighlightText : FocusTheme.Primary,
-                });
-            }
-
-            row.Controls.Add(new Label
-            {
-                Text = $"{slotMin / 60:00}:{slotMin % 60:00}",
-                Location = new Point(14, 11),
-                Size = new Size(54, 20),
-                Font = FocusTheme.Mono(9f, isNow ? FontStyle.Bold : FontStyle.Regular),
-                ForeColor = isNow ? FocusTheme.OnPrimaryContainer : FocusTheme.TextMuted,
-                BackColor = Color.Transparent,
-            });
-
-            var titleLbl = new Label
-            {
-                Text = owner != null ? owner.Title : "Free",
-                Location = new Point(74, 11),
-                Size = new Size(rowWidth - 170, 20),
-                Font = FocusTheme.Ui(9.5f, owner != null ? FontStyle.Bold : FontStyle.Regular),
-                ForeColor = isNow ? FocusTheme.OnPrimaryContainer : owner != null ? FocusTheme.Text : FocusTheme.TextMuted,
-                BackColor = Color.Transparent,
-                AutoEllipsis = true,
-            };
-            row.Controls.Add(titleLbl);
-
-            row.Controls.Add(new Label
-            {
-                Text = isNow ? "Now · 30m" : owner != null ? "30m" : "",
-                Location = new Point(rowWidth - 92, 11),
-                Size = new Size(78, 20),
-                Font = FocusTheme.Ui(8.25f),
-                ForeColor = isNow ? FocusTheme.OnPrimaryContainer : FocusTheme.TextMuted,
-                BackColor = Color.Transparent,
-                TextAlign = ContentAlignment.MiddleRight,
-            });
-
-            row.Controls.Add(new Panel
-            {
-                Location = new Point(14, 41),
-                Size = new Size(rowWidth - 28, 1),
-                BackColor = FocusTheme.Outline,
-            });
-
-            EventHandler clickHandler = (_, _) =>
-            {
-                var menu = new ContextMenuStrip();
-                if (owner != null)
-                {
-                    menu.Items.Add($"Clear “{owner.Title}”", null, (_, _) =>
-                    {
-                        _core.SetTaskTimebox(owner.Id, -1, 0, null);
-                        ShowToast($"Cleared {slotMin / 60:00}:{slotMin % 60:00}.");
-                        RefreshTasks();
-                        RebuildTimeboxRows();
-                    });
-                    menu.Items.Add(new ToolStripSeparator());
-                }
-                if (openTasks.Count == 0)
-                {
-                    var emptyItem = new ToolStripMenuItem("Add a task first to assign") { Enabled = false };
-                    menu.Items.Add(emptyItem);
-                }
-                else
-                {
-                    foreach (var candidate in openTasks.Take(12))
-                    {
-                        var task = candidate;
-                        menu.Items.Add(task.Title, null, (_, _) =>
-                        {
-                            _core.SetTaskTimebox(task.Id, slotMin, 30, CoreService.Today());
-                            ShowToast($"Scheduled at {slotMin / 60:00}:{slotMin % 60:00}.");
-                            RefreshTasks();
-                            RebuildTimeboxRows();
-                        });
-                    }
-                }
-                menu.Show(row, new Point(74, row.Height));
-            };
-            row.Click += clickHandler;
-            titleLbl.Click += clickHandler;
-
-            _timeboxScrollHost.Controls.Add(row);
-            _timeboxSlotRows.Add(row);
-            y += 42;
-        }
-        _timeboxScrollHost.AutoScrollMinSize = new Size(0, y);
-    }
-
     private void ShowSubview(Panel panel)
     {
         _timerCard.Visible = false;
@@ -1251,14 +988,12 @@ public sealed class MainForm : Form
         _filterBar.Visible = false;
         _listCard.Visible = false;
         _detailPanel.Visible = panel == _detailPanel;
-        _timeboxPanel.Visible = panel == _timeboxPanel;
         panel.BringToFront();
     }
 
     private void CloseSubview()
     {
         _detailPanel.Visible = false;
-        _timeboxPanel.Visible = false;
         _detailTaskId = null;
         _timerCard.Visible = true;
         _quickCard.Visible = true;
@@ -1306,7 +1041,7 @@ public sealed class MainForm : Form
 
         string subSig = string.Join(",", subtaskLookup.Select(kv => $"{kv.Key}:{kv.Value.Done}/{kv.Value.Total}"));
         string signature = _scope + "|" + subSig + "|" + string.Join("|", ordered.Select(t =>
-            $"{t.Id}:{t.Title}:{t.Status}:{t.ScheduledDate}:{t.TimeboxStartMin}:{t.SortOrder}:{t.RepeatRule}:{t.UpdatedAt}"));
+            $"{t.Id}:{t.Title}:{t.Status}:{t.ScheduledDate}:{t.SortOrder}:{t.RepeatRule}:{t.UpdatedAt}"));
         if (signature == _taskSignature)
         {
             _emptyLabel.Visible = _rows.Count == 0;
@@ -1645,8 +1380,6 @@ public sealed class MainForm : Form
         if (st.IsStarting) ShowGetReady(st.starting_sec);
         else CloseGetReady();
 
-        CheckTimeboxReminders();
-
         _syncTicks++;
         if (IsSyncConfigured)
         {
@@ -1655,28 +1388,6 @@ public sealed class MainForm : Form
         }
 
         UpdateTimerUi();
-    }
-
-    private void CheckTimeboxReminders()
-    {
-        var now = DateTime.Now;
-        int nowMin = now.Hour * 60 + now.Minute;
-        string today = CoreService.Today();
-        string keyPrefix = $"{today}:{nowMin}:";
-        if (_lastNotifiedTimeboxKey.StartsWith(keyPrefix, StringComparison.Ordinal)) return;
-
-        var hit = _core.ListTasks()
-            .FirstOrDefault(t => string.IsNullOrEmpty(t.ParentId) &&
-                                 !t.Done &&
-                                 t.TimeboxStartMin == nowMin &&
-                                 (string.IsNullOrEmpty(t.ScheduledDate) || t.ScheduledDate == today));
-        if (hit != null)
-        {
-            _lastNotifiedTimeboxKey = keyPrefix + hit.Id;
-            _tray.BalloonTipTitle = "Timebox starting";
-            _tray.BalloonTipText = $"Your timebox for “{hit.Title}” begins now.";
-            _tray.ShowBalloonTip(4000);
-        }
     }
 
     private void UpdateTimerUi()
@@ -1792,6 +1503,8 @@ public sealed class MainForm : Form
 
     private void ShowCelebration(CelebrationKind kind)
     {
+        CloseGetReady();
+        CloseCelebration();
         int loggedMin = Math.Max(1, (_last.elapsed_sec + 30) / 60);
         string subtitle = kind switch
         {
@@ -1802,7 +1515,12 @@ public sealed class MainForm : Form
         };
         string quote = kind == CelebrationKind.BreakStarted ? Quotes.BreakQuote() : Quotes.EndQuote();
         var popup = new CelebrationForm(kind, subtitle, quote);
-        popup.FormClosed += (_, _) => popup.Dispose();
+        _celebration = popup;
+        popup.FormClosed += (_, _) =>
+        {
+            if (ReferenceEquals(_celebration, popup)) _celebration = null;
+            popup.Dispose();
+        };
         popup.Show();
 
         _tray.BalloonTipTitle = kind switch
@@ -1815,26 +1533,35 @@ public sealed class MainForm : Form
         _tray.ShowBalloonTip(4000);
     }
 
+    private void CloseCelebration()
+    {
+        var popup = _celebration;
+        _celebration = null;
+        if (popup != null && !popup.IsDisposed)
+        {
+            popup.DismissSilently();
+            popup.Dispose();
+        }
+    }
+
     private void ShowGetReady(int seconds)
     {
-        // Show floating card only when MainForm is minimized/inactive so we don't
-        // cover the inline get-ready ring when the user is looking at MainForm.
-        bool mainInBackground = !Visible || WindowState == FormWindowState.Minimized || Form.ActiveForm == null;
-        if (!mainInBackground)
-        {
-            CloseGetReady();
-            return;
-        }
+        CloseCelebration();
         if (_getReady == null || _getReady.IsDisposed)
         {
-            _getReady = new GetReadyForm();
-            _getReady.FormClosed += (_, _) => _getReady = null;
-            _getReady.CancelRequested += () =>
+            var popup = new GetReadyForm();
+            _getReady = popup;
+            popup.FormClosed += (_, _) =>
+            {
+                if (ReferenceEquals(_getReady, popup)) _getReady = null;
+                popup.Dispose();
+            };
+            popup.CancelRequested += () =>
             {
                 CloseGetReady();
                 ResetTimer();
             };
-            _getReady.Show();
+            popup.Show();
         }
         _getReady.SetSeconds(Math.Max(1, seconds));
     }
@@ -1843,7 +1570,11 @@ public sealed class MainForm : Form
     {
         var popup = _getReady;
         _getReady = null;
-        if (popup != null && !popup.IsDisposed) popup.Close();
+        if (popup != null && !popup.IsDisposed)
+        {
+            popup.DismissSilently();
+            popup.Dispose();
+        }
     }
 
     // MARK: - Sync
@@ -2013,11 +1744,6 @@ public sealed class MainForm : Form
             CloseSubview();
             _quickAdd.Focus();
         });
-        menu.Items.Add("Timebox", null, (_, _) =>
-        {
-            ShowMain();
-            OpenTimeboxView();
-        });
         menu.Items.Add("Settings…", null, (_, _) => OpenSettings());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Quit", null, (_, _) =>
@@ -2061,7 +1787,7 @@ public sealed class MainForm : Form
                 e.SuppressKeyPress = true;
                 return;
             }
-            if (_detailPanel.Visible || _timeboxPanel.Visible)
+            if (_detailPanel.Visible)
             {
                 CloseSubview();
                 e.Handled = true;
@@ -2112,7 +1838,6 @@ public sealed class MainForm : Form
         _breakTrack.DrawBorder = FocusTheme.IsHighContrast;
         FocusTheme.ApplyThemeTree(this);
         _emptyLabel.BackColor = FocusTheme.Surface;
-        if (_timeboxPanel.Visible) RebuildTimeboxRows();
         if (_detailPanel.Visible && _detailTaskId != null)
         {
             RebuildDetailSubtasks(_core.ListTasks(), _detailTaskId);
@@ -2123,6 +1848,8 @@ public sealed class MainForm : Form
 
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
+        CloseGetReady();
+        CloseCelebration();
         SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
         UnregisterHotKey(Handle, HOTKEY_ID);
         _tick.Stop();

@@ -148,7 +148,7 @@ fn time_now_ms() -> i64 {
 // ----- public free functions (testable; mirrored by UniFFI UDL) -----
 
 pub fn focuscore_version() -> String {
-    "focuscore 0.3.9".into()
+    "focuscore 0.3.10".into()
 }
 
 pub fn focuscore_open(db_path: Option<String>) -> Result<String, String> {

@@ -8,9 +8,6 @@ data class Task(
     val createdAt: Long = System.currentTimeMillis(),
     /** Local day the task is scheduled for (null = inbox). */
     val scheduledDate: java.util.Date? = null,
-    /** Epoch millis when the scheduled timebox block starts (null if unscheduled). */
-    val timeboxAt: Long? = null,
-    val timeboxMinutes: Int = 0,
     val pomodoroTotalSeconds: Int = 25 * 60,
     /** 'none' | 'daily' | 'weekdays' | 'weekly' | 'monthly' */
     val repeatRule: String = "none",
@@ -54,10 +51,4 @@ data class TimerUiState(
     val startingSeconds: Int = 0,
     val breakLengthSeconds: Int = 5 * 60,
     val updatedAt: Long = 0,
-)
-
-data class TimeboxSlot(
-    val startMillis: Long,
-    val taskId: Long = 0,
-    val taskTitle: String = ""
 )

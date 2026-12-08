@@ -54,6 +54,7 @@ public final class GlobalHotkey {
 public final class PopoverCoordinator: NSObject, ObservableObject, NSPopoverDelegate {
     public static let shared = PopoverCoordinator()
     public let popover = NSPopover()
+    @Published public private(set) var focusQuickAddToken: Int = 0
 
     // NSPopover requires an anchor view that belongs to a visible window.
     // A detached NSView makes AppKit throw when the global hotkey fires.
@@ -66,19 +67,48 @@ public final class PopoverCoordinator: NSObject, ObservableObject, NSPopoverDele
         popover.animates = true
         popover.delegate = self
         popover.contentViewController = NSHostingController(
-            rootView: MenuBarView(focusQuickAddOnAppear: true)
+            rootView: MenuBarView(focusQuickAddOnAppear: true, isCoordinatorPopover: true)
                 .environmentObject(FocusCoreService.shared)
                 .environmentObject(self)
         )
     }
 
     public func openQuickAdd() {
-        guard !popover.isShown else { return }
+        focusQuickAddToken &+= 1
+        if let existingMenuBarPopover = activeMenuBarPopoverWindow() {
+            existingMenuBarPopover.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+        guard !popover.isShown else {
+            popover.contentViewController?.view.window?.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
         anchorAndShow()
     }
 
     public func close() {
-        popover.performClose(nil)
+        if popover.isShown {
+            popover.performClose(nil)
+        }
+        anchorWindow?.orderOut(nil)
+    }
+
+    private func activeMenuBarPopoverWindow() -> NSWindow? {
+        let ownPopoverWindow = popover.contentViewController?.view.window
+        return NSApp.windows.first { win in
+            guard win.isVisible,
+                  win !== anchorWindow,
+                  win !== ownPopoverWindow,
+                  !OverlayWindowRegistry.owns(win)
+            else { return false }
+            let className = String(describing: type(of: win))
+            if className.contains("StatusBarWindow") && win.frame.height <= 44 {
+                return false
+            }
+            return win.frame.width >= 300 && win.frame.height >= 200
+        }
     }
 
     private func anchorAndShow() {

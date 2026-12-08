@@ -11,8 +11,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.Calendar
-import java.util.Date
 
 /**
  * Dependency-free sync against the Go sync server's `/timer` and `/sync`
@@ -177,17 +175,6 @@ object RemoteTimerSync {
             val parentLocal = parentSync?.let { syncIdToLocalId[it] }
             val schedStr = if (obj.isNull("scheduled_date")) null else obj.optString("scheduled_date").takeIf { it.isNotBlank() }
             val schedDate = schedStr?.let { TaskStore.parseDayPublic(it) }
-            val startMin = if (obj.isNull("timebox_start_min")) null else obj.optInt("timebox_start_min")
-            val durMin = if (obj.isNull("timebox_duration_min")) 0 else obj.optInt("timebox_duration_min", 30)
-            val timeboxAt = if (startMin != null && schedDate != null) {
-                Calendar.getInstance().apply {
-                    time = schedDate
-                    set(Calendar.HOUR_OF_DAY, startMin / 60)
-                    set(Calendar.MINUTE, startMin % 60)
-                    set(Calendar.SECOND, 0)
-                    set(Calendar.MILLISECOND, 0)
-                }.timeInMillis
-            } else null
 
             val merged = Task(
                 id = localId,
@@ -196,8 +183,6 @@ object RemoteTimerSync {
                 done = obj.optString("status", "todo") == "done",
                 createdAt = obj.optLong("created_at", existing?.createdAt ?: remoteUpdated),
                 scheduledDate = schedDate,
-                timeboxAt = timeboxAt,
-                timeboxMinutes = if (timeboxAt != null) durMin else 0,
                 pomodoroTotalSeconds = existing?.pomodoroTotalSeconds ?: 25 * 60,
                 repeatRule = obj.optString("repeat_rule", "none").ifBlank { "none" },
                 syncId = syncId,
@@ -250,10 +235,6 @@ object RemoteTimerSync {
     private fun taskToRow(task: Task, idToSyncId: Map<Long, String>): JSONObject {
         val parentSync = task.parentId?.let { idToSyncId[it] }
         val schedDateStr = task.scheduledDate?.let { TaskStore.dayStringPublic(it) }
-        val startMin: Int? = task.timeboxAt?.let { millis ->
-            val cal = Calendar.getInstance().apply { timeInMillis = millis }
-            cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
-        }
         return JSONObject().apply {
             put("id", task.syncId)
             put("parent_id", parentSync ?: JSONObject.NULL)
@@ -261,8 +242,8 @@ object RemoteTimerSync {
             put("notes", task.notes)
             put("status", if (task.done) "done" else "todo")
             put("scheduled_date", schedDateStr ?: JSONObject.NULL)
-            put("timebox_start_min", startMin ?: JSONObject.NULL)
-            put("timebox_duration_min", if (startMin != null) task.timeboxMinutes.coerceAtLeast(15) else JSONObject.NULL)
+            put("timebox_start_min", JSONObject.NULL)
+            put("timebox_duration_min", JSONObject.NULL)
             put("reminder_enabled", 1)
             put("sort_order", task.sortOrder)
             put("repeat_rule", task.repeatRule)

@@ -3,7 +3,6 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
 
@@ -24,7 +23,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Ongoing foreground service for active timers/timeboxes. -->
+        <!-- Ongoing foreground service for active timers. -->
         <service
             android:name=".FocusService"
             android:foregroundServiceType="specialUse"
@@ -34,15 +33,6 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="focus_timer" />
         </service>
-
-        <!-- Exact-alarm broadcast for scheduled timebox block reminders. -->
-        <receiver
-            android:name=".TimeboxReminderReceiver"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="com.focuscore.action.TIMEBOX_REMINDER" />
-            </intent-filter>
-        </receiver>
 
         <!-- Quick settings tile: start/pause focus from the shade. -->
         <service

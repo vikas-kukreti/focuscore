@@ -18,12 +18,6 @@
     <!-- Notification channels -->
     <string name="channel_foreground_name">FocusCore timer</string>
     <string name="channel_foreground_description">Ongoing timer notification</string>
-    <string name="channel_timebox_name">Timebox reminders</string>
-    <string name="channel_timebox_description">Notifies when a scheduled timebox block begins</string>
-
-    <!-- Timebox reminders -->
-    <string name="timebox_reminder_title">Timebox starting</string>
-    <string name="timebox_reminder_body">Your timebox for “%1$s” begins now.</string>
 
     <!-- Glance widget -->
     <string name="today_widget_title">Today’s top tasks</string>

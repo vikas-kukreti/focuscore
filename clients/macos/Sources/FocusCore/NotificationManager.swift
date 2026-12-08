@@ -4,7 +4,6 @@ import UserNotifications
 /// Manages UNUserNotificationCenter authorization, actionable categories, and triggers.
 ///
 /// - Pomodoro completion → `pomodoro-complete` category (Start Break / Extend 5m / Mark Done)
-/// - Upcoming timebox blocks → `timebox-start` category via UNCalendarNotificationTrigger
 @MainActor
 public final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
     public static let shared = NotificationManager()
@@ -38,48 +37,10 @@ public final class NotificationManager: NSObject, UNUserNotificationCenterDelega
             options: [.customDismissAction]
         )
 
-        let timeboxStart = UNNotificationCategory(
-            identifier: "timebox-start",
-            actions: [
-                UNNotificationAction(identifier: "snooze-5m", title: "Snooze 5m", options: []),
-                UNNotificationAction(identifier: "view-task", title: "View Task",
-                                     options: [.foreground])
-            ],
-            intentIdentifiers: [],
-            hiddenPreviewsBodyPlaceholder: "",
-            categorySummaryFormat: nil,
-            options: []
-        )
-
-        center.setNotificationCategories([pomodoroComplete, timeboxStart])
+        center.setNotificationCategories([pomodoroComplete])
     }
 
     // MARK: - Scheduling
-
-    /// Schedule a one-off notification at a timebox start time.
-    public func scheduleTimeboxStart(taskId: UUID, title: String, at date: Date) {
-        let content = UNMutableNotificationContent()
-        content.title = "Timebox starting"
-        content.body = title
-        content.categoryIdentifier = "timebox-start"
-        content.sound = .default
-        content.userInfo = ["taskId": taskId.uuidString]
-
-        let components = Calendar.current.dateComponents(
-            [.year, .month, .day, .hour, .minute], from: date
-        )
-        let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
-        let request = UNNotificationRequest(
-            identifier: "timebox-\(taskId.uuidString)",
-            content: content,
-            trigger: trigger
-        )
-        center.add(request) { error in
-            if let error = error {
-                print("FocusCore: failed to schedule timebox notification: \(error)")
-            }
-        }
-    }
 
     /// Post an immediate break-start notification with a rotating quote.
     public func scheduleBreakStarted(taskId: UUID?, title: String) {
@@ -155,8 +116,6 @@ public final class NotificationManager: NSObject, UNUserNotificationCenterDelega
                 }
             case "extend-5m":
                 service.startTimer(taskId: taskId, mode: .pomodoro, totalSeconds: 5 * 60)
-            case "view-task":
-                PopoverCoordinator.shared.openQuickAdd()
             default:
                 break
             }

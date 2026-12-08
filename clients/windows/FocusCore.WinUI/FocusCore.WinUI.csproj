@@ -12,9 +12,9 @@
     <WindowsPackageType>None</WindowsPackageType>
     <EnableXamlDiagnostics>false</EnableXamlDiagnostics>
     <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
-    <Version>0.3.9</Version>
-    <FileVersion>0.3.9.0</FileVersion>
-    <AssemblyVersion>0.3.9.0</AssemblyVersion>
+    <Version>0.3.10</Version>
+    <FileVersion>0.3.10.0</FileVersion>
+    <AssemblyVersion>0.3.10.0</AssemblyVersion>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <!-- Framework-dependent publish: carry only FocusCore + the native core,
          not .NET or the whole Windows App SDK. This keeps the download under

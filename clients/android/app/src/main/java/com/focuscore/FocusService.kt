@@ -40,7 +40,6 @@ class FocusService : Service() {
         const val NOTIFICATION_ID = 1
         const val CELEBRATION_ID = 2
         const val CHANNEL_FOREGROUND = "focuscore_foreground"
-        const val CHANNEL_TIMEBOX = "focuscore_timebox"
         const val CHANNEL_CELEBRATION = "focuscore_celebration"
     }
 
@@ -279,15 +278,6 @@ object NotificationChannels {
             ).apply {
                 description = context.getString(R.string.channel_foreground_description)
                 setShowBadge(false)
-            }
-        )
-        nm.createNotificationChannel(
-            NotificationChannel(
-                FocusService.CHANNEL_TIMEBOX,
-                context.getString(R.string.channel_timebox_name),
-                NotificationManager.IMPORTANCE_DEFAULT
-            ).apply {
-                description = context.getString(R.string.channel_timebox_description)
             }
         )
         nm.createNotificationChannel(

@@ -29,7 +29,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,10 +43,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -57,7 +61,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
@@ -97,6 +100,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -112,6 +117,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
@@ -138,14 +144,12 @@ import androidx.navigation.compose.rememberNavController
 import com.focuscore.data.TimerStore
 import com.focuscore.model.RepeatRules
 import com.focuscore.model.Task
-import com.focuscore.model.TimeboxSlot
 import com.focuscore.model.TimerUiState
 import com.focuscore.ui.theme.FocusColors
 import com.focuscore.ui.theme.FocusCoreTheme
 import com.focuscore.viewmodel.Celebration
 import com.focuscore.viewmodel.PomodoroViewModel
 import com.focuscore.viewmodel.SyncStatusUi
-import com.focuscore.viewmodel.TimeboxViewModel
 import com.focuscore.viewmodel.TodayViewModel
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
@@ -183,7 +187,10 @@ class MainActivity : ComponentActivity() {
                     isAppearanceLightNavigationBars = !darkTheme
                 }
             }
-            FocusCoreApp(pendingCelebration)
+            FocusCoreApp(
+                initialCelebration = pendingCelebration,
+                onConsumeInitialCelebration = { pendingCelebration = null },
+            )
         }
     }
 
@@ -194,7 +201,6 @@ class MainActivity : ComponentActivity() {
 }
 
 private const val ROUTE_TODAY = "today"
-private const val ROUTE_TIMEBOX = "timebox"
 private const val ROUTE_SETTINGS = "settings"
 private const val ROUTE_TASK_DETAIL = "task_detail"
 
@@ -204,7 +210,10 @@ private enum class TaskScope(val label: String) {
 }
 
 @Composable
-fun FocusCoreApp(initialCelebration: String? = null) {
+fun FocusCoreApp(
+    initialCelebration: String? = null,
+    onConsumeInitialCelebration: () -> Unit = {},
+) {
     val navController = rememberNavController()
     val todayViewModel: TodayViewModel = viewModel()
     val pomodoroViewModel: PomodoroViewModel = viewModel()
@@ -241,6 +250,7 @@ fun FocusCoreApp(initialCelebration: String? = null) {
     LaunchedEffect(initialCelebration) {
         if (initialCelebration != null) {
             pomodoroViewModel.showCelebration(initialCelebration)
+            onConsumeInitialCelebration()
         }
     }
 
@@ -292,11 +302,6 @@ fun FocusCoreApp(initialCelebration: String? = null) {
                             selectedDurationSec = selectedDurationSec,
                             syncUi = syncUi,
                             onShowToast = showToast,
-                            onOpenTimebox = {
-                                if (route != ROUTE_TIMEBOX) {
-                                    navController.navigate(ROUTE_TIMEBOX) { launchSingleTop = true }
-                                }
-                            },
                             onOpenSettings = {
                                 if (route != ROUTE_SETTINGS) {
                                     navController.navigate(ROUTE_SETTINGS) { launchSingleTop = true }
@@ -314,13 +319,6 @@ fun FocusCoreApp(initialCelebration: String? = null) {
                             onShowToast = showToast,
                         )
                     }
-                    composable(ROUTE_TIMEBOX) {
-                        TimeboxScreen(
-                            todayViewModel = todayViewModel,
-                            onShowToast = showToast,
-                            onBack = { navController.popBackStack() },
-                        )
-                    }
                     composable(ROUTE_SETTINGS) {
                         SettingsScreen(
                             pomodoro = pomodoroViewModel,
@@ -332,18 +330,17 @@ fun FocusCoreApp(initialCelebration: String? = null) {
                 }
             }
 
-            if (timerState.isStarting) {
+            if (celebration != null) {
+                CelebrationOverlay(
+                    moment = celebration!!,
+                    motionEnabled = motionEnabled,
+                    onDismiss = pomodoroViewModel::dismissCelebration,
+                )
+            } else if (timerState.isStarting) {
                 StartingOverlay(
                     state = timerState,
                     motionEnabled = motionEnabled,
                     onCancel = pomodoroViewModel::reset,
-                )
-            }
-            celebration?.let { moment ->
-                CelebrationOverlay(
-                    moment = moment,
-                    motionEnabled = motionEnabled,
-                    onDismiss = pomodoroViewModel::dismissCelebration,
                 )
             }
 
@@ -397,7 +394,6 @@ fun TodayScreen(
     selectedDurationSec: Int,
     syncUi: SyncStatusUi,
     onShowToast: (String) -> Unit,
-    onOpenTimebox: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
@@ -459,7 +455,6 @@ fun TodayScreen(
             FocusTopBar(
                 date = shortTodayLabel(),
                 focusedMinutesToday = todayFocusedMinutes,
-                onOpenTimebox = onOpenTimebox,
                 onOpenSettings = onOpenSettings,
             )
         }
@@ -551,7 +546,6 @@ fun TodayScreen(
             FocusFooter(
                 syncUi = syncUi,
                 onOpenSettings = onOpenSettings,
-                onOpenTimebox = onOpenTimebox,
             )
         }
     }
@@ -561,7 +555,6 @@ fun TodayScreen(
 private fun FocusTopBar(
     date: String,
     focusedMinutesToday: Int,
-    onOpenTimebox: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     Row(
@@ -582,8 +575,6 @@ private fun FocusTopBar(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        TopBarAction(Icons.Filled.DateRange, "Timebox", onOpenTimebox)
-        Spacer(Modifier.width(4.dp))
         TopBarAction(Icons.Filled.Settings, "Settings", onOpenSettings)
     }
 }
@@ -1124,10 +1115,6 @@ private fun TaskRow(
     onStartFocus: () -> Unit,
 ) {
     val meta = buildList {
-        task.timeboxAt?.let {
-            val dur = if (task.timeboxMinutes > 0) " · ${task.timeboxMinutes}m" else ""
-            add(formatTime(it) + dur)
-        }
         if (task.repeatRule != RepeatRules.NONE) add(RepeatRules.badge(task.repeatRule))
         if (subtaskCounts != null && subtaskCounts.second > 0) {
             add("${subtaskCounts.first}/${subtaskCounts.second}")
@@ -1257,7 +1244,6 @@ private fun EmptyListState(scope: TaskScope, hasTasksElsewhere: Boolean) {
 private fun FocusFooter(
     syncUi: SyncStatusUi,
     onOpenSettings: () -> Unit,
-    onOpenTimebox: () -> Unit,
 ) {
     val dotColor = when (syncUi.status) {
         "synced" -> FocusColors.successAccent()
@@ -1305,16 +1291,6 @@ private fun FocusFooter(
                     },
                 )
             }
-            Spacer(Modifier.weight(1f))
-            Text(
-                text = "Timebox",
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .clickable(onClick = onOpenTimebox)
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-            )
         }
     }
 }
@@ -1501,7 +1477,11 @@ private fun StartingOverlay(
         label = "get-ready-ring",
     )
     var visible by remember { mutableStateOf(!motionEnabled) }
-    LaunchedEffect(Unit) { visible = true }
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        visible = true
+        runCatching { focusRequester.requestFocus() }
+    }
 
     val trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
     val arcColor = FocusColors.pauseAccent()
@@ -1509,71 +1489,81 @@ private fun StartingOverlay(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.52f))
-            .clickable(onClick = onCancel),
+            .focusRequester(focusRequester)
+            .focusable()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClickLabel = "Cancel",
+                onClick = onCancel,
+            ),
         contentAlignment = Alignment.Center,
     ) {
-        AnimatedVisibility(
-            visible = visible,
-            enter = if (motionEnabled) {
-                fadeIn(tween(180)) + slideInVertically(tween(180)) { 12 }
-            } else {
-                fadeIn(tween(0))
-            },
-        ) {
-            Card(
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier
-                    .padding(24.dp)
-                    .clickable(enabled = false, onClick = {}),
+        Box(modifier = Modifier.safeDrawingPadding()) {
+            AnimatedVisibility(
+                visible = visible,
+                enter = if (motionEnabled) {
+                    fadeIn(tween(180)) + slideInVertically(tween(180)) { 12 }
+                } else {
+                    fadeIn(tween(0))
+                },
             ) {
-                Column(
-                    modifier = Modifier.padding(28.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                Card(
+                    shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .padding(24.dp)
+                        .widthIn(max = 420.dp)
+                        .pointerInput(Unit) { detectTapGestures { } },
                 ) {
-                    Text(
-                        text = "GET READY",
-                        style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.sp),
-                        color = FocusColors.pauseAccent(),
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(118.dp)
-                            .semantics { contentDescription = "Starting in $clamped seconds" },
-                        contentAlignment = Alignment.Center,
+                    Column(
+                        modifier = Modifier.padding(28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            val stroke = 4.dp.toPx()
-                            drawCircle(
-                                color = trackColor,
-                                radius = size.minDimension / 2f - stroke,
-                                style = Stroke(width = stroke),
-                            )
-                            drawArc(
-                                color = arcColor,
-                                startAngle = -90f,
-                                sweepAngle = (360f * progress).coerceAtLeast(6f),
-                                useCenter = false,
-                                style = Stroke(width = stroke, cap = StrokeCap.Round),
+                        Text(
+                            text = "GET READY",
+                            style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.sp),
+                            color = FocusColors.pauseAccent(),
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(118.dp)
+                                .semantics { contentDescription = "Starting in $clamped seconds" },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val stroke = 4.dp.toPx()
+                                drawCircle(
+                                    color = trackColor,
+                                    radius = size.minDimension / 2f - stroke,
+                                    style = Stroke(width = stroke),
+                                )
+                                drawArc(
+                                    color = arcColor,
+                                    startAngle = -90f,
+                                    sweepAngle = (360f * progress).coerceAtLeast(6f),
+                                    useCenter = false,
+                                    style = Stroke(width = stroke, cap = StrokeCap.Round),
+                                )
+                            }
+                            Text(
+                                text = clamped.toString(),
+                                style = MaterialTheme.typography.headlineLarge,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
                             )
                         }
                         Text(
-                            text = clamped.toString(),
-                            style = MaterialTheme.typography.headlineLarge,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            text = "Start working in a moment.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        TextButton(onClick = onCancel) { Text("Cancel") }
                     }
-                    Text(
-                        text = "Start working in a moment.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    TextButton(onClick = onCancel) { Text("Cancel") }
                 }
             }
         }
@@ -1598,78 +1588,92 @@ private fun CelebrationOverlay(
         else -> FocusColors.pauseSoft()
     }
     var visible by remember { mutableStateOf(!motionEnabled) }
-    LaunchedEffect(moment) { visible = true }
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(moment) {
+        visible = true
+        runCatching { focusRequester.requestFocus() }
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.56f))
-            .clickable(onClick = onDismiss),
+            .focusRequester(focusRequester)
+            .focusable()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClickLabel = "Dismiss",
+                onClick = onDismiss,
+            ),
         contentAlignment = Alignment.Center,
     ) {
-        AnimatedVisibility(
-            visible = visible,
-            enter = if (motionEnabled) {
-                fadeIn(tween(180)) + slideInVertically(tween(180)) { 12 }
-            } else {
-                fadeIn(tween(0))
-            },
-        ) {
-            Card(
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-                border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
-                modifier = Modifier
-                    .padding(24.dp)
-                    .clickable(enabled = false, onClick = {}),
+        Box(modifier = Modifier.safeDrawingPadding()) {
+            AnimatedVisibility(
+                visible = visible,
+                enter = if (motionEnabled) {
+                    fadeIn(tween(180)) + slideInVertically(tween(180)) { 12 }
+                } else {
+                    fadeIn(tween(0))
+                },
             ) {
-                Column(
-                    modifier = Modifier.padding(28.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                Card(
+                    shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                    border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .padding(24.dp)
+                        .widthIn(max = 420.dp)
+                        .pointerInput(Unit) { detectTapGestures { } },
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(softAccent),
-                        contentAlignment = Alignment.Center,
+                    Column(
+                        modifier = Modifier.padding(28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.Check,
-                            contentDescription = null,
-                            tint = accent,
-                            modifier = Modifier.size(22.dp),
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(softAccent),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Check,
+                                contentDescription = null,
+                                tint = accent,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                        Text(
+                            text = moment.title.uppercase(Locale.getDefault()),
+                            style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.sp),
+                            color = accent,
+                            fontWeight = FontWeight.SemiBold,
                         )
-                    }
-                    Text(
-                        text = moment.title.uppercase(Locale.getDefault()),
-                        style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.sp),
-                        color = accent,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = moment.subtitle,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Text(
-                        text = moment.quote,
-                        style = MaterialTheme.typography.titleMedium,
-                        textAlign = TextAlign.Center,
-                    )
-                    Button(
-                        onClick = onDismiss,
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = accent,
-                            contentColor = FocusColors.onAccent(),
-                        ),
-                    ) {
-                        Text(if (moment.kind == "break_start") "Start break" else "Got it")
+                        Text(
+                            text = moment.subtitle,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Text(
+                            text = moment.quote,
+                            style = MaterialTheme.typography.titleMedium,
+                            textAlign = TextAlign.Center,
+                        )
+                        Button(
+                            onClick = onDismiss,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = accent,
+                                contentColor = FocusColors.onAccent(),
+                            ),
+                        ) {
+                            Text(if (moment.kind == "break_start") "Start break" else "Got it")
+                        }
                     }
                 }
             }
@@ -1990,36 +1994,6 @@ fun TaskDetailScreen(
             }
         }
 
-        if (task.timeboxAt != null) {
-            item {
-                Card(
-                    shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Timebox", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(
-                                text = "${formatTime(task.timeboxAt)} · ${task.timeboxMinutes.coerceAtLeast(30)}m",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontFamily = FontFamily.Monospace,
-                            )
-                        }
-                        TextButton(onClick = {
-                            viewModel.clearTimebox(task.id)
-                            onShowToast("Timebox cleared")
-                        }) { Text("Clear") }
-                    }
-                }
-            }
-        }
-
         item {
             OutlinedTextField(
                 value = title,
@@ -2099,228 +2073,6 @@ private fun RepeatRuleChips(selected: String, onSelect: (String) -> Unit) {
 }
 
 // ---------------------------------------------------------------------------
-// Timebox
-// ---------------------------------------------------------------------------
-
-@Composable
-fun TimeboxScreen(
-    todayViewModel: TodayViewModel,
-    onShowToast: (String) -> Unit,
-    onBack: () -> Unit,
-) {
-    val viewModel: TimeboxViewModel = viewModel()
-    val slots by viewModel.slots
-    val tasks by todayViewModel.tasks
-    val openTopTasks = remember(tasks) { tasks.filter { it.parentId == null && !it.done } }
-    var assignSlot by remember { mutableStateOf<TimeboxSlot?>(null) }
-    var slotTitle by remember { mutableStateOf("") }
-    val now = System.currentTimeMillis()
-
-    LaunchedEffect(tasks) {
-        viewModel.refresh()
-    }
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 40.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                }
-                Spacer(Modifier.width(4.dp))
-                Text("06:00–23:00", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
-            }
-        }
-        item {
-            HeaderBlock(
-                eyebrow = "Plan",
-                title = "Timebox",
-                subtitle = "30-minute blocks · Tap to assign.",
-            )
-        }
-
-        items(slots, key = { it.startMillis }) { slot ->
-            val isNow = now in slot.startMillis until (slot.startMillis + 30 * 60 * 1000L)
-            TimeboxRow(
-                slot = slot,
-                isNow = isNow,
-                onAssign = {
-                    slotTitle = if (slot.taskId != 0L) slot.taskTitle else ""
-                    assignSlot = slot
-                },
-                onClear = {
-                    val linkedTask = tasks.firstOrNull { it.timeboxAt == slot.startMillis }
-                    if (linkedTask != null) {
-                        todayViewModel.clearTimebox(linkedTask.id)
-                    }
-                    viewModel.unassign(slot)
-                    onShowToast("Cleared ${formatTime(slot.startMillis)}")
-                },
-            )
-        }
-    }
-
-    assignSlot?.let { slot ->
-        var title by remember(slot.startMillis) { mutableStateOf(slotTitle) }
-        AlertDialog(
-            onDismissRequest = { assignSlot = null },
-            title = { Text("Schedule ${formatTime(slot.startMillis)}") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = title,
-                        onValueChange = { title = it },
-                        placeholder = { Text("New or existing task name") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    if (openTopTasks.isNotEmpty()) {
-                        Text(
-                            text = "Or pick a task",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        LazyColumn(modifier = Modifier.heightIn(max = 180.dp)) {
-                            items(openTopTasks, key = { it.id }) { candidate ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .clickable {
-                                            todayViewModel.setTimebox(candidate.id, slot.startMillis, 30)
-                                            viewModel.refresh()
-                                            onShowToast("Scheduled ${candidate.title} at ${formatTime(slot.startMillis)}")
-                                            assignSlot = null
-                                        }
-                                        .padding(horizontal = 8.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = candidate.title,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    enabled = title.isNotBlank(),
-                    shape = RoundedCornerShape(8.dp),
-                    onClick = {
-                        val trimmed = title.trim()
-                        val existing = openTopTasks.firstOrNull { it.title.equals(trimmed, ignoreCase = true) }
-                        if (existing != null) {
-                            todayViewModel.setTimebox(existing.id, slot.startMillis, 30)
-                        } else {
-                            val created = todayViewModel.quickAdd(trimmed, scheduledDate = Date(slot.startMillis))
-                            if (created != null) {
-                                todayViewModel.setTimebox(created.id, slot.startMillis, 30)
-                            } else {
-                                viewModel.assign(trimmed, slot)
-                            }
-                        }
-                        viewModel.refresh()
-                        onShowToast("Scheduled ${formatTime(slot.startMillis)}")
-                        assignSlot = null
-                    },
-                ) { Text("Assign") }
-            },
-            dismissButton = {
-                TextButton(onClick = { assignSlot = null }) { Text("Cancel") }
-            },
-        )
-    }
-}
-
-@Composable
-private fun TimeboxRow(
-    slot: TimeboxSlot,
-    isNow: Boolean,
-    onAssign: () -> Unit,
-    onClear: () -> Unit,
-) {
-    val assigned = slot.taskId != 0L
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = formatTime(slot.startMillis),
-            style = MaterialTheme.typography.labelSmall,
-            fontFamily = FontFamily.Monospace,
-            color = if (isNow) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(52.dp),
-        )
-        Box(
-            modifier = Modifier
-                .size(7.dp)
-                .clip(CircleShape)
-                .background(
-                    if (isNow) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.outlineVariant,
-                ),
-        )
-        Spacer(Modifier.width(10.dp))
-        Card(
-            onClick = onAssign,
-            modifier = Modifier.weight(1f),
-            shape = RoundedCornerShape(10.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = when {
-                    isNow -> MaterialTheme.colorScheme.primaryContainer
-                    assigned -> MaterialTheme.colorScheme.surfaceContainerLow
-                    else -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.65f)
-                },
-            ),
-            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-            border = BorderStroke(
-                1.dp,
-                if (isNow) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-                else MaterialTheme.colorScheme.outlineVariant,
-            ),
-        ) {
-            Row(
-                modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (assigned) slot.taskTitle else "Free",
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                        color = if (isNow) MaterialTheme.colorScheme.onPrimaryContainer
-                        else if (assigned) MaterialTheme.colorScheme.onSurface
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = if (isNow) "Now · 30m" else "30m",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (isNow) MaterialTheme.colorScheme.onPrimaryContainer
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (assigned) {
-                    TextButton(onClick = onClear) { Text("Clear") }
-                }
-                TextButton(onClick = onAssign) { Text(if (assigned) "Edit" else "Assign") }
-            }
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------
 // Shared components and formatting helpers
 // ---------------------------------------------------------------------------
 
@@ -2354,9 +2106,6 @@ private fun isToday(date: Date): Boolean {
     return now.get(Calendar.YEAR) == then.get(Calendar.YEAR) &&
         now.get(Calendar.DAY_OF_YEAR) == then.get(Calendar.DAY_OF_YEAR)
 }
-
-private fun formatTime(millis: Long): String =
-    SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(millis))
 
 private fun formatClock(seconds: Long): String {
     val safe = seconds.coerceAtLeast(0)

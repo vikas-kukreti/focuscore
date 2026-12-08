@@ -7,7 +7,7 @@ namespace FocusCore.WinForms;
 
 /// <summary>
 /// Owner-drawn hairline task row: rounded-square checkbox with animated check
-/// stroke, title + compact metadata (timebox, repeat, subtasks, notes), and
+/// stroke, title + compact metadata (repeat, subtasks, notes), and
 /// progressive-disclosure Edit + Play actions revealed on hover/selection.
 /// </summary>
 internal sealed class TaskRow : Control
@@ -322,12 +322,6 @@ internal sealed class TaskRow : Control
     private string MetaText()
     {
         var parts = new System.Collections.Generic.List<string>();
-        if (Task.TimeboxStartMin is int start)
-        {
-            string time = $"{start / 60}:{start % 60:00}";
-            if (Task.TimeboxDurationMin is int duration) time += $" · {duration} min";
-            parts.Add(time);
-        }
         if (Task.RepeatRule != "none")
         {
             parts.Add(Task.RepeatText);

@@ -67,12 +67,6 @@ object TaskStore {
                 } else {
                     put("scheduled_date", task.scheduledDate.time)
                 }
-                if (task.timeboxAt == null) {
-                    put("timeboxAt", JSONObject.NULL)
-                } else {
-                    put("timeboxAt", task.timeboxAt)
-                }
-                put("timeboxMinutes", task.timeboxMinutes)
                 put("pomodoroTotalSeconds", task.pomodoroTotalSeconds)
                 put("repeat_rule", task.repeatRule)
             })
@@ -259,8 +253,6 @@ object TaskStore {
                     createdAt = createdAt,
                     scheduledDate = if (obj.isNull("scheduled_date")) null
                         else Date(obj.optLong("scheduled_date")),
-                    timeboxAt = if (obj.isNull("timeboxAt")) null else obj.optLong("timeboxAt"),
-                    timeboxMinutes = obj.optInt("timeboxMinutes"),
                     pomodoroTotalSeconds = obj.optInt("pomodoroTotalSeconds", 25 * 60),
                     repeatRule = obj.optString("repeat_rule", "none"),
                     syncId = obj.optString("sync_id", "").ifBlank { UUID.randomUUID().toString() },

@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Native AppKit semantic colors and materials for the popover, settings sheet,
+/// Native AppKit semantic colors and materials for the popover, inline settings,
 /// and celebration panel, keeping a restrained status palette across light, dark,
 /// and Increase Contrast appearances.
 enum FocusTheme {

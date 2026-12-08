@@ -215,7 +215,6 @@ class StoreTest {
         val child = loaded.first { it.syncId == "remote-child-1" }
         assertEquals("Synced parent", parent.title)
         assertEquals("daily", parent.repeatRule)
-        assertEquals(30, parent.timeboxMinutes)
         assertEquals(parent.id, child.parentId)
         assertTrue(child.done)
         assertEquals(1500, TaskStore.taskLoggedSeconds(context, parent.id))
