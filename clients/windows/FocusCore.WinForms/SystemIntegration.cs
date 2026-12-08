@@ -184,6 +184,18 @@ public static class SystemIntegration
         key?.SetValue("StartMenuShortcutDisabled", disabled ? 1 : 0);
     }
 
+    public static bool GetSidebarCollapsed()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(SettingsKeyPath);
+        return key?.GetValue("SidebarCollapsed") is int collapsed && collapsed != 0;
+    }
+
+    public static void SetSidebarCollapsed(bool collapsed)
+    {
+        using var key = Registry.CurrentUser.CreateSubKey(SettingsKeyPath, writable: true);
+        key?.SetValue("SidebarCollapsed", collapsed ? 1 : 0);
+    }
+
     private static void RunProcess(string fileName, string arguments)
     {
         var info = new ProcessStartInfo(fileName, arguments)

@@ -286,6 +286,13 @@ internal static class FocusTheme
                 tb.BackColor = Surface;
                 tb.ForeColor = Text;
                 break;
+            case MonthCalendar mc:
+                mc.BackColor = Surface;
+                mc.ForeColor = Text;
+                mc.TitleBackColor = Primary;
+                mc.TitleForeColor = OnPrimary;
+                mc.TrailingForeColor = TextMuted;
+                break;
             case LinkLabel ll:
                 ll.LinkColor = LinkAccent;
                 ll.ActiveLinkColor = LinkAccent;
@@ -298,7 +305,7 @@ internal static class FocusTheme
                 row.BackColor = Surface;
                 row.Invalidate();
                 break;
-            case Chip or SegmentedControl or SyncChip or StatusDot or ProgressLine or FocusMarkControl or RingControl or ToggleSwitch:
+            case Chip or SegmentedControl or SyncChip or StatusDot or ProgressLine or FocusMarkControl or RingControl or ToggleSwitch or SidebarNavButton or SidebarCollapseButton or SidebarTimerCard or SidebarSyncButton:
                 control.Invalidate();
                 break;
             default:

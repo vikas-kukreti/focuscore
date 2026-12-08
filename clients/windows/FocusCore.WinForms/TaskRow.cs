@@ -29,8 +29,10 @@ internal sealed class TaskRow : Control
     public bool IsActive { get; set; }
     public bool IsSelected { get; set; }
     public bool ShowDate { get; set; }
+    public bool IsOverdue { get; set; }
     public int SubtaskDone { get; set; }
     public int SubtaskTotal { get; set; }
+    public int PreferredRowHeight => S(52);
 
     public event Action<TaskItem>? ToggleRequested;
     public event Action<TaskItem>? PlayRequested;
@@ -38,9 +40,11 @@ internal sealed class TaskRow : Control
     public event Action<TaskItem>? DeleteRequested;
     public event Action<TaskItem>? Selected;
 
-    private Rectangle CheckRect => new(12, (Height - 16) / 2, 16, 16);
-    private Rectangle EditRect => new(Width - 70, (Height - 24) / 2, 26, 24);
-    private Rectangle PlayRect => new(Width - 40, (Height - 24) / 2, 26, 24);
+    private int S(int px) => LogicalToDeviceUnits(px);
+
+    private Rectangle CheckRect => new(S(12), (Height - S(16)) / 2, S(16), S(16));
+    private Rectangle EditRect => new(Width - S(70), (Height - S(24)) / 2, S(26), S(24));
+    private Rectangle PlayRect => new(Width - S(40), (Height - S(24)) / 2, S(26), S(24));
 
     public TaskRow(TaskItem task)
     {
@@ -191,7 +195,7 @@ internal sealed class TaskRow : Control
         {
             FocusTheme.FillRounded(
                 g,
-                new Rectangle(0, (Height - 26) / 2, 3, 26),
+                new Rectangle(0, (Height - S(26)) / 2, Math.Max(2, S(3)), S(26)),
                 2,
                 activeHighContrast ? SystemColors.HighlightText : (IsActive ? FocusTheme.Primary : FocusTheme.OutlineStrong));
         }
@@ -211,15 +215,15 @@ internal sealed class TaskRow : Control
 
         if (_checkProgress > 0.08f)
         {
-            using var pen = new Pen(checkTick, 1.7f)
+            using var pen = new Pen(checkTick, Math.Max(1.5f, S(17) / 10f))
             {
                 StartCap = LineCap.Round,
                 EndCap = LineCap.Round,
                 LineJoin = LineJoin.Round,
             };
-            var p0 = new PointF(check.Left + 3.8f, check.Top + 8.0f);
-            var p1 = new PointF(check.Left + 6.6f, check.Top + 10.8f);
-            var p2 = new PointF(check.Left + 11.8f, check.Top + 4.8f);
+            var p0 = new PointF(check.Left + check.Width * 0.24f, check.Top + check.Height * 0.50f);
+            var p1 = new PointF(check.Left + check.Width * 0.41f, check.Top + check.Height * 0.68f);
+            var p2 = new PointF(check.Left + check.Width * 0.74f, check.Top + check.Height * 0.30f);
             float t = Math.Clamp(_checkProgress, 0f, 1f);
             if (t <= 0.45f)
             {
@@ -236,9 +240,13 @@ internal sealed class TaskRow : Control
         }
 
         bool actionsVisible = ShouldShowActions() || _actionAlpha > 0.04f;
-        int reservedRight = actionsVisible ? (Task.Done ? 50 : 82) : 12;
+        int textLeft = S(38);
+        int reservedRight = actionsVisible ? (Task.Done ? S(50) : S(82)) : S(12);
         int textRight = Width - reservedRight;
-        var titleRect = new Rectangle(38, 7, Math.Max(10, textRight - 38), 20);
+        string meta = MetaText();
+        int titleH = S(20);
+        int titleY = meta.Length > 0 ? S(7) : Math.Max(S(4), (Height - titleH) / 2);
+        var titleRect = new Rectangle(textLeft, titleY, Math.Max(10, textRight - textLeft), titleH);
         TextRenderer.DrawText(
             g,
             Task.Title,
@@ -248,16 +256,18 @@ internal sealed class TaskRow : Control
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter |
             TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
 
-        string meta = MetaText();
         if (meta.Length > 0)
         {
-            var metaRect = new Rectangle(38, 27, Math.Max(10, textRight - 38), 15);
+            var metaRect = new Rectangle(textLeft, S(27), Math.Max(10, textRight - textLeft), S(16));
+            Color metaColor = IsOverdue && !Task.Done && !activeHighContrast
+                ? FocusTheme.ErrorAccent
+                : mutedInk;
             TextRenderer.DrawText(
                 g,
                 meta,
                 _metaFont,
                 metaRect,
-                mutedInk,
+                metaColor,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter |
                 TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
         }
@@ -278,9 +288,12 @@ internal sealed class TaskRow : Control
             {
                 float cy = editRect.Top + editRect.Height / 2f;
                 float cx = editRect.Left + editRect.Width / 2f;
-                g.FillEllipse(dotBrush, cx - 6f, cy - 1.5f, 3f, 3f);
-                g.FillEllipse(dotBrush, cx - 1.5f, cy - 1.5f, 3f, 3f);
-                g.FillEllipse(dotBrush, cx + 3f, cy - 1.5f, 3f, 3f);
+                float dotSize = Math.Max(2.5f, editRect.Width * 0.115f);
+                float half = dotSize / 2f;
+                float step = dotSize * 1.5f;
+                g.FillEllipse(dotBrush, cx - step - half, cy - half, dotSize, dotSize);
+                g.FillEllipse(dotBrush, cx - half, cy - half, dotSize, dotSize);
+                g.FillEllipse(dotBrush, cx + step - half, cy - half, dotSize, dotSize);
             }
 
             if (!Task.Done)
@@ -294,18 +307,20 @@ internal sealed class TaskRow : Control
                 using var brush = new SolidBrush(Color.FromArgb(alpha, playGlyph));
                 float cx = play.Left + play.Width / 2f + 1f;
                 float cy = play.Top + play.Height / 2f;
+                float rx = Math.Max(3f, play.Width * 0.13f);
+                float ry = Math.Max(4f, play.Height * 0.19f);
                 g.FillPolygon(brush, new[]
                 {
-                    new PointF(cx - 3f, cy - 4.5f),
-                    new PointF(cx + 4f, cy),
-                    new PointF(cx - 3f, cy + 4.5f),
+                    new PointF(cx - rx, cy - ry),
+                    new PointF(cx + rx + 1f, cy),
+                    new PointF(cx - rx, cy + ry),
                 });
             }
         }
 
         using (var hairline = new Pen(activeHighContrast ? SystemColors.HighlightText : FocusTheme.Outline, 1f))
         {
-            g.DrawLine(hairline, 38, Height - 1, Width - 12, Height - 1);
+            g.DrawLine(hairline, textLeft, Height - 1, Width - S(12), Height - 1);
         }
 
         if (Focused)
@@ -337,9 +352,20 @@ internal sealed class TaskRow : Control
         }
         if (ShowDate && !string.IsNullOrWhiteSpace(Task.ScheduledDate))
         {
-            parts.Add(DateTime.TryParse(Task.ScheduledDate, out var day)
+            string formatted = DateTime.TryParseExact(
+                    Task.ScheduledDate,
+                    "yyyy-MM-dd",
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None,
+                    out var day)
+                || DateTime.TryParse(
+                    Task.ScheduledDate,
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.AllowWhiteSpaces,
+                    out day)
                 ? day.ToString("MMM d")
-                : Task.ScheduledDate!);
+                : Task.ScheduledDate!;
+            parts.Add(IsOverdue && !Task.Done ? $"Overdue · {formatted}" : formatted);
         }
         return string.Join(" · ", parts);
     }
