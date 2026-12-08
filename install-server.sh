@@ -24,8 +24,8 @@ Usage:
 
 Options:
   --no-autostart     Do not configure login autostart (systemd / LaunchAgent)
-  --bind <addr>      Bind address to configure (default: 0.0.0.0:8080)
-  --version <tag>    Install a specific release tag (e.g. v0.3.10)
+  --bind <addr>      Bind address to configure (default: 0.0.0.0:5123, or random free port if busy)
+  --version <tag>    Install a specific release tag (e.g. v0.3.12)
   --help, -h         Show this help message
 
 Examples:

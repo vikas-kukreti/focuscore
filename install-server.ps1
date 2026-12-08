@@ -12,10 +12,10 @@ PATH, and runs `fcs install --yes`.
 Do not configure login autostart (HKCU Run).
 
 .PARAMETER Bind
-Bind address to configure (default: 0.0.0.0:8080).
+Bind address to configure (default: 0.0.0.0:5123, or random free port if busy).
 
 .PARAMETER Version
-Install a specific release tag (e.g. v0.3.10).
+Install a specific release tag (e.g. v0.3.12).
 
 .PARAMETER Help
 Show help and exit.

@@ -135,16 +135,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.focuscore.data.PairingParseResult
+import com.focuscore.data.PairingUriParser
 import com.focuscore.data.TimerStore
 import com.focuscore.model.RepeatRules
 import com.focuscore.model.Task
 import com.focuscore.model.TimerUiState
+import com.focuscore.ui.QrScannerScreen
 import com.focuscore.ui.theme.FocusColors
 import com.focuscore.ui.theme.FocusCoreTheme
 import com.focuscore.viewmodel.Celebration
@@ -157,21 +161,80 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
+data class PairingUiEvent(
+    val id: Int,
+    val navigateToSettings: Boolean,
+    val feedback: String?,
+    val toastMessage: String,
+)
+
 class MainActivity : ComponentActivity() {
     private val notificationPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     private var pendingCelebration by mutableStateOf<String?>(null)
+    internal var pendingPairingEvent by mutableStateOf<PairingUiEvent?>(null)
+    private var pairingEventSeq = 0
+
+    private fun extractPairingUri(intent: Intent?): String? {
+        if (intent?.action != Intent.ACTION_VIEW) return null
+        val data = intent.data ?: return null
+        return if (data.scheme.equals(PairingUriParser.SCHEME, ignoreCase = true)) {
+            intent.dataString ?: data.toString()
+        } else {
+            null
+        }
+    }
+
+    private fun handlePairingIntent(intent: Intent?, pomodoroViewModel: PomodoroViewModel) {
+        val raw = extractPairingUri(intent) ?: return
+        intent?.data = null
+        pairingEventSeq += 1
+        when (val parsed = PairingUriParser.parse(raw)) {
+            is PairingParseResult.Success -> {
+                pomodoroViewModel.saveSyncSettings(parsed.payload.serverUrl, parsed.payload.token)
+                pomodoroViewModel.syncNow()
+                pendingPairingEvent = PairingUiEvent(
+                    id = pairingEventSeq,
+                    navigateToSettings = true,
+                    feedback = "Paired with ${parsed.payload.serverUrl}. Syncing…",
+                    toastMessage = "Paired with server · syncing started",
+                )
+            }
+            is PairingParseResult.Error -> {
+                pendingPairingEvent = PairingUiEvent(
+                    id = pairingEventSeq,
+                    navigateToSettings = false,
+                    feedback = null,
+                    toastMessage = parsed.message,
+                )
+            }
+        }
+    }
+
+    private fun pomodoroViewModel(): PomodoroViewModel =
+        ViewModelProvider(
+            this,
+            ViewModelProvider.AndroidViewModelFactory(application),
+        )[PomodoroViewModel::class.java]
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        pendingCelebration = intent.getStringExtra(FocusService.EXTRA_CELEBRATION)
+        setIntent(intent)
+        intent.getStringExtra(FocusService.EXTRA_CELEBRATION)?.let {
+            pendingCelebration = it
+        }
+        handlePairingIntent(intent, pomodoroViewModel())
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        pendingCelebration = intent.getStringExtra(FocusService.EXTRA_CELEBRATION)
         com.focuscore.core.FocusCoreClient.init()
+        val pomodoroViewModel = pomodoroViewModel()
+        if (savedInstanceState == null) {
+            pendingCelebration = intent.getStringExtra(FocusService.EXTRA_CELEBRATION)
+            handlePairingIntent(intent, pomodoroViewModel)
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
@@ -188,8 +251,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
             FocusCoreApp(
+                pomodoroViewModel = pomodoroViewModel,
                 initialCelebration = pendingCelebration,
                 onConsumeInitialCelebration = { pendingCelebration = null },
+                pendingPairingEvent = pendingPairingEvent,
+                onConsumePairingEvent = { pendingPairingEvent = null },
             )
         }
     }
@@ -202,6 +268,7 @@ class MainActivity : ComponentActivity() {
 
 private const val ROUTE_TODAY = "today"
 private const val ROUTE_SETTINGS = "settings"
+private const val ROUTE_QR_SCANNER = "qr_scanner"
 private const val ROUTE_TASK_DETAIL = "task_detail"
 
 private enum class TaskScope(val label: String) {
@@ -211,12 +278,14 @@ private enum class TaskScope(val label: String) {
 
 @Composable
 fun FocusCoreApp(
+    pomodoroViewModel: PomodoroViewModel = viewModel(),
     initialCelebration: String? = null,
     onConsumeInitialCelebration: () -> Unit = {},
+    pendingPairingEvent: PairingUiEvent? = null,
+    onConsumePairingEvent: () -> Unit = {},
 ) {
     val navController = rememberNavController()
     val todayViewModel: TodayViewModel = viewModel()
-    val pomodoroViewModel: PomodoroViewModel = viewModel()
     val timerState by pomodoroViewModel.uiState
     val celebration by pomodoroViewModel.celebration
     val selectedMode by pomodoroViewModel.selectedMode
@@ -229,6 +298,7 @@ fun FocusCoreApp(
 
     var toastMessage by remember { mutableStateOf<String?>(null) }
     var toastSeq by remember { mutableIntStateOf(0) }
+    var pairingFeedback by remember { mutableStateOf<String?>(null) }
     val showToast: (String) -> Unit = { msg ->
         toastMessage = msg
         toastSeq += 1
@@ -251,6 +321,23 @@ fun FocusCoreApp(
         if (initialCelebration != null) {
             pomodoroViewModel.showCelebration(initialCelebration)
             onConsumeInitialCelebration()
+        }
+    }
+
+    LaunchedEffect(pendingPairingEvent?.id) {
+        val event = pendingPairingEvent ?: return@LaunchedEffect
+        onConsumePairingEvent()
+        if (event.feedback != null) {
+            pairingFeedback = event.feedback
+        }
+        showToast(event.toastMessage)
+        if (event.navigateToSettings &&
+            navController.currentBackStackEntry?.destination?.route != ROUTE_SETTINGS
+        ) {
+            navController.navigate(ROUTE_SETTINGS) {
+                popUpTo(ROUTE_TODAY) { inclusive = false }
+                launchSingleTop = true
+            }
         }
     }
 
@@ -323,8 +410,27 @@ fun FocusCoreApp(
                         SettingsScreen(
                             pomodoro = pomodoroViewModel,
                             syncUi = syncUi,
+                            pairingFeedback = pairingFeedback,
+                            onClearPairingFeedback = { pairingFeedback = null },
+                            onOpenScanner = {
+                                if (navController.currentBackStackEntry?.destination?.route != ROUTE_QR_SCANNER) {
+                                    navController.navigate(ROUTE_QR_SCANNER) { launchSingleTop = true }
+                                }
+                            },
                             onShowToast = showToast,
                             onBack = { navController.popBackStack() },
+                        )
+                    }
+                    composable(ROUTE_QR_SCANNER) {
+                        QrScannerScreen(
+                            onPaired = { payload ->
+                                pomodoroViewModel.saveSyncSettings(payload.serverUrl, payload.token)
+                                pomodoroViewModel.syncNow()
+                                pairingFeedback = "Paired with ${payload.serverUrl}. Syncing…"
+                                showToast("Paired with server · syncing started")
+                                navController.popBackStack()
+                            },
+                            onCancel = { navController.popBackStack() },
                         )
                     }
                 }
@@ -1303,14 +1409,31 @@ private fun FocusFooter(
 fun SettingsScreen(
     pomodoro: PomodoroViewModel,
     syncUi: SyncStatusUi,
+    pairingFeedback: String? = null,
+    onClearPairingFeedback: () -> Unit = {},
+    onOpenScanner: () -> Unit = {},
     onShowToast: (String) -> Unit,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
-    val (savedServer, savedToken) = remember { TimerStore.syncSettings(context) }
+    val syncSettingsRev by pomodoro.syncSettingsRevision
+    val (savedServer, savedToken) = remember(syncSettingsRev) { TimerStore.syncSettings(context) }
     var server by remember { mutableStateOf(savedServer) }
     var token by remember { mutableStateOf(savedToken) }
     var localFeedback by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(syncSettingsRev) {
+        val (latestServer, latestToken) = TimerStore.syncSettings(context)
+        server = latestServer
+        token = latestToken
+    }
+
+    LaunchedEffect(pairingFeedback) {
+        if (pairingFeedback != null) {
+            localFeedback = pairingFeedback
+            onClearPairingFeedback()
+        }
+    }
 
     val trimmedServer = server.trim()
     val trimmedToken = token.trim()
@@ -1358,6 +1481,11 @@ fun SettingsScreen(
                         )
                         SyncStatusPill(syncUi)
                     }
+                    FilledTonalButton(
+                        onClick = onOpenScanner,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Scan QR code") }
                     OutlinedTextField(
                         value = server,
                         onValueChange = { server = it },

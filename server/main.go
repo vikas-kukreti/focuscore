@@ -78,6 +78,12 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		return 0
+	case "pair":
+		if err := cmdPair(rest, stdout); err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return 1
+		}
+		return 0
 	case "update":
 		if err := cmdUpdate(rest, stdout); err != nil {
 			fmt.Fprintf(stderr, "error: %v\n", err)
@@ -105,6 +111,7 @@ Usage:
 
 Commands:
   install      Initialize config/data, enable autostart, and start the server
+  pair         Show QR code and pairing details to connect a phone
   start        Start the sync server in the background (or --foreground)
   stop         Stop the background sync server
   restart      Restart the background sync server
@@ -120,9 +127,12 @@ Flags:
   install:
     --yes, -y        Run non-interactively
     --no-autostart   Do not configure login autostart
-    --bind <addr>    Bind address (default 0.0.0.0:8080)
+    --bind <addr>    Bind address (default 0.0.0.0:5123, or random free port if busy)
     --token <token>  Bearer auth token (auto-generated if omitted)
     --db <path>      Database file path override
+
+  pair:
+    --no-qr          Print pairing URI, URL, and token without the QR graphic
 
   start:
     --foreground, -f Run in the foreground instead of detaching
@@ -417,7 +427,43 @@ func cmdStatus(args []string, stdout io.Writer) error {
 	fmt.Fprintf(stdout, "Data path:   %s (db: %s)\n", paths.DataDir, cfg.DBPath)
 	fmt.Fprintf(stdout, "Log path:    %s\n", paths.LogFile)
 	fmt.Fprintf(stdout, "Autostart:   %s\n", autoDetail)
+	fmt.Fprintln(stdout, "Pair a phone: fcs pair")
 	return nil
+}
+
+func cmdPair(args []string, stdout io.Writer) error {
+	fs := newSubFlagSet("pair")
+	var noQR bool
+	fs.BoolVar(&noQR, "no-qr", false, "suppress QR graphic")
+	helpReq, err := parseSubFlags(fs, args)
+	if err != nil {
+		return err
+	}
+	if helpReq {
+		printUsage(stdout)
+		return nil
+	}
+
+	paths, err := resolvePaths()
+	if err != nil {
+		return err
+	}
+	cfg, err := resolveEffectiveConfig(paths, false)
+	if err != nil {
+		return err
+	}
+	details, err := resolvePairingDetails(cfg)
+	if err != nil {
+		return err
+	}
+	running, _, _ := inspectServerStatus(paths)
+	return printPairingSection(stdout, details, pairingPrintOptions{
+		ShowHeader:   true,
+		ShowDetails:  true,
+		ShowQR:       !noQR,
+		CheckRunning: true,
+		Running:      running,
+	})
 }
 
 func cmdAutostart(args []string, stdout, stderr io.Writer) error {
@@ -515,14 +561,21 @@ func cmdInstall(args []string, stdout, stderr io.Writer) error {
 	}
 	if !exists {
 		cfg = Config{
-			Bind:   defaultBind,
 			DBPath: paths.DBFile,
 		}
 	}
 	if bindFlag != "" {
 		cfg.Bind = bindFlag
 	} else if strings.TrimSpace(cfg.Bind) == "" {
-		cfg.Bind = defaultBind
+		chosen, err := chooseDefaultBind()
+		if err != nil {
+			if strings.TrimSpace(os.Getenv("FOCUSCORE_ADDR")) == "" {
+				return err
+			}
+			cfg.Bind = defaultBind
+		} else {
+			cfg.Bind = chosen
+		}
 	}
 	if dbFlag != "" {
 		cfg.DBPath = dbFlag
@@ -598,18 +651,33 @@ func cmdInstall(args []string, stdout, stderr io.Writer) error {
 	fmt.Fprintln(stdout, "Next steps:")
 	fmt.Fprintln(stdout, "  1. Open FocusCore on Android, macOS, or Windows -> Settings -> Cross-device sync.")
 	if len(lanURLs) > 0 {
-		fmt.Fprintf(stdout, "  2. Enter Server URL (e.g. %s) and paste the Auth token above.\n", lanURLs[0])
+		fmt.Fprintf(stdout, "  2. Scan the QR code below on Android, or enter Server URL (e.g. %s) and the Auth token above.\n", lanURLs[0])
 	} else if localURL != "" {
-		fmt.Fprintf(stdout, "  2. Enter Server URL (%s) and paste the Auth token above.\n", localURL)
+		fmt.Fprintf(stdout, "  2. Scan the QR code below on Android, or enter Server URL (%s) and the Auth token above.\n", localURL)
 	}
-	fmt.Fprintln(stdout, "  3. Manage the server with: fcs status | fcs stop | fcs restart | fcs update | fcs uninstall")
+	fmt.Fprintln(stdout, "  3. Manage the server with: fcs status | fcs pair | fcs stop | fcs restart | fcs update | fcs uninstall")
 	if !isLoopbackBind(effCfg.Bind) {
+		_, port, _ := parseBindAddress(effCfg.Bind)
+		if port == "" {
+			port = "5123"
+		}
 		fmt.Fprintln(stdout, "")
 		fmt.Fprintln(stdout, "Security note: the server listens on your network over HTTP. Keep your auth token")
-		fmt.Fprintln(stdout, "private and use Tailscale or an HTTPS reverse proxy instead of exposing port 8080")
+		fmt.Fprintf(stdout, "private and use Tailscale or an HTTPS reverse proxy instead of exposing port %s\n", port)
 		fmt.Fprintln(stdout, "directly to the public internet.")
 	}
-	return nil
+
+	details, err := resolvePairingDetails(effCfg)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(stdout, "")
+	return printPairingSection(stdout, details, pairingPrintOptions{
+		ShowHeader:  false,
+		ShowDetails: false,
+		ShowQR:      true,
+		ShowPairTip: true,
+	})
 }
 
 func cmdUpdate(args []string, stdout io.Writer) error {

@@ -18,8 +18,8 @@ android {
         applicationId "com.focuscore"
         minSdk 24
         targetSdk 37
-        versionCode 15
-        versionName "0.3.11"
+        versionCode 16
+        versionName "0.3.12"
     }
 
     buildFeatures {
@@ -65,6 +65,13 @@ dependencies {
     implementation "androidx.compose.material:material-icons-core"
 
     implementation "androidx.glance:glance-appwidget:1.2.0"
+
+    def cameraxVersion = "1.6.2"
+    implementation "androidx.camera:camera-core:$cameraxVersion"
+    implementation "androidx.camera:camera-camera2:$cameraxVersion"
+    implementation "androidx.camera:camera-lifecycle:$cameraxVersion"
+    implementation "androidx.camera:camera-compose:$cameraxVersion"
+    implementation "com.google.zxing:core:3.5.4"
 
     testImplementation "junit:junit:4.13.2"
     testImplementation "org.robolectric:robolectric:4.18.1"

@@ -61,6 +61,11 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
     val dataRevision: State<Int>
         get() = _dataRevision
 
+    /** Increments whenever sync settings (server URL / token) are persisted. */
+    private val _syncSettingsRevision = mutableIntStateOf(0)
+    val syncSettingsRevision: State<Int>
+        get() = _syncSettingsRevision
+
     init {
         viewModelScope.launch {
             syncAllNow(silentIfLocal = true)
@@ -181,6 +186,7 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
 
     fun saveSyncSettings(serverURL: String, token: String) {
         TimerStore.saveSyncSettings(getApplication(), serverURL, token)
+        _syncSettingsRevision.intValue += 1
         _syncUi.value = loadSyncStatusUi()
     }
 

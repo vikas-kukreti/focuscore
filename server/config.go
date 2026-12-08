@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/big"
 	"net"
 	"os"
 	"path/filepath"
@@ -16,12 +17,16 @@ import (
 )
 
 const (
-	defaultBind     = "0.0.0.0:8080"
-	defaultDBName   = "focuscore.db"
-	defaultConfig   = "server.json"
-	defaultPIDName  = "fcs.pid"
-	defaultLogName  = "server.log"
-	tokenByteLength = 32
+	defaultHost          = "0.0.0.0"
+	preferredDefaultPort = 5123
+	defaultBind          = "0.0.0.0:5123"
+	ephemeralPortMin     = 49152
+	ephemeralPortMax     = 65535
+	defaultDBName        = "focuscore.db"
+	defaultConfig        = "server.json"
+	defaultPIDName       = "fcs.pid"
+	defaultLogName       = "server.log"
+	tokenByteLength      = 32
 )
 
 // Paths holds OS-conventional locations for FocusCore server state.
@@ -146,6 +151,41 @@ func ensureAppDirs(paths Paths) error {
 	return nil
 }
 
+func canListenTCP(addr string) bool {
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return false
+	}
+	_ = ln.Close()
+	return true
+}
+
+func chooseDefaultBind() (string, error) {
+	return chooseDefaultBindWithProbe(canListenTCP)
+}
+
+func chooseDefaultBindWithProbe(probe func(addr string) bool) (string, error) {
+	preferred := net.JoinHostPort(defaultHost, strconv.Itoa(preferredDefaultPort))
+	if probe(preferred) {
+		return preferred, nil
+	}
+
+	span := big.NewInt(int64(ephemeralPortMax - ephemeralPortMin + 1))
+	const maxAttempts = 128
+	for i := 0; i < maxAttempts; i++ {
+		n, err := rand.Int(rand.Reader, span)
+		if err != nil {
+			return "", fmt.Errorf("choose random port: %w", err)
+		}
+		port := ephemeralPortMin + int(n.Int64())
+		candidate := net.JoinHostPort(defaultHost, strconv.Itoa(port))
+		if probe(candidate) {
+			return candidate, nil
+		}
+	}
+	return "", fmt.Errorf("could not find an available TCP port in range %d-%d", ephemeralPortMin, ephemeralPortMax)
+}
+
 func generateToken() (string, error) {
 	buf := make([]byte, tokenByteLength)
 	if _, err := rand.Read(buf); err != nil {
@@ -244,8 +284,19 @@ func resolveEffectiveConfig(paths Paths, bootstrapIfMissing bool) (RuntimeConfig
 	envToken := strings.TrimSpace(os.Getenv("SYNC_AUTH_TOKEN"))
 
 	if !exists {
+		bind := defaultBind
+		if bootstrapIfMissing {
+			chosen, err := chooseDefaultBind()
+			if err != nil {
+				if envAddr == "" {
+					return RuntimeConfig{}, err
+				}
+			} else {
+				bind = chosen
+			}
+		}
 		cfg = Config{
-			Bind:   defaultBind,
+			Bind:   bind,
 			DBPath: paths.DBFile,
 		}
 		if bootstrapIfMissing && envToken == "" {
@@ -259,11 +310,27 @@ func resolveEffectiveConfig(paths Paths, bootstrapIfMissing bool) (RuntimeConfig
 			}
 			exists = true
 		}
+	} else if strings.TrimSpace(cfg.Bind) == "" {
+		if bootstrapIfMissing {
+			chosen, err := chooseDefaultBind()
+			if err != nil {
+				if envAddr == "" {
+					return RuntimeConfig{}, err
+				}
+				cfg.Bind = defaultBind
+			} else {
+				cfg.Bind = chosen
+			}
+			if envToken == "" {
+				if err := saveConfigFile(paths, cfg); err != nil {
+					return RuntimeConfig{}, err
+				}
+			}
+		} else {
+			cfg.Bind = defaultBind
+		}
 	}
 
-	if strings.TrimSpace(cfg.Bind) == "" {
-		cfg.Bind = defaultBind
-	}
 	if strings.TrimSpace(cfg.DBPath) == "" {
 		cfg.DBPath = paths.DBFile
 	}
@@ -293,7 +360,7 @@ func parseBindAddress(addr string) (host, port string, err error) {
 	}
 	h, p, err := net.SplitHostPort(addr)
 	if err != nil {
-		return "", "", fmt.Errorf("invalid bind address %q (expected host:port, e.g. 0.0.0.0:8080): %w", addr, err)
+		return "", "", fmt.Errorf("invalid bind address %q (expected host:port, e.g. 0.0.0.0:5123): %w", addr, err)
 	}
 	portNum, err := strconv.Atoi(p)
 	if err != nil || portNum < 0 || portNum > 65535 {
@@ -347,6 +414,38 @@ func healthCheckURLs(bind string) []string {
 	default:
 		return []string{"http://" + net.JoinHostPort(host, port) + healthPath}
 	}
+}
+
+// defaultRouteIPv4 returns the local IPv4 address the OS would use for an
+// outbound connection. A UDP dial does not send packets; it only asks the
+// routing table to select a source interface. This keeps the pairing QR on the
+// real LAN instead of a Docker/VirtualBox bridge that happens to sort first.
+func defaultRouteIPv4() net.IP {
+	conn, err := net.Dial("udp4", "8.8.8.8:80")
+	if err != nil {
+		return nil
+	}
+	defer conn.Close()
+	if addr, ok := conn.LocalAddr().(*net.UDPAddr); ok {
+		return addr.IP.To4()
+	}
+	return nil
+}
+
+func prioritizeIP(ips []string, preferred string) []string {
+	if preferred == "" || len(ips) < 2 || ips[0] == preferred {
+		return ips
+	}
+	for i, ip := range ips {
+		if ip == preferred {
+			out := make([]string, 0, len(ips))
+			out = append(out, ip)
+			out = append(out, ips[:i]...)
+			out = append(out, ips[i+1:]...)
+			return out
+		}
+	}
+	return ips
 }
 
 func discoverURLs(bind string) (localURL string, lanURLs []string) {
@@ -404,6 +503,11 @@ func discoverURLs(bind string) (localURL string, lanURLs []string) {
 	}
 	sort.Strings(privateIPs)
 	sort.Strings(otherIPs)
+	if routeIP := defaultRouteIPv4(); routeIP != nil {
+		preferred := routeIP.String()
+		privateIPs = prioritizeIP(privateIPs, preferred)
+		otherIPs = prioritizeIP(otherIPs, preferred)
+	}
 	for _, ip := range append(privateIPs, otherIPs...) {
 		lanURLs = append(lanURLs, "http://"+net.JoinHostPort(ip, port))
 	}

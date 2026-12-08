@@ -54,15 +54,15 @@ See `.github/workflows/`. Releases attach platform artifacts; download from the
 
 ## Download
 
-Latest release: **v0.3.11**
+Latest release: **v0.3.12**
 
 | Platform | Download |
 |---|---|
-| Android (7.0+) | [FocusCore-0.3.11-release.apk](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.11/FocusCore-0.3.11-release.apk) |
-| Windows x64 | [FocusCore-0.3.11-windows-x64.exe](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.11/FocusCore-0.3.11-windows-x64.exe) |
-| macOS 13+ (universal) | [FocusCore-0.3.11-macos.dmg](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.11/FocusCore-0.3.11-macos.dmg) |
+| Android (7.0+) | [FocusCore-0.3.12-release.apk](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.12/FocusCore-0.3.12-release.apk) |
+| Windows x64 | [FocusCore-0.3.12-windows-x64.exe](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.12/FocusCore-0.3.12-windows-x64.exe) |
+| macOS 13+ (universal) | [FocusCore-0.3.12-macos.dmg](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.12/FocusCore-0.3.12-macos.dmg) |
 
-Checksums are listed in the [release notes](https://github.com/vikas-kukreti/focuscore/releases/tag/v0.3.11).
+Checksums are listed in the [release notes](https://github.com/vikas-kukreti/focuscore/releases/tag/v0.3.12).
 
 ### Windows prerequisites
 
@@ -119,7 +119,8 @@ Installer flags:
 
 | Command | Purpose |
 |---|---|
-| `fcs install` | Create config/data dirs, generate token if absent, optionally enable autostart, and start |
+| `fcs install` | Create config/data dirs, pick port (`5123` or random free port), generate token, optionally enable autostart, start, and show pairing QR |
+| `fcs pair` | Display pairing QR code, URI, server URL, and token (`--no-qr` suppresses QR graphic) |
 | `fcs start` | Start the sync server in the background (pass `--foreground` to stay attached) |
 | `fcs stop` | Stop the background server cleanly and remove its PID file |
 | `fcs restart` | Stop and start the server |
@@ -146,17 +147,19 @@ continue to work manually.
 
 ### Connect your clients
 
-Run `fcs status` to read your **LAN URL** (default port `8080`) and **Auth token**, then:
+`fcs install` prints a **Scan to connect** QR code at the end of setup. To show it again anytime, run `fcs pair` (or `fcs pair --no-qr` for scripts). The pairing payload uses `focuscore://pair?v=1&url=<url>&token=<token>` and selects your primary LAN URL (default port `5123`, or a persisted random free port in `49152–65535` if `5123` was occupied at install time).
 
-- **Android:** Open **Settings → Cross-device sync**, enter **Server URL** and **Bearer token**, tap **Save**, then **Sync now**.
-- **macOS:** Open **Settings**, enter **Server URL** and **Access token**, click **Save**, then **Sync Now**.
-- **Windows:** Open **Settings → Cross-device sync**, enter **Server URL** and **Bearer token**, click **Save**, then **Sync now**.
+- **Android:** Open **Settings → Cross-device sync**, tap **Scan QR code** and point the camera at the terminal QR code (or open a `focuscore://pair?...` link), or enter **Server URL** and **Bearer token** manually, tap **Save**, then **Sync now**.
+- **macOS:** Run `fcs status` or `fcs pair --no-qr` to copy **Server URL** and **Auth token**, open **Settings**, enter **Server URL** and **Access token**, click **Save**, then **Sync Now**.
+- **Windows:** Run `fcs status` or `fcs pair --no-qr` to copy **Server URL** and **Auth token**, open **Settings → Cross-device sync**, enter **Server URL** and **Bearer token**, click **Save**, then **Sync now**.
+
+Existing installs whose `server.json` already specifies `0.0.0.0:8080` keep working unchanged; to switch an existing install to port `5123`, run `fcs install --bind 0.0.0.0:5123`.
 
 ### Network and security guidance
 
-- **Local network (LAN):** By default `fcs` binds `0.0.0.0:8080` over plain HTTP and requires a generated 256-bit Bearer token (`fcs` refuses to bind a non-loopback address with an empty token). On Windows, allow the Windows Defender Firewall prompt for Private networks if prompted.
-- **Public internet / remote access:** Do **not** port-forward raw HTTP port `8080` directly to the internet. Use [Tailscale](https://tailscale.com/) (recommended) or put `fcs` behind an HTTPS reverse proxy (Caddy, Nginx, Cloudflare Tunnel) bound to `127.0.0.1:8080`.
-- **Keep tokens out of shell history:** Read your token from `fcs status` instead of passing secrets inline in interactive shell commands.
+- **Local network (LAN):** By default `fcs` binds `0.0.0.0:5123` (falling back to a persisted free port in `49152–65535` if `5123` is busy) over plain HTTP and requires a generated 256-bit Bearer token (`fcs` refuses to bind a non-loopback address with an empty token). On Windows, allow the Windows Defender Firewall prompt for Private networks if prompted.
+- **Public internet / remote access:** Do **not** port-forward the server's raw HTTP port directly to the internet. Use [Tailscale](https://tailscale.com/) (recommended) or put `fcs` behind an HTTPS reverse proxy (Caddy, Nginx, Cloudflare Tunnel) bound to `127.0.0.1:5123`.
+- **Keep tokens out of shell history:** Read your token from `fcs status` or `fcs pair` instead of passing secrets inline in interactive shell commands. Tokens are never written to `server.log`.
 
 ## Design
 

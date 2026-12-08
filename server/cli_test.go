@@ -191,19 +191,19 @@ func TestConfigPathsAndPermissionsAndEnvOverrides(t *testing.T) {
 }
 
 func TestValidateBindAndToken(t *testing.T) {
-	if err := validateBindAndToken("0.0.0.0:8080", "", false); err == nil {
+	if err := validateBindAndToken("0.0.0.0:5123", "", false); err == nil {
 		t.Fatal("expected non-loopback bind with empty token to fail")
 	}
-	if err := validateBindAndToken(":8080", "", false); err == nil {
-		t.Fatal("expected wildcard :8080 with empty token to fail")
+	if err := validateBindAndToken(":5123", "", false); err == nil {
+		t.Fatal("expected wildcard :5123 with empty token to fail")
 	}
-	if err := validateBindAndToken("192.168.1.20:8080", "", false); err == nil {
+	if err := validateBindAndToken("192.168.1.20:5123", "", false); err == nil {
 		t.Fatal("expected LAN IP bind with empty token to fail")
 	}
-	if err := validateBindAndToken("127.0.0.1:8080", "", false); err != nil {
+	if err := validateBindAndToken("127.0.0.1:5123", "", false); err != nil {
 		t.Fatalf("loopback with empty token should be allowed: %v", err)
 	}
-	if err := validateBindAndToken("0.0.0.0:8080", "secret", false); err != nil {
+	if err := validateBindAndToken("0.0.0.0:5123", "secret", false); err != nil {
 		t.Fatalf("non-loopback with token should be allowed: %v", err)
 	}
 }
@@ -219,6 +219,9 @@ func TestInstallStatusStartRestartStopUninstallLifecycle(t *testing.T) {
 	}
 	if !strings.Contains(out, "FocusCore sync server installed and running.") {
 		t.Fatalf("unexpected install output:\n%s", out)
+	}
+	if !strings.Contains(out, "Scan to connect:") || !strings.Contains(out, "Pairing URI:  focuscore://pair?") {
+		t.Fatalf("expected QR pairing section in install output:\n%s", out)
 	}
 
 	// Ensure server stays down if test fails mid-way.
@@ -282,10 +285,18 @@ func TestInstallStatusStartRestartStopUninstallLifecycle(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("fcs status failed (%d):\n%s", code, statusOut)
 	}
-	for _, want := range []string{"running", addr, cfg.Token, paths.ConfigFile, paths.DataDir, "v0.3.10-test", "Autostart:"} {
+	for _, want := range []string{"running", addr, cfg.Token, paths.ConfigFile, paths.DataDir, "v0.3.10-test", "Autostart:", "Pair a phone: fcs pair"} {
 		if !strings.Contains(statusOut, want) {
 			t.Fatalf("fcs status output missing %q:\n%s", want, statusOut)
 		}
+	}
+	if strings.ContainsAny(statusOut, "█▀▄") {
+		t.Fatalf("fcs status should not contain QR blocks:\n%s", statusOut)
+	}
+
+	// Server log must never contain the Bearer token.
+	if logBytes, err := os.ReadFile(paths.LogFile); err == nil && strings.Contains(string(logBytes), cfg.Token) {
+		t.Fatalf("server log unexpectedly contains auth token")
 	}
 
 	pidBefore, err := readPIDFile(paths.PIDFile)
