@@ -3,40 +3,175 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
 namespace FocusCore.WinForms;
 
+internal enum ThemeRole
+{
+    BgPanel,
+    SurfacePanel,
+    PrimaryText,
+    MutedText,
+    ErrorText,
+    Hairline,
+    AccentBar,
+}
+
+internal enum RoundedPanelRole
+{
+    Surface,
+    Subtle,
+    Bg,
+}
+
+internal enum ButtonRole
+{
+    Primary,
+    Secondary,
+    Destructive,
+}
+
 /// <summary>
-/// Stone &amp; Slate v2 tokens for the WinForms client. The theme is resolved
-/// once at startup from the Windows app-mode preference; WinUI 3 and Mica are
-/// visual references only and are not dependencies.
+/// System-backed colors and native rendering helpers for the WinForms client.
+/// Uses .NET 11 SystemColorMode.System + SystemColors when aligned with the OS
+/// preference, respects SystemInformation.HighContrast and UIEffectsEnabled,
+/// and falls back cleanly on Windows 10 dark mode or live theme changes.
 /// </summary>
 internal static class FocusTheme
 {
-    private static readonly bool Dark = DetectDark();
+    public static bool IsHighContrast => SystemInformation.HighContrast;
+    public static bool IsDark { get; private set; } = ComputeIsDark();
 
-    public static Color Bg => Dark ? Hex(0x0C0D10) : Hex(0xF6F5F2);
-    public static Color Surface => Dark ? Hex(0x15171C) : Hex(0xFFFFFF);
-    public static Color SurfaceSubtle => Dark ? Hex(0x1F222A) : Hex(0xECEAE4);
-    public static Color Text => Dark ? Hex(0xF4F5F7) : Hex(0x1C1D20);
-    public static Color TextMuted => Dark ? Hex(0x989DA8) : Hex(0x6B6D76);
-    public static Color Primary => Dark ? Hex(0x8B9FD9) : Hex(0x4A5D80);
-    public static Color PrimaryContainer => Dark ? Blend(Surface, Primary, 0.18) : Hex(0xE3E7F0);
-    public static Color OnPrimary => Dark ? Hex(0x0C0F17) : Hex(0xFFFFFF);
-    public static Color OnPrimaryContainer => Dark ? Hex(0xDCE4FA) : Hex(0x222E44);
-    public static Color Outline => Dark ? Hex(0x23252B) : Hex(0xE2E0DA);
-    public static Color OutlineStrong => Dark ? Hex(0x494B50) : Hex(0xA5A39C);
-    public static Color BreakAccent => Dark ? Hex(0x5BB59C) : Hex(0x3D7A68);
-    public static Color BreakSoft => Dark ? Blend(Surface, BreakAccent, 0.14) : Hex(0xE3EFEA);
-    public static Color PauseAccent => Dark ? Hex(0xE0A952) : Hex(0xB07D2B);
-    public static Color PauseSoft => Dark ? Blend(Surface, PauseAccent, 0.14) : Hex(0xF4ECDD);
-    public static Color SuccessAccent => Dark ? Hex(0x5CB88A) : Hex(0x3B7A57);
-    public static Color SuccessSoft => Dark ? Blend(Surface, SuccessAccent, 0.14) : Hex(0xE3EFE7);
-    public static Color ErrorAccent => Dark ? Hex(0xE07878) : Hex(0xB54A44);
-    public static Color ErrorSoft => Dark ? Blend(Surface, ErrorAccent, 0.14) : Hex(0xF5E4E3);
-    public static Color MarkPaper => Hex(0xF6F5F2);
+    private static bool NativeColorsMatch =>
+        IsHighContrast || IsDark == Application.IsDarkModeEnabled;
+
+    public static void Refresh()
+    {
+        IsDark = ComputeIsDark();
+    }
+
+    public static Color Bg =>
+        NativeColorsMatch ? SystemColors.Control : (IsDark ? Hex(0x202020) : Hex(0xF0F0F0));
+
+    public static Color Surface =>
+        NativeColorsMatch ? SystemColors.Window : (IsDark ? Hex(0x323232) : Hex(0xFFFFFF));
+
+    public static Color SurfaceSubtle
+    {
+        get
+        {
+            if (IsHighContrast) return SystemColors.Control;
+            return IsDark ? Blend(Surface, Text, 0.09) : Blend(Bg, Outline, 0.22);
+        }
+    }
+
+    public static Color Text =>
+        NativeColorsMatch ? SystemColors.WindowText : (IsDark ? Hex(0xF0F0F0) : Hex(0x000000));
+
+    public static Color TextMuted =>
+        NativeColorsMatch ? SystemColors.GrayText : (IsDark ? Hex(0x9A9A9A) : Hex(0x6D6D6D));
+
+    public static Color Primary =>
+        IsHighContrast ? SystemColors.Highlight : (IsDark ? Hex(0x8B9FD9) : Hex(0x4A5D80));
+
+    public static Color LinkAccent =>
+        IsHighContrast ? SystemColors.HotTrack : Primary;
+
+    public static Color PrimaryContainer
+    {
+        get
+        {
+            if (IsHighContrast) return SystemColors.Highlight;
+            return Blend(Surface, Primary, IsDark ? 0.22 : 0.14);
+        }
+    }
+
+    public static Color OnPrimary
+    {
+        get
+        {
+            if (IsHighContrast) return SystemColors.HighlightText;
+            return IsDark ? Hex(0x0C0F17) : Color.White;
+        }
+    }
+
+    public static Color OnPrimaryContainer
+    {
+        get
+        {
+            if (IsHighContrast) return SystemColors.HighlightText;
+            return IsDark ? Hex(0xDCE4FA) : Hex(0x222E44);
+        }
+    }
+
+    public static Color Outline
+    {
+        get
+        {
+            if (IsHighContrast) return SystemColors.ControlDarkDark;
+            if (NativeColorsMatch)
+            {
+                return IsDark
+                    ? SystemColors.ControlDark
+                    : Blend(Surface, SystemColors.ControlDark, 0.45);
+            }
+            return IsDark ? Hex(0x4A4A4A) : Hex(0xD2D2D2);
+        }
+    }
+
+    public static Color OutlineStrong
+    {
+        get
+        {
+            if (IsHighContrast) return SystemColors.WindowText;
+            return NativeColorsMatch
+                ? SystemColors.ControlDarkDark
+                : (IsDark ? Hex(0x686868) : Hex(0x767676));
+        }
+    }
+
+    // Restrained status accents
+    public static Color BreakAccent =>
+        IsHighContrast ? SystemColors.HotTrack : (IsDark ? Hex(0x5BB59C) : Hex(0x3D7A68));
+
+    public static Color BreakSoft =>
+        IsHighContrast ? SystemColors.Control : Blend(Surface, BreakAccent, 0.14);
+
+    public static Color PauseAccent =>
+        IsHighContrast ? SystemColors.HotTrack : (IsDark ? Hex(0xE0A952) : Hex(0xB07D2B));
+
+    public static Color PauseSoft =>
+        IsHighContrast ? SystemColors.Control : Blend(Surface, PauseAccent, 0.14);
+
+    public static Color SuccessAccent =>
+        IsHighContrast ? SystemColors.HotTrack : (IsDark ? Hex(0x5CB88A) : Hex(0x3B7A57));
+
+    public static Color SuccessSoft =>
+        IsHighContrast ? SystemColors.Control : Blend(Surface, SuccessAccent, 0.14);
+
+    public static Color ErrorAccent =>
+        IsHighContrast ? SystemColors.WindowText : (IsDark ? Hex(0xE07878) : Hex(0xB54A44));
+
+    public static Color ErrorSoft =>
+        IsHighContrast ? SystemColors.Control : Blend(Surface, ErrorAccent, 0.14);
+
+    public static Color OnAccent
+    {
+        get
+        {
+            if (IsHighContrast) return SystemColors.HighlightText;
+            return IsDark ? Hex(0x0C0F17) : Color.White;
+        }
+    }
+
+    public static Color MarkTile =>
+        IsHighContrast ? SystemColors.Highlight : Primary;
+
+    public static Color MarkPaper =>
+        IsHighContrast ? SystemColors.HighlightText : Hex(0xF6F5F2);
 
     private static readonly string UiFamilyName = DetectUiFamily();
     private static readonly string MonoFamilyName = DetectMonoFamily();
@@ -92,30 +227,110 @@ internal static class FocusTheme
         g.DrawPath(pen, path);
     }
 
-    public static RoundedButton PrimaryButton(string text)
+    public static RoundedButton PrimaryButton(string text) =>
+        new() { Text = text, Role = ButtonRole.Primary };
+
+    public static RoundedButton SecondaryButton(string text) =>
+        new() { Text = text, Role = ButtonRole.Secondary };
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+    public static void ApplyWindowChrome(Form form)
     {
-        var button = new RoundedButton
+        if (!form.IsHandleCreated) return;
+        try
         {
-            Text = text,
-            BackColor = Primary,
-            ForeColor = OnPrimary,
-        };
-        button.FlatAppearance.MouseOverBackColor = Blend(Primary, Color.Black, 0.08);
-        button.FlatAppearance.MouseDownBackColor = Blend(Primary, Color.Black, 0.16);
-        return button;
+            int useDark = IsDark && !IsHighContrast ? 1 : 0;
+            if (DwmSetWindowAttribute(form.Handle, 20, ref useDark, sizeof(int)) != 0)
+            {
+                DwmSetWindowAttribute(form.Handle, 19, ref useDark, sizeof(int));
+            }
+        }
+        catch
+        {
+            // Ignore on Windows builds without DWM immersive dark mode support.
+        }
     }
 
-    public static RoundedButton SecondaryButton(string text)
+    public static void ApplyThemeTree(Control root)
     {
-        var button = new RoundedButton
+        if (root is Form form)
         {
-            Text = text,
-            BackColor = SurfaceSubtle,
-            ForeColor = Text,
-        };
-        button.FlatAppearance.MouseOverBackColor = Blend(SurfaceSubtle, Primary, 0.08);
-        button.FlatAppearance.MouseDownBackColor = Blend(SurfaceSubtle, Primary, 0.14);
-        return button;
+            form.BackColor = form.FormBorderStyle == FormBorderStyle.None ? Surface : Bg;
+            form.ForeColor = Text;
+            ApplyWindowChrome(form);
+        }
+
+        foreach (Control child in root.Controls)
+        {
+            ApplyControlTheme(child);
+            if (child.HasChildren)
+            {
+                ApplyThemeTree(child);
+            }
+        }
+    }
+
+    private static void ApplyControlTheme(Control control)
+    {
+        switch (control)
+        {
+            case RoundedPanel rp:
+                rp.ApplyTheme();
+                break;
+            case RoundedButton rb:
+                rb.ApplyTheme();
+                break;
+            case TextBox tb:
+                tb.BackColor = Surface;
+                tb.ForeColor = Text;
+                break;
+            case LinkLabel ll:
+                ll.LinkColor = LinkAccent;
+                ll.ActiveLinkColor = LinkAccent;
+                ll.VisitedLinkColor = LinkAccent;
+                break;
+            case CheckBox cb:
+                cb.ForeColor = cb.Checked ? TextMuted : Text;
+                break;
+            case TaskRow row:
+                row.BackColor = Surface;
+                row.Invalidate();
+                break;
+            case Chip or SegmentedControl or SyncChip or StatusDot or ProgressLine or FocusMarkControl or RingControl or ToggleSwitch:
+                control.Invalidate();
+                break;
+            default:
+                if (control.Tag is ThemeRole role)
+                {
+                    switch (role)
+                    {
+                        case ThemeRole.BgPanel:
+                            control.BackColor = Bg;
+                            break;
+                        case ThemeRole.SurfacePanel:
+                            control.BackColor = Surface;
+                            break;
+                        case ThemeRole.PrimaryText:
+                            control.ForeColor = Text;
+                            break;
+                        case ThemeRole.MutedText:
+                            control.ForeColor = TextMuted;
+                            break;
+                        case ThemeRole.ErrorText:
+                            control.ForeColor = ErrorAccent;
+                            break;
+                        case ThemeRole.Hairline:
+                            control.BackColor = Outline;
+                            break;
+                        case ThemeRole.AccentBar:
+                            control.BackColor = Primary;
+                            break;
+                    }
+                }
+                break;
+        }
     }
 
     private static string DetectUiFamily()
@@ -148,18 +363,23 @@ internal static class FocusTheme
         return FontFamily.GenericMonospace.Name;
     }
 
-    private static bool DetectDark()
+    private static bool ComputeIsDark()
     {
+        if (SystemInformation.HighContrast) return false;
         try
         {
             using var key = Registry.CurrentUser.OpenSubKey(
                 @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-            return key?.GetValue("AppsUseLightTheme") is int light && light == 0;
+            if (key?.GetValue("AppsUseLightTheme") is int light)
+            {
+                return light == 0;
+            }
         }
         catch
         {
-            return true;
+            // Fall through to .NET's dark-mode state.
         }
+        return Application.IsDarkModeEnabled;
     }
 }
 
@@ -168,14 +388,26 @@ internal static class FocusTheme
 internal class RoundedPanel : Panel
 {
     public int CornerRadius { get; set; } = 8;
-    public Color BorderColor { get; set; } = FocusTheme.Outline;
+    public Color? BorderColorOverride { get; set; }
+    public RoundedPanelRole Role { get; set; } = RoundedPanelRole.Surface;
     public bool DrawBorder { get; set; } = true;
 
     public RoundedPanel()
     {
         DoubleBuffered = true;
         ResizeRedraw = true;
-        BackColor = FocusTheme.Surface;
+        ApplyTheme();
+    }
+
+    public void ApplyTheme()
+    {
+        BackColor = Role switch
+        {
+            RoundedPanelRole.Subtle => FocusTheme.SurfaceSubtle,
+            RoundedPanelRole.Bg => FocusTheme.Bg,
+            _ => FocusTheme.Surface,
+        };
+        Invalidate();
     }
 
     protected override void OnResize(EventArgs e)
@@ -198,36 +430,99 @@ internal class RoundedPanel : Panel
         base.OnPaint(e);
         if (!DrawBorder) return;
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        Color border = BorderColorOverride ?? (FocusTheme.IsHighContrast ? FocusTheme.OutlineStrong : FocusTheme.Outline);
         FocusTheme.DrawRounded(
             e.Graphics,
             new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1)),
             CornerRadius,
-            BorderColor);
+            border);
     }
 }
 
 internal sealed class RoundedButton : Button
 {
+    private ButtonRole _role = ButtonRole.Secondary;
+    private Color? _customBack;
+    private Color? _customFore;
+
     public int CornerRadius { get; set; } = 4;
+
+    public ButtonRole Role
+    {
+        get => _role;
+        set { _role = value; ApplyTheme(); }
+    }
+
+    public Color? CustomBack
+    {
+        get => _customBack;
+        set { _customBack = value; ApplyTheme(); }
+    }
+
+    public Color? CustomFore
+    {
+        get => _customFore;
+        set { _customFore = value; ApplyTheme(); }
+    }
 
     public RoundedButton()
     {
-        FlatStyle = FlatStyle.Flat;
-        FlatAppearance.BorderSize = 0;
-        UseVisualStyleBackColor = false;
         Cursor = Cursors.Hand;
         Font = FocusTheme.Ui(9.5f);
         ResizeRedraw = true;
+        ApplyTheme();
     }
 
-    protected override void OnResize(EventArgs e)
+    public void ApplyTheme()
     {
-        base.OnResize(e);
-        if (Width <= 0 || Height <= 0) return;
-        using var path = FocusTheme.RoundedPath(new Rectangle(0, 0, Width, Height), CornerRadius);
-        var old = Region;
-        Region = new Region(path);
-        old?.Dispose();
+        bool useNativeStandard = _role == ButtonRole.Secondary &&
+            _customBack == null &&
+            (FocusTheme.IsHighContrast || FocusTheme.IsDark == Application.IsDarkModeEnabled);
+
+        if (useNativeStandard)
+        {
+            FlatStyle = FlatStyle.Standard;
+            UseVisualStyleBackColor = true;
+            BackColor = default;
+            ForeColor = _customFore ?? FocusTheme.Text;
+            FlatAppearance.BorderSize = 0;
+        }
+        else if (_role == ButtonRole.Secondary)
+        {
+            FlatStyle = FlatStyle.Flat;
+            UseVisualStyleBackColor = false;
+            BackColor = _customBack ?? FocusTheme.SurfaceSubtle;
+            ForeColor = _customFore ?? FocusTheme.Text;
+            FlatAppearance.BorderSize = 1;
+            FlatAppearance.BorderColor = FocusTheme.Outline;
+            FlatAppearance.MouseOverBackColor = FocusTheme.Blend(BackColor, FocusTheme.Primary, 0.08);
+            FlatAppearance.MouseDownBackColor = FocusTheme.Blend(BackColor, FocusTheme.Primary, 0.14);
+        }
+        else if (_role == ButtonRole.Destructive)
+        {
+            FlatStyle = FlatStyle.Flat;
+            UseVisualStyleBackColor = false;
+            BackColor = FocusTheme.SurfaceSubtle;
+            ForeColor = FocusTheme.ErrorAccent;
+            FlatAppearance.BorderSize = 1;
+            FlatAppearance.BorderColor = FocusTheme.Outline;
+            FlatAppearance.MouseOverBackColor = FocusTheme.Blend(BackColor, FocusTheme.ErrorAccent, 0.10);
+            FlatAppearance.MouseDownBackColor = FocusTheme.Blend(BackColor, FocusTheme.ErrorAccent, 0.18);
+        }
+        else
+        {
+            Color fill = _customBack ?? FocusTheme.Primary;
+            Color ink = _customFore ?? FocusTheme.OnPrimary;
+            FlatStyle = FlatStyle.Flat;
+            UseVisualStyleBackColor = false;
+            BackColor = fill;
+            ForeColor = ink;
+            FlatAppearance.BorderSize = FocusTheme.IsHighContrast ? 1 : 0;
+            FlatAppearance.BorderColor = FocusTheme.OutlineStrong;
+            FlatAppearance.MouseOverBackColor = FocusTheme.Blend(fill, Color.Black, 0.08);
+            FlatAppearance.MouseDownBackColor = FocusTheme.Blend(fill, Color.Black, 0.16);
+        }
+        Invalidate();
     }
 }
 
@@ -239,10 +534,10 @@ internal sealed class Chip : Control
 
     public bool Selected { get; set; }
     public bool FillWhenUnselected { get; set; } = true;
-    public Color SelectedBack { get; set; } = FocusTheme.PrimaryContainer;
-    public Color SelectedFore { get; set; } = FocusTheme.OnPrimaryContainer;
-    public Color IdleBack { get; set; } = FocusTheme.SurfaceSubtle;
-    public Color IdleFore { get; set; } = FocusTheme.TextMuted;
+    public Color? SelectedBack { get; set; }
+    public Color? SelectedFore { get; set; }
+    public Color? IdleBack { get; set; }
+    public Color? IdleFore { get; set; }
     public int CornerRadius { get; set; } = 5;
 
     public Chip()
@@ -266,27 +561,34 @@ internal sealed class Chip : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        Color selBack = SelectedBack ?? FocusTheme.PrimaryContainer;
+        Color selFore = SelectedFore ?? FocusTheme.OnPrimaryContainer;
+        Color idleBack = IdleBack ?? FocusTheme.SurfaceSubtle;
+        Color idleFore = IdleFore ?? (FocusTheme.IsHighContrast ? FocusTheme.Text : FocusTheme.TextMuted);
+
         Color back;
         Color fore;
         if (!Enabled)
         {
-            back = Selected ? FocusTheme.Blend(SelectedBack, FocusTheme.Bg, 0.45) : Color.Transparent;
+            back = Selected ? FocusTheme.Blend(selBack, FocusTheme.Bg, 0.45) : Color.Transparent;
             fore = FocusTheme.TextMuted;
         }
         else if (Selected)
         {
-            back = SelectedBack;
-            fore = SelectedFore;
+            back = selBack;
+            fore = selFore;
         }
         else if (_hover)
         {
-            back = FocusTheme.Blend(IdleBack, FocusTheme.Primary, 0.10);
-            fore = FocusTheme.Text;
+            back = FocusTheme.IsHighContrast
+                ? SystemColors.Highlight
+                : FocusTheme.Blend(idleBack, FocusTheme.Primary, 0.10);
+            fore = FocusTheme.IsHighContrast ? SystemColors.HighlightText : FocusTheme.Text;
         }
         else
         {
-            back = FillWhenUnselected ? IdleBack : Color.Transparent;
-            fore = IdleFore;
+            back = FillWhenUnselected ? idleBack : Color.Transparent;
+            fore = idleFore;
         }
 
         if (back.A > 0)
@@ -300,7 +602,16 @@ internal sealed class Chip : Control
                 new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1)),
                 CornerRadius,
                 FocusTheme.Primary,
-                1.2f);
+                1.4f);
+        }
+        else if (FocusTheme.IsHighContrast && (FillWhenUnselected || Selected))
+        {
+            FocusTheme.DrawRounded(
+                e.Graphics,
+                new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1)),
+                CornerRadius,
+                FocusTheme.OutlineStrong,
+                1f);
         }
         TextRenderer.DrawText(
             e.Graphics,
@@ -390,23 +701,46 @@ internal sealed class SegmentedControl : Control
     {
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        FocusTheme.FillRounded(g, new Rectangle(0, 0, Width, Height), 6, FocusTheme.SurfaceSubtle);
-        if (Focused)
-        {
-            FocusTheme.DrawRounded(g, new Rectangle(0, 0, Width - 1, Height - 1), 6, FocusTheme.Primary, 1f);
-        }
+        Color track = FocusTheme.IsHighContrast
+            ? SystemColors.Control
+            : FocusTheme.Blend(FocusTheme.Bg, FocusTheme.Outline, 0.32);
+        FocusTheme.FillRounded(g, new Rectangle(0, 0, Width, Height), 6, track);
+        FocusTheme.DrawRounded(
+            g,
+            new Rectangle(0, 0, Width - 1, Height - 1),
+            6,
+            Focused ? FocusTheme.Primary : FocusTheme.Outline,
+            Focused ? 1.2f : 1f);
         if (_items.Length == 0) return;
 
         int innerWidth = Width - 4;
         int itemWidth = Math.Max(1, innerWidth / _items.Length);
         int selected = Math.Clamp(SelectedIndex, 0, _items.Length - 1);
         var thumb = new Rectangle(2 + selected * itemWidth, 2, itemWidth, Height - 4);
-        FocusTheme.FillRounded(g, thumb, 4, FocusTheme.Surface);
+        Color thumbBack = FocusTheme.IsHighContrast ? SystemColors.Highlight : FocusTheme.Surface;
+        FocusTheme.FillRounded(g, thumb, 4, thumbBack);
+        if (FocusTheme.IsDark || FocusTheme.IsHighContrast)
+        {
+            FocusTheme.DrawRounded(
+                g,
+                new Rectangle(thumb.X, thumb.Y, Math.Max(1, thumb.Width - 1), Math.Max(1, thumb.Height - 1)),
+                4,
+                FocusTheme.Outline,
+                1f);
+        }
 
         for (int i = 0; i < _items.Length; i++)
         {
             var rect = new Rectangle(2 + i * itemWidth, 2, itemWidth, Height - 4);
-            var color = i == selected ? FocusTheme.Text : FocusTheme.TextMuted;
+            Color color;
+            if (i == selected)
+            {
+                color = FocusTheme.IsHighContrast ? SystemColors.HighlightText : FocusTheme.Text;
+            }
+            else
+            {
+                color = FocusTheme.IsHighContrast ? FocusTheme.Text : FocusTheme.TextMuted;
+            }
             TextRenderer.DrawText(
                 g,
                 _items[i],
@@ -460,7 +794,7 @@ internal sealed class SegmentedControl : Control
 internal sealed class SyncChip : Control
 {
     private string _label = "Local only";
-    private Color _dotColor = FocusTheme.TextMuted;
+    private Color? _dotColor;
 
     public string Label
     {
@@ -470,7 +804,7 @@ internal sealed class SyncChip : Control
 
     public Color DotColor
     {
-        get => _dotColor;
+        get => _dotColor ?? FocusTheme.TextMuted;
         set { _dotColor = value; Invalidate(); }
     }
 
@@ -497,11 +831,16 @@ internal sealed class SyncChip : Control
     {
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         FocusTheme.FillRounded(e.Graphics, new Rectangle(0, 0, Width, Height), 6, FocusTheme.SurfaceSubtle);
-        if (Focused)
+        if (Focused || FocusTheme.IsHighContrast)
         {
-            FocusTheme.DrawRounded(e.Graphics, new Rectangle(0, 0, Width - 1, Height - 1), 6, FocusTheme.Primary, 1f);
+            FocusTheme.DrawRounded(
+                e.Graphics,
+                new Rectangle(0, 0, Width - 1, Height - 1),
+                6,
+                Focused ? FocusTheme.Primary : FocusTheme.OutlineStrong,
+                Focused ? 1.2f : 1f);
         }
-        using (var brush = new SolidBrush(_dotColor))
+        using (var brush = new SolidBrush(DotColor))
         {
             e.Graphics.FillEllipse(brush, 8, Height / 2 - 3, 6, 6);
         }
@@ -510,7 +849,7 @@ internal sealed class SyncChip : Control
             _label,
             Font,
             new Rectangle(19, 0, Width - 23, Height),
-            FocusTheme.TextMuted,
+            FocusTheme.IsHighContrast ? FocusTheme.Text : FocusTheme.TextMuted,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
     }
 
@@ -542,11 +881,11 @@ internal sealed class StatusDot : Control
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 65 };
     private readonly Stopwatch _watch = Stopwatch.StartNew();
     private bool _breathing;
-    private Color _dotColor = FocusTheme.Primary;
+    private Color? _dotColor;
 
     public Color DotColor
     {
-        get => _dotColor;
+        get => _dotColor ?? FocusTheme.Primary;
         set { _dotColor = value; Invalidate(); }
     }
 
@@ -589,7 +928,7 @@ internal sealed class StatusDot : Control
     {
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         double opacity = 1.0;
-        if (_breathing)
+        if (_breathing && SystemInformation.UIEffectsEnabled)
         {
             double phase = (_watch.Elapsed.TotalSeconds % 2.6) / 2.6;
             opacity = 0.40 + 0.55 * (0.5 + 0.5 * Math.Cos(2 * Math.PI * phase));
@@ -637,8 +976,8 @@ internal sealed class ProgressLine : Control
         }
     }
 
-    public Color FillColor { get; set; } = FocusTheme.Primary;
-    public Color TrackColor { get; set; } = FocusTheme.SurfaceSubtle;
+    public Color? FillColor { get; set; }
+    public Color? TrackColor { get; set; }
 
     public ProgressLine()
     {
@@ -670,11 +1009,13 @@ internal sealed class ProgressLine : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        FocusTheme.FillRounded(e.Graphics, new Rectangle(0, 0, Width, Height), 2, TrackColor);
+        Color track = TrackColor ?? FocusTheme.SurfaceSubtle;
+        Color fill = FillColor ?? FocusTheme.Primary;
+        FocusTheme.FillRounded(e.Graphics, new Rectangle(0, 0, Width, Height), 2, track);
         int fillWidth = (int)Math.Round(Width * _displayFraction);
         if (fillWidth <= 0) return;
         fillWidth = Math.Max(Math.Min(Height, Width), fillWidth);
-        FocusTheme.FillRounded(e.Graphics, new Rectangle(0, 0, fillWidth, Height), 2, FillColor);
+        FocusTheme.FillRounded(e.Graphics, new Rectangle(0, 0, fillWidth, Height), 2, fill);
     }
 
     protected override void Dispose(bool disposing)
@@ -707,7 +1048,7 @@ internal sealed class FocusMarkControl : Control
     {
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        FocusTheme.FillRounded(g, ClientRectangle, 7, FocusTheme.Primary);
+        FocusTheme.FillRounded(g, ClientRectangle, 7, FocusTheme.MarkTile);
 
         float inset = Width * 0.24f;
         var ring = new RectangleF(inset, inset, Width - inset * 2, Height - inset * 2);
@@ -752,7 +1093,7 @@ internal sealed class RingControl : Control
         }
     }
 
-    public Color Accent { get; set; } = FocusTheme.PauseAccent;
+    public Color? Accent { get; set; }
 
     public RingControl()
     {
@@ -792,7 +1133,7 @@ internal sealed class RingControl : Control
         {
             g.DrawEllipse(track, rect);
         }
-        using (var pen = new Pen(Accent, stroke))
+        using (var pen = new Pen(Accent ?? FocusTheme.PauseAccent, stroke))
         {
             pen.StartCap = LineCap.Round;
             pen.EndCap = LineCap.Round;
@@ -883,17 +1224,28 @@ internal sealed class ToggleSwitch : Control
     {
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        Color track = FocusTheme.Blend(FocusTheme.OutlineStrong, FocusTheme.Primary, _knobProgress);
+        double progress = SystemInformation.UIEffectsEnabled ? _knobProgress : (_checked ? 1.0 : 0.0);
+        Color track = FocusTheme.IsHighContrast
+            ? (_checked ? SystemColors.Highlight : SystemColors.Control)
+            : FocusTheme.Blend(FocusTheme.OutlineStrong, FocusTheme.Primary, progress);
         FocusTheme.FillRounded(g, new Rectangle(0, 0, Width, Height), Height / 2, track);
-        if (Focused)
+        if (Focused || FocusTheme.IsHighContrast)
         {
-            FocusTheme.DrawRounded(g, new Rectangle(0, 0, Width - 1, Height - 1), Height / 2, FocusTheme.Primary, 1.2f);
+            FocusTheme.DrawRounded(
+                g,
+                new Rectangle(0, 0, Width - 1, Height - 1),
+                Height / 2,
+                Focused ? FocusTheme.Primary : FocusTheme.OutlineStrong,
+                Focused ? 1.4f : 1f);
         }
         int knob = Height - 6;
         int minX = 3;
         int maxX = Width - knob - 3;
-        float x = (float)(minX + (maxX - minX) * _knobProgress);
-        using var brush = new SolidBrush(_checked ? FocusTheme.OnPrimary : FocusTheme.Surface);
+        float x = (float)(minX + (maxX - minX) * progress);
+        Color knobColor = FocusTheme.IsHighContrast
+            ? (_checked ? SystemColors.HighlightText : SystemColors.WindowText)
+            : (_checked ? FocusTheme.OnPrimary : FocusTheme.Surface);
+        using var brush = new SolidBrush(knobColor);
         g.FillEllipse(brush, x, 3, knob, knob);
     }
 

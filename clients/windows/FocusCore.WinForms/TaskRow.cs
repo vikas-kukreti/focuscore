@@ -154,13 +154,20 @@ internal sealed class TaskRow : Control
         }
 
         Color background;
-        if (IsActive)
+        bool activeHighContrast = FocusTheme.IsHighContrast && IsActive;
+        if (activeHighContrast)
+        {
+            background = SystemColors.Highlight;
+        }
+        else if (IsActive)
         {
             background = FocusTheme.PrimaryContainer;
         }
         else if (IsSelected)
         {
-            background = FocusTheme.Blend(FocusTheme.Surface, FocusTheme.PrimaryContainer, 0.55);
+            background = FocusTheme.IsHighContrast
+                ? SystemColors.Control
+                : FocusTheme.Blend(FocusTheme.Surface, FocusTheme.PrimaryContainer, 0.55);
         }
         else if (_hover)
         {
@@ -175,31 +182,36 @@ internal sealed class TaskRow : Control
             g.FillRectangle(brush, ClientRectangle);
         }
 
+        Color primaryInk = activeHighContrast ? SystemColors.HighlightText : FocusTheme.Text;
+        Color mutedInk = activeHighContrast ? SystemColors.HighlightText : FocusTheme.TextMuted;
+        Color checkStroke = activeHighContrast ? SystemColors.HighlightText : FocusTheme.Primary;
+        Color checkTick = activeHighContrast ? SystemColors.Highlight : FocusTheme.OnPrimary;
+
         if (IsActive || IsSelected)
         {
             FocusTheme.FillRounded(
                 g,
                 new Rectangle(0, (Height - 26) / 2, 3, 26),
                 2,
-                IsActive ? FocusTheme.Primary : FocusTheme.OutlineStrong);
+                activeHighContrast ? SystemColors.HighlightText : (IsActive ? FocusTheme.Primary : FocusTheme.OutlineStrong));
         }
 
         var check = CheckRect;
         if (_checkProgress > 0.05f)
         {
             int fillAlpha = (int)Math.Clamp(255 * _checkProgress, 0, 255);
-            FocusTheme.FillRounded(g, check, 3, Color.FromArgb(fillAlpha, FocusTheme.Primary));
+            FocusTheme.FillRounded(g, check, 3, Color.FromArgb(fillAlpha, checkStroke));
         }
         FocusTheme.DrawRounded(
             g,
             check,
             3,
-            Task.Done ? FocusTheme.Primary : FocusTheme.OutlineStrong,
+            Task.Done ? checkStroke : (activeHighContrast ? SystemColors.HighlightText : FocusTheme.OutlineStrong),
             1.2f);
 
         if (_checkProgress > 0.08f)
         {
-            using var pen = new Pen(FocusTheme.OnPrimary, 1.7f)
+            using var pen = new Pen(checkTick, 1.7f)
             {
                 StartCap = LineCap.Round,
                 EndCap = LineCap.Round,
@@ -232,7 +244,7 @@ internal sealed class TaskRow : Control
             Task.Title,
             Task.Done ? _titleDoneFont : _titleFont,
             titleRect,
-            Task.Done ? FocusTheme.TextMuted : FocusTheme.Text,
+            Task.Done ? mutedInk : primaryInk,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter |
             TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
 
@@ -245,7 +257,7 @@ internal sealed class TaskRow : Control
                 meta,
                 _metaFont,
                 metaRect,
-                FocusTheme.TextMuted,
+                mutedInk,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter |
                 TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
         }
@@ -258,7 +270,11 @@ internal sealed class TaskRow : Control
                 ? FocusTheme.Blend(FocusTheme.SurfaceSubtle, FocusTheme.Primary, 0.14)
                 : FocusTheme.SurfaceSubtle;
             FocusTheme.FillRounded(g, editRect, 5, Color.FromArgb(alpha, editBg));
-            using (var dotBrush = new SolidBrush(Color.FromArgb(alpha, FocusTheme.TextMuted)))
+            if (FocusTheme.IsHighContrast)
+            {
+                FocusTheme.DrawRounded(g, editRect, 5, Color.FromArgb(alpha, FocusTheme.OutlineStrong), 1f);
+            }
+            using (var dotBrush = new SolidBrush(Color.FromArgb(alpha, FocusTheme.IsHighContrast ? FocusTheme.Text : FocusTheme.TextMuted)))
             {
                 float cy = editRect.Top + editRect.Height / 2f;
                 float cx = editRect.Left + editRect.Width / 2f;
@@ -274,7 +290,8 @@ internal sealed class TaskRow : Control
                     ? FocusTheme.Blend(FocusTheme.PrimaryContainer, FocusTheme.Primary, 0.18)
                     : FocusTheme.PrimaryContainer;
                 FocusTheme.FillRounded(g, play, 5, Color.FromArgb(alpha, playBg));
-                using var brush = new SolidBrush(Color.FromArgb(alpha, FocusTheme.Primary));
+                Color playGlyph = FocusTheme.IsHighContrast ? SystemColors.HighlightText : FocusTheme.Primary;
+                using var brush = new SolidBrush(Color.FromArgb(alpha, playGlyph));
                 float cx = play.Left + play.Width / 2f + 1f;
                 float cy = play.Top + play.Height / 2f;
                 g.FillPolygon(brush, new[]
@@ -286,7 +303,7 @@ internal sealed class TaskRow : Control
             }
         }
 
-        using (var hairline = new Pen(FocusTheme.Outline, 1f))
+        using (var hairline = new Pen(activeHighContrast ? SystemColors.HighlightText : FocusTheme.Outline, 1f))
         {
             g.DrawLine(hairline, 38, Height - 1, Width - 12, Height - 1);
         }
@@ -297,8 +314,8 @@ internal sealed class TaskRow : Control
                 g,
                 new Rectangle(1, 1, Math.Max(1, Width - 3), Math.Max(1, Height - 3)),
                 6,
-                FocusTheme.Primary,
-                1f);
+                activeHighContrast ? SystemColors.HighlightText : FocusTheme.Primary,
+                1.2f);
         }
     }
 

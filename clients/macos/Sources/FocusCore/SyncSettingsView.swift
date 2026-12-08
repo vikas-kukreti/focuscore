@@ -53,7 +53,6 @@ struct SyncSettingsView: View {
                 }
             }
             .toggleStyle(.switch)
-            .tint(FocusTheme.primary)
             .onChange(of: launchAtLogin) { enabled in
                 do {
                     try LaunchAgent.setEnabled(enabled)
@@ -75,7 +74,7 @@ struct SyncSettingsView: View {
                     .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(FocusTheme.textMuted)
                 TextField("https://focus.example.com", text: $url)
-                    .focusField()
+                    .textFieldStyle(.roundedBorder)
                 if !urlValid {
                     Label("URL must start with http:// or https://", systemImage: "exclamationmark.triangle.fill")
                         .font(.system(size: 10.5))
@@ -88,7 +87,7 @@ struct SyncSettingsView: View {
                     .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(FocusTheme.textMuted)
                 SecureField("Paste your token", text: $token)
-                    .focusField()
+                    .textFieldStyle(.roundedBorder)
             }
 
             HStack(spacing: 6) {
@@ -115,7 +114,7 @@ struct SyncSettingsView: View {
 
             HStack(spacing: 8) {
                 Button("Close") { dismiss() }
-                    .buttonStyle(FocusSecondaryButtonStyle())
+                    .buttonStyle(.bordered)
                     .keyboardShortcut(.cancelAction)
                 Spacer()
                 if service.isSyncConfigured || !trimmedURL.isEmpty || !trimmedToken.isEmpty {
@@ -126,20 +125,19 @@ struct SyncSettingsView: View {
                         message = "Disconnected. Everything stays local."
                         messageIsError = false
                     }
-                    .buttonStyle(FocusSecondaryButtonStyle())
+                    .buttonStyle(.bordered)
                 }
                 Button("Sync Now") { runSync() }
-                    .buttonStyle(FocusSecondaryButtonStyle())
+                    .buttonStyle(.bordered)
                     .disabled(!canSync)
                 Button("Save") { save(andSync: false) }
-                    .buttonStyle(FocusPrimaryButtonStyle())
+                    .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
                     .disabled(!urlValid)
             }
         }
         .padding(20)
         .frame(width: 420)
-        .background(FocusTheme.bg)
         .onAppear {
             url = service.serverURL
             token = service.token

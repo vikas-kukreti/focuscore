@@ -1,6 +1,6 @@
 # FocusCore — Design Brief
 
-**Revision:** 2 · **Version:** 0.3.8 · **Design direction:** Stone & Slate (v2) · **Updated:** 2026-12-07
+**Revision:** 2 · **Version:** 0.3.9 · **Design direction:** Native OS surfaces & materials (Stone & Slate fallback) · **Updated:** 2026-12-08
 
 This document is the source of truth for product context, feature scope, platform
 differences, and visual direction. Share it with a design tool or designer as-is.
@@ -12,8 +12,9 @@ shipped 0.3.5 app differ, this brief states the target direction explicitly.
 
 > **Direction in one line.** One calm vertical rhythm on every platform:
 > header → hero focus card → inline quick-add → `Today | All` → hairline task
-> list → honest footer. Warm stone paper in light mode, crisp obsidian in dark
-> mode, one desaturated slate-blue accent, no neon.
+> list → honest footer. Each client inherits its host platform's native
+> background, material, and control styling (with Stone & Slate as the calm
+> fallback), paired with one restrained accent and status tokens, no neon.
 
 ---
 
@@ -59,8 +60,12 @@ keeps one timer — and one break — in sync across your phone, laptop, and des
 
 ### What v2 changes from the 0.3.5 layout
 
-- **New palette.** Stone & Slate replaces the indigo accent. Warm paper light
-  mode, crisp obsidian dark mode, desaturated slate-blue primary.
+- **Native surfaces first, Stone & Slate as fallback.** Each client inherits
+  the host OS's own background, material, and semantic control colors — macOS
+  popover/sheet material and AppKit semantic colors (`.controlAccentColor`),
+  Windows `SystemColors` and .NET 11 `SystemColorMode.System` dark mode, and
+  Android 12+ Material 3 dynamic color — falling back to Stone & Slate where
+  dynamic/system dark themes are unavailable.
 - **Unified layout.** All three platforms use the same vertical stack; the
   quick-add moves above the task list and the sync state moves into a quiet
   footer.
@@ -425,17 +430,43 @@ Design these explicitly; they are part of the product, not afterthoughts.
 
 ### 9.1 Mood
 
-Quiet instrument, not a productivity dashboard. Warm alabaster paper in light
-mode, crisp obsidian in dark mode, one desaturated slate-blue accent, generous
-breathing room, and tabular numerals for time. The celebration is the one moment
+Quiet instrument, not a productivity dashboard. Inherit the host OS's native
+materials and semantic surfaces — translucent menu-bar popover material on
+macOS, `SystemColors` light/dark/high-contrast surfaces on Windows, and
+Material 3 dynamic color on Android — with Stone & Slate as the calm fallback.
+Pair generous breathing room and tabular numerals for time with one restrained
+primary accent and clear status accents. The celebration is the one moment
 allowed to be loud — a single elevated card with a human quote.
 
-Avoid: neon gradients, glassmorphism, dense charts, mascots, streaks, confetti
-storms, stock photography, and saturated “AI purple.”
+Avoid: neon gradients, heavy glassmorphism, dense charts, mascots, streaks,
+confetti storms, stock photography, and saturated “AI purple.”
 
 ### 9.2 Color tokens
 
-**Light — Warm Stone & Slate**
+**Base surfaces and text** inherit from the platform:
+
+- **macOS:** Popover and sheet backgrounds are left uncolored so system
+  material shows through; cards use `.thinMaterial` (or `.controlBackgroundColor`
+  under Increase Contrast) and `.regularMaterial` for the floating celebration
+  panel; text, lines, and primary accent map to `.labelColor`,
+  `.secondaryLabelColor`, `.separatorColor`, `.tertiaryLabelColor`, and
+  `.controlAccentColor`.
+- **Windows (WinForms):** Window, card, input, text, and line tokens map to
+  `SystemColors` (`Control`, `Window`, `ControlLight`, `WindowText`,
+  `GrayText`, `ControlDark`, `ControlDarkDark`, `Highlight`/`HotTrack` in High
+  Contrast), backed by `Application.SetColorMode(SystemColorMode.System)` on
+  .NET 11 (plus `AppsUseLightTheme` registry detection and DWM dark title bar
+  for Windows 10 / live switches), keeping the restrained slate primary in
+  standard themes.
+- **Android:** Material 3 dynamic color (`dynamicLightColorScheme` /
+  `dynamicDarkColorScheme` on Android 12+) supplies `background`,
+  `surfaceContainer*`, `onSurface*`, `outline*`, and `primary*` roles.
+
+The **Stone & Slate** tokens below serve as the **fallback palette** (Android
+7–11 and static reference kits) and define the **status accent tokens** shared
+across platforms:
+
+**Light — Warm Stone & Slate (fallback & status accents)**
 
 | Token | Value | Use |
 |---|---|---|
@@ -459,7 +490,7 @@ storms, stock photography, and saturated “AI purple.”
 | `errorAccent` | `#B54A44` | Sync error, destructive confirm |
 | `errorSoft` | `#F5E4E3` | Error tint |
 
-**Dark — Crisp Obsidian**
+**Dark — Crisp Obsidian (fallback & status accents)**
 
 | Token | Value | Use |
 |---|---|---|
@@ -646,7 +677,8 @@ Do not design these; they are out of scope for 0.3.x:
 For each platform, produce:
 
 1. **High-fidelity screens** for every surface in section 7.
-2. **Light and dark** variants using the Stone & Slate tokens.
+2. **Light and dark** variants using native system surfaces/materials and the
+   Stone & Slate fallback/status tokens.
 3. **State sheet** covering: ready, get-ready, running, paused, break, break
    paused, breaks-off, empty `Today`, empty `All`, sync off, sync error, long
    title, selected/hovered row, repeating-task toast.
@@ -677,10 +709,11 @@ For each platform, produce:
 > Design a native, local-first productivity app called **FocusCore** with the
 > tagline “One thing at a time.” It combines a task list, a daily timebox
 > planner, and a task-linked Pomodoro timer. The mood is a quiet instrument:
-> warm alabaster `#F6F5F2` in light mode, crisp obsidian `#0C0D10` in dark mode,
-> a desaturated slate-blue accent (`#4A5D80` light / `#8B9FD9` dark), 1 px
-> hairlines, flat cards, generous spacing, and large tabular monospaced time
-> numerals. No neon, no gradients, no glassmorphism, no mascots, no confetti.
+> inherit native OS materials and semantic system colors as the base (with warm
+> alabaster `#F6F5F2` light / crisp obsidian `#0C0D10` dark and slate-blue
+> `#4A5D80` / `#8B9FD9` as the calm fallback), 1 px hairlines, flat cards,
+> generous spacing, and large tabular monospaced time numerals. No neon, no
+> gradients, no heavy glassmorphism, no mascots, no confetti.
 >
 > Use **one vertical rhythm on every platform**: header → hero focus card →
 > inline quick-add → `Today | All` segmented control → hairline task list →

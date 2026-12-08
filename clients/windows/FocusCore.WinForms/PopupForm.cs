@@ -1,6 +1,7 @@
 using System;
 using System.Drawing;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 namespace FocusCore.WinForms;
 
@@ -10,17 +11,15 @@ namespace FocusCore.WinForms;
 /// </summary>
 internal sealed class CelebrationForm : Form
 {
-    private readonly Color _accent;
+    private readonly CelebrationKind _kind;
+    private readonly Label _eyebrow;
+    private readonly RoundedButton _action;
     private readonly System.Windows.Forms.Timer _fade = new() { Interval = 16 };
 
     public CelebrationForm(CelebrationKind kind, string subtitle, string quote)
     {
-        _accent = kind switch
-        {
-            CelebrationKind.BreakStarted => FocusTheme.BreakAccent,
-            CelebrationKind.BreakEnded => FocusTheme.SuccessAccent,
-            _ => FocusTheme.PauseAccent,
-        };
+        _kind = kind;
+        Color accent = Accent();
 
         Text = TitleFor(kind);
         ClientSize = new Size(560, 320);
@@ -57,16 +56,16 @@ internal sealed class CelebrationForm : Form
         };
         Controls.Add(mark);
 
-        var eyebrow = new Label
+        _eyebrow = new Label
         {
             Text = TitleFor(kind).ToUpperInvariant(),
             Location = new Point(70, 36),
             Size = new Size(440, 16),
             Font = FocusTheme.Ui(8.5f, FontStyle.Bold),
-            ForeColor = _accent,
+            ForeColor = accent,
             BackColor = Color.Transparent,
         };
-        Controls.Add(eyebrow);
+        Controls.Add(_eyebrow);
 
         var title = new Label
         {
@@ -76,6 +75,7 @@ internal sealed class CelebrationForm : Form
             Font = FocusTheme.Ui(20f, FontStyle.Bold),
             ForeColor = FocusTheme.Text,
             BackColor = Color.Transparent,
+            Tag = ThemeRole.PrimaryText,
         };
         Controls.Add(title);
 
@@ -88,6 +88,7 @@ internal sealed class CelebrationForm : Form
             ForeColor = FocusTheme.TextMuted,
             BackColor = Color.Transparent,
             AutoEllipsis = true,
+            Tag = ThemeRole.MutedText,
         };
         Controls.Add(sub);
 
@@ -96,6 +97,7 @@ internal sealed class CelebrationForm : Form
             Location = new Point(32, 142),
             Size = new Size(496, 1),
             BackColor = FocusTheme.Outline,
+            Tag = ThemeRole.Hairline,
         };
         Controls.Add(rule);
 
@@ -108,22 +110,23 @@ internal sealed class CelebrationForm : Form
             ForeColor = FocusTheme.Text,
             BackColor = Color.Transparent,
             TextAlign = ContentAlignment.MiddleCenter,
+            Tag = ThemeRole.PrimaryText,
         };
         Controls.Add(quoteLabel);
 
-        var action = new RoundedButton
+        _action = new RoundedButton
         {
             Text = kind == CelebrationKind.BreakStarted ? "Start break" : "Got it",
             Location = new Point(205, 252),
             Size = new Size(150, 36),
-            BackColor = _accent,
-            ForeColor = Color.White,
+            Role = ButtonRole.Primary,
+            CustomBack = FocusTheme.IsHighContrast ? SystemColors.Highlight : accent,
+            CustomFore = FocusTheme.OnAccent,
             Font = FocusTheme.Ui(10f, FontStyle.Bold),
         };
-        action.FlatAppearance.MouseOverBackColor = FocusTheme.Blend(_accent, Color.Black, 0.08);
-        action.Click += (_, _) => Close();
-        Controls.Add(action);
-        AcceptButton = action;
+        _action.Click += (_, _) => Close();
+        Controls.Add(_action);
+        AcceptButton = _action;
 
         KeyDown += (_, e) =>
         {
@@ -133,7 +136,17 @@ internal sealed class CelebrationForm : Form
                 Close();
             }
         };
+
+        SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
+        ApplyTheme();
     }
+
+    private Color Accent() => _kind switch
+    {
+        CelebrationKind.BreakStarted => FocusTheme.BreakAccent,
+        CelebrationKind.BreakEnded => FocusTheme.SuccessAccent,
+        _ => FocusTheme.PauseAccent,
+    };
 
     private static string TitleFor(CelebrationKind kind) => kind switch
     {
@@ -141,6 +154,29 @@ internal sealed class CelebrationForm : Form
         CelebrationKind.BreakEnded => "Break complete",
         _ => "Session complete",
     };
+
+    private void OnUserPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e)
+    {
+        if (IsDisposed) return;
+        BeginInvoke(ApplyTheme);
+    }
+
+    protected override void OnSystemColorsChanged(EventArgs e)
+    {
+        base.OnSystemColorsChanged(e);
+        ApplyTheme();
+    }
+
+    private void ApplyTheme()
+    {
+        FocusTheme.Refresh();
+        Color accent = Accent();
+        _eyebrow.ForeColor = accent;
+        _action.CustomBack = FocusTheme.IsHighContrast ? SystemColors.Highlight : accent;
+        _action.CustomFore = FocusTheme.OnAccent;
+        FocusTheme.ApplyThemeTree(this);
+        Invalidate();
+    }
 
     protected override void OnResize(EventArgs e)
     {
@@ -165,18 +201,19 @@ internal sealed class CelebrationForm : Form
             e.Graphics,
             new Rectangle(0, 0, Width - 1, Height - 1),
             12,
-            FocusTheme.Outline);
+            FocusTheme.IsHighContrast ? FocusTheme.OutlineStrong : FocusTheme.Outline);
         FocusTheme.FillRounded(
             e.Graphics,
             new Rectangle(32, 0, Width - 64, 4),
             2,
-            _accent);
+            Accent());
     }
 
     protected override void Dispose(bool disposing)
     {
         if (disposing)
         {
+            SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
             _fade.Stop();
             _fade.Dispose();
         }
@@ -191,6 +228,7 @@ internal sealed class CelebrationForm : Form
 internal sealed class GetReadyForm : Form
 {
     private readonly RingControl _ring = new();
+    private readonly Label _eyebrow;
     private readonly System.Windows.Forms.Timer _fade = new() { Interval = 16 };
 
     public event Action? CancelRequested;
@@ -227,10 +265,9 @@ internal sealed class GetReadyForm : Form
 
         _ring.Location = new Point(32, 48);
         _ring.Size = new Size(54, 54);
-        _ring.Accent = FocusTheme.PauseAccent;
         Controls.Add(_ring);
 
-        var eyebrow = new Label
+        _eyebrow = new Label
         {
             Text = "GET READY",
             Location = new Point(104, 42),
@@ -239,7 +276,7 @@ internal sealed class GetReadyForm : Form
             ForeColor = FocusTheme.PauseAccent,
             BackColor = Color.Transparent,
         };
-        Controls.Add(eyebrow);
+        Controls.Add(_eyebrow);
 
         var headline = new Label
         {
@@ -249,6 +286,7 @@ internal sealed class GetReadyForm : Form
             Font = FocusTheme.Ui(13f, FontStyle.Bold),
             ForeColor = FocusTheme.Text,
             BackColor = Color.Transparent,
+            Tag = ThemeRole.PrimaryText,
         };
         Controls.Add(headline);
 
@@ -260,6 +298,7 @@ internal sealed class GetReadyForm : Form
             Font = FocusTheme.Ui(9.5f),
             ForeColor = FocusTheme.TextMuted,
             BackColor = Color.Transparent,
+            Tag = ThemeRole.MutedText,
         };
         Controls.Add(detail);
 
@@ -277,6 +316,7 @@ internal sealed class GetReadyForm : Form
             Font = FocusTheme.Ui(8.5f),
             ForeColor = FocusTheme.TextMuted,
             BackColor = Color.Transparent,
+            Tag = ThemeRole.MutedText,
         };
         Controls.Add(hint);
 
@@ -288,9 +328,32 @@ internal sealed class GetReadyForm : Form
                 CancelRequested?.Invoke();
             }
         };
+
+        SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
+        ApplyTheme();
     }
 
     public void SetSeconds(int seconds) => _ring.Seconds = seconds;
+
+    private void OnUserPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e)
+    {
+        if (IsDisposed) return;
+        BeginInvoke(ApplyTheme);
+    }
+
+    protected override void OnSystemColorsChanged(EventArgs e)
+    {
+        base.OnSystemColorsChanged(e);
+        ApplyTheme();
+    }
+
+    private void ApplyTheme()
+    {
+        FocusTheme.Refresh();
+        _eyebrow.ForeColor = FocusTheme.PauseAccent;
+        FocusTheme.ApplyThemeTree(this);
+        Invalidate();
+    }
 
     protected override void OnResize(EventArgs e)
     {
@@ -315,7 +378,7 @@ internal sealed class GetReadyForm : Form
             e.Graphics,
             new Rectangle(0, 0, Width - 1, Height - 1),
             12,
-            FocusTheme.Outline);
+            FocusTheme.IsHighContrast ? FocusTheme.OutlineStrong : FocusTheme.Outline);
         FocusTheme.FillRounded(
             e.Graphics,
             new Rectangle(32, 0, Width - 64, 4),
@@ -327,6 +390,7 @@ internal sealed class GetReadyForm : Form
     {
         if (disposing)
         {
+            SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
             _fade.Stop();
             _fade.Dispose();
         }

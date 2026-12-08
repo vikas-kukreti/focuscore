@@ -1,40 +1,44 @@
 import AppKit
 import SwiftUI
 
-/// Stone & Slate v2 tokens shared by the popover, settings sheet and
-/// celebration panel. Colours are dynamic so the same values follow the
-/// system appearance without a second palette file.
+/// Native AppKit semantic colors and materials for the popover, settings sheet,
+/// and celebration panel, keeping a restrained status palette across light, dark,
+/// and Increase Contrast appearances.
 enum FocusTheme {
-    // Surfaces
-    static let bg = token(light: 0xF6F5F2, dark: 0x0C0D10)
-    static let surface = token(light: 0xFFFFFF, dark: 0x15171C)
-    static let surfaceSubtle = token(light: 0xECEAE4, dark: 0x1F222A)
+    // Surfaces & lines (native AppKit semantic colors)
+    static let surface = Color(nsColor: .controlBackgroundColor)
+    static let textBackground = Color(nsColor: .textBackgroundColor)
+    static let surfaceSubtle = Color(nsColor: .quaternaryLabelColor)
 
     // Type
-    static let text = token(light: 0x1C1D20, dark: 0xF4F5F7)
-    static let textMuted = token(light: 0x6B6D76, dark: 0x989DA8)
+    static let text = Color(nsColor: .labelColor)
+    static let textMuted = Color(nsColor: .secondaryLabelColor)
 
-    // Accent
-    static let primary = token(light: 0x4A5D80, dark: 0x8B9FD9)
-    static let primaryContainer = token(light: 0xE3E7F0, dark: 0x8B9FD9, darkAlpha: 0.16)
-    static let onPrimary = token(light: 0xFFFFFF, dark: 0x0C0F17)
-    static let onPrimaryContainer = token(light: 0x222E44, dark: 0xDCE4FA)
+    // Accent (inherits macOS system accent color)
+    static let primary = Color(nsColor: .controlAccentColor)
+    static let primaryContainer = Color(nsColor: .controlAccentColor).opacity(0.16)
+    static let onPrimary = Color(nsColor: .alternateSelectedControlTextColor)
+    static let onPrimaryContainer = Color(nsColor: .labelColor)
 
     // Lines
-    static let outline = token(light: 0xE2E0DA, dark: 0xFFFFFF, darkAlpha: 0.085)
-    static let outlineStrong = token(light: 0xA5A39C, dark: 0xFFFFFF, darkAlpha: 0.24)
+    static let outline = Color(nsColor: .separatorColor)
+    static let outlineStrong = Color(nsColor: .tertiaryLabelColor)
 
-    // Phase accents
+    // Phase & status accents
     static let breakAccent = token(light: 0x3D7A68, dark: 0x5BB59C)
-    static let breakSoft = token(light: 0xE3EFEA, dark: 0x5BB59C, darkAlpha: 0.14)
+    static let breakSoft = token(light: 0xE3EFEA, dark: 0x5BB59C, darkAlpha: 0.16)
     static let pauseAccent = token(light: 0xB07D2B, dark: 0xE0A952)
-    static let pauseSoft = token(light: 0xF4ECDD, dark: 0xE0A952, darkAlpha: 0.14)
+    static let pauseSoft = token(light: 0xF4ECDD, dark: 0xE0A952, darkAlpha: 0.16)
     static let successAccent = token(light: 0x3B7A57, dark: 0x5CB88A)
-    static let successSoft = token(light: 0xE3EFE7, dark: 0x5CB88A, darkAlpha: 0.14)
+    static let successSoft = token(light: 0xE3EFE7, dark: 0x5CB88A, darkAlpha: 0.16)
     static let errorAccent = token(light: 0xB54A44, dark: 0xE07878)
-    static let errorSoft = token(light: 0xF5E4E3, dark: 0xE07878, darkAlpha: 0.14)
+    static let errorSoft = token(light: 0xF5E4E3, dark: 0xE07878, darkAlpha: 0.16)
 
-    /// Warm paper ring used inside the app mark in both appearances.
+    /// High-contrast foreground for filled status/celebration buttons.
+    static let onAccent = token(light: 0xFFFFFF, dark: 0x0C0F17)
+
+    /// Brand slate tile + warm paper ring used inside the app mark.
+    static let markTile = token(light: 0x4A5D80, dark: 0x8B9FD9)
     static let markPaper = Color(red: 0xF6 / 255.0, green: 0xF5 / 255.0, blue: 0xF2 / 255.0)
 
     // Shape
@@ -52,13 +56,16 @@ private func token(
     darkAlpha: CGFloat = 1
 ) -> Color {
     Color(nsColor: NSColor(name: nil) { appearance in
-        let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        let hex = isDark ? dark : light
+        let isDark = appearance.bestMatch(
+            from: [.darkAqua, .accessibilityHighContrastDarkAqua, .aqua, .accessibilityHighContrastAqua]
+        )
+        let darkAppearance = isDark == .darkAqua || isDark == .accessibilityHighContrastDarkAqua
+        let hex = darkAppearance ? dark : light
         return NSColor(
             srgbRed: CGFloat((hex >> 16) & 0xFF) / 255,
             green: CGFloat((hex >> 8) & 0xFF) / 255,
             blue: CGFloat(hex & 0xFF) / 255,
-            alpha: isDark ? darkAlpha : lightAlpha
+            alpha: darkAppearance ? darkAlpha : lightAlpha
         )
     })
 }
@@ -72,7 +79,7 @@ struct FocusMark: View {
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-                .fill(FocusTheme.primary)
+                .fill(FocusTheme.markTile)
             Circle()
                 .trim(from: 0, to: 0.72)
                 .stroke(
@@ -194,78 +201,37 @@ struct FocusCheckbox: View {
     }
 }
 
-struct FocusPrimaryButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        FocusButtonChrome(configuration: configuration, prominent: true)
-    }
-}
+/// Native flat card fill using `.thinMaterial` (or solid control background under Increase Contrast).
+struct FocusCardModifier: ViewModifier {
+    var cornerRadius: CGFloat = FocusTheme.cardRadius
 
-struct FocusSecondaryButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        FocusButtonChrome(configuration: configuration, prominent: false)
-    }
-}
+    @Environment(\.colorSchemeContrast) private var contrast
 
-private struct FocusButtonChrome: View {
-    let configuration: ButtonStyleConfiguration
-    let prominent: Bool
-
-    @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var hovering = false
-
-    var body: some View {
-        configuration.label
-            .font(.system(size: 12, weight: .medium))
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(
-                RoundedRectangle(cornerRadius: FocusTheme.buttonRadius, style: .continuous)
-                    .fill(background)
-                    .brightness(hovering && isEnabled ? (prominent ? -0.04 : -0.02) : 0)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: FocusTheme.buttonRadius, style: .continuous)
-                    .strokeBorder(
-                        prominent ? Color.clear : FocusTheme.outline,
-                        lineWidth: 1
-                    )
-            )
-            .foregroundStyle(prominent ? FocusTheme.onPrimary : FocusTheme.text)
-            .opacity(isEnabled ? 1 : 0.38)
-            .opacity(configuration.isPressed ? 0.82 : 1)
-            .onHover { hovering = $0 }
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovering)
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
     }
 
-    private var background: Color {
-        if prominent {
-            return FocusTheme.primary
-        }
-        return FocusTheme.surfaceSubtle
-    }
-}
-
-struct FocusFieldBackground: ViewModifier {
     func body(content: Content) -> some View {
         content
-            .textFieldStyle(.plain)
-            .font(.system(size: 12.5))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 7)
-            .background(
-                RoundedRectangle(cornerRadius: FocusTheme.fieldRadius, style: .continuous)
-                    .fill(FocusTheme.surface)
-            )
+            .background {
+                if contrast == .increased {
+                    shape.fill(FocusTheme.surface)
+                } else {
+                    shape.fill(.thinMaterial)
+                }
+            }
+            .clipShape(shape)
             .overlay(
-                RoundedRectangle(cornerRadius: FocusTheme.fieldRadius, style: .continuous)
-                    .strokeBorder(FocusTheme.outline, lineWidth: 1)
+                shape.strokeBorder(
+                    contrast == .increased ? FocusTheme.outlineStrong : FocusTheme.outline,
+                    lineWidth: 1
+                )
             )
     }
 }
 
 extension View {
-    func focusField() -> some View {
-        modifier(FocusFieldBackground())
+    func focusCard(cornerRadius: CGFloat = FocusTheme.cardRadius) -> some View {
+        modifier(FocusCardModifier(cornerRadius: cornerRadius))
     }
 }

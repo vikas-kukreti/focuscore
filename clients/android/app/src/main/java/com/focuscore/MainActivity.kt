@@ -71,13 +71,18 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -361,7 +366,7 @@ fun FocusCoreApp(initialCelebration: String? = null) {
                 toastMessage?.let { msg ->
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surface,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         shadowElevation = 4.dp,
                     ) {
@@ -504,7 +509,6 @@ fun TodayScreen(
             ScopeToggle(
                 scope = scope,
                 openCount = openCount,
-                motionEnabled = motionEnabled,
                 onSelect = { scope = it },
             )
         }
@@ -587,7 +591,7 @@ private fun FocusTopBar(
 @Composable
 private fun FocusMark(size: androidx.compose.ui.unit.Dp) {
     val primary = MaterialTheme.colorScheme.primary
-    val paper = Color(0xFFF6F5F2)
+    val paper = MaterialTheme.colorScheme.onPrimary
     Canvas(modifier = Modifier.size(size)) {
         val corner = this.size.minDimension * 0.28f
         drawRoundRect(
@@ -618,24 +622,20 @@ private fun FocusMark(size: androidx.compose.ui.unit.Dp) {
 
 @Composable
 private fun TopBarAction(icon: ImageVector, label: String, onClick: () -> Unit) {
-    IconButton(
+    FilledTonalIconButton(
         onClick = onClick,
         modifier = Modifier.size(44.dp),
+        shape = RoundedCornerShape(10.dp),
+        colors = IconButtonDefaults.filledTonalIconButtonColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
     ) {
-        Box(
-            modifier = Modifier
-                .size(36.dp)
-                .clip(RoundedCornerShape(9.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(18.dp),
-            )
-        }
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            modifier = Modifier.size(18.dp),
+        )
     }
 }
 
@@ -707,7 +707,7 @@ private fun FocusCard(
 
     Card(
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
@@ -756,11 +756,11 @@ private fun FocusCard(
                     if (!active) {
                         Box {
                             Surface(
+                                onClick = { modeMenuOpen = true },
                                 shape = RoundedCornerShape(6.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 modifier = Modifier
                                     .padding(top = 4.dp)
-                                    .clickable { modeMenuOpen = true }
                                     .semantics {
                                         contentDescription = "Session mode and length"
                                     },
@@ -838,7 +838,7 @@ private fun FocusCard(
                     .fillMaxWidth()
                     .height(3.dp)
                     .clip(RoundedCornerShape(2.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
             ) {
                 Box(
                     modifier = Modifier
@@ -897,18 +897,19 @@ private fun BreakChips(selected: Int, enabled: Boolean, onSelect: (Int) -> Unit)
         listOf(0 to "Off", 5 * 60 to "5m", 10 * 60 to "10m").forEach { (seconds, label) ->
             val isSelected = selected == seconds
             Surface(
+                selected = isSelected,
+                onClick = { onSelect(seconds) },
+                enabled = enabled,
                 shape = RoundedCornerShape(7.dp),
                 color = if (isSelected) {
                     MaterialTheme.colorScheme.primaryContainer
                 } else {
-                    MaterialTheme.colorScheme.surfaceVariant
+                    MaterialTheme.colorScheme.surfaceContainerHigh
                 },
-                modifier = Modifier
-                    .clickable(enabled = enabled, role = Role.RadioButton) { onSelect(seconds) }
-                    .semantics {
-                        contentDescription = if (seconds == 0) "No breaks" else "${seconds / 60}-minute break"
-                        stateDescription = if (isSelected) "Selected" else "Not selected"
-                    },
+                modifier = Modifier.semantics {
+                    contentDescription = if (seconds == 0) "No breaks" else "${seconds / 60}-minute break"
+                    stateDescription = if (isSelected) "Selected" else "Not selected"
+                },
             ) {
                 Text(
                     text = label,
@@ -935,7 +936,7 @@ private fun InlineQuickAdd(
 ) {
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surface,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Row(
@@ -974,17 +975,16 @@ private fun InlineQuickAdd(
                 )
             }
             Surface(
+                onClick = onCycleRepeat,
                 shape = RoundedCornerShape(6.dp),
                 color = if (repeatRule == RepeatRules.NONE) {
-                    MaterialTheme.colorScheme.surfaceVariant
+                    MaterialTheme.colorScheme.surfaceContainerHigh
                 } else {
                     MaterialTheme.colorScheme.primaryContainer
                 },
-                modifier = Modifier
-                    .clickable(onClick = onCycleRepeat)
-                    .semantics {
-                        contentDescription = "Repeat rule ${RepeatRules.quickLabel(repeatRule)}. Tap to cycle."
-                    },
+                modifier = Modifier.semantics {
+                    contentDescription = "Repeat rule ${RepeatRules.quickLabel(repeatRule)}. Tap to cycle."
+                },
             ) {
                 Text(
                     text = RepeatRules.quickLabel(repeatRule),
@@ -1000,9 +1000,9 @@ private fun InlineQuickAdd(
             if (value.isNotBlank()) {
                 Spacer(Modifier.width(4.dp))
                 Surface(
+                    onClick = onSubmit,
                     shape = RoundedCornerShape(6.dp),
                     color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.clickable(onClick = onSubmit),
                 ) {
                     Text(
                         text = "Add",
@@ -1016,49 +1016,29 @@ private fun InlineQuickAdd(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ScopeToggle(
     scope: TaskScope,
     openCount: Int,
-    motionEnabled: Boolean,
     onSelect: (TaskScope) -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant,
-        ) {
-            Row(
-                modifier = Modifier.padding(2.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                TaskScope.entries.forEach { item ->
-                    val selected = scope == item
-                    val bg by animateColorAsState(
-                        targetValue = if (selected) MaterialTheme.colorScheme.surface else Color.Transparent,
-                        animationSpec = tween(if (motionEnabled) 150 else 0),
-                        label = "scope-bg",
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(9.dp),
-                        color = bg,
-                        modifier = Modifier.clickable { onSelect(item) },
-                    ) {
-                        Text(
-                            text = item.label,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (selected) {
-                                MaterialTheme.colorScheme.onSurface
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                        )
-                    }
-                }
+        SingleChoiceSegmentedButtonRow {
+            TaskScope.entries.forEachIndexed { index, item ->
+                SegmentedButton(
+                    selected = scope == item,
+                    onClick = { onSelect(item) },
+                    shape = SegmentedButtonDefaults.itemShape(
+                        index = index,
+                        count = TaskScope.entries.size,
+                    ),
+                    icon = {},
+                    label = { Text(item.label, maxLines = 1) },
+                )
             }
         }
         Spacer(Modifier.weight(1f))
@@ -1160,15 +1140,15 @@ private fun TaskRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
                 .background(
                     if (isFocusing) {
                         MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
                     } else if (isSelected) {
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                        MaterialTheme.colorScheme.surfaceContainerHigh
                     } else {
                         Color.Transparent
                     },
-                    RoundedCornerShape(10.dp),
                 )
                 .clickable(onClick = onOpen)
                 .padding(end = 4.dp, top = 4.dp, bottom = 4.dp),
@@ -1235,7 +1215,7 @@ private fun TaskRow(
                         Icon(
                             imageVector = Icons.Filled.PlayArrow,
                             contentDescription = "Start focus on ${task.title}",
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.size(18.dp),
                         )
                     }
@@ -1303,8 +1283,9 @@ private fun FocusFooter(
         ) {
             Row(
                 modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
                     .clickable(onClick = onOpenSettings)
-                    .padding(vertical = 8.dp),
+                    .padding(horizontal = 4.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
@@ -1328,6 +1309,7 @@ private fun FocusFooter(
             Text(
                 text = "Timebox",
                 modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
                     .clickable(onClick = onOpenTimebox)
                     .padding(horizontal = 8.dp, vertical = 8.dp),
                 style = MaterialTheme.typography.labelSmall,
@@ -1385,7 +1367,7 @@ fun SettingsScreen(
         item {
             Card(
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
                 Column(
@@ -1521,12 +1503,12 @@ private fun StartingOverlay(
     var visible by remember { mutableStateOf(!motionEnabled) }
     LaunchedEffect(Unit) { visible = true }
 
-    val trackColor = MaterialTheme.colorScheme.surfaceVariant
+    val trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
     val arcColor = FocusColors.pauseAccent()
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.58f))
+            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.52f))
             .clickable(onClick = onCancel),
         contentAlignment = Alignment.Center,
     ) {
@@ -1540,7 +1522,7 @@ private fun StartingOverlay(
         ) {
             Card(
                 shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier
                     .padding(24.dp)
@@ -1621,7 +1603,7 @@ private fun CelebrationOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.62f))
+            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.56f))
             .clickable(onClick = onDismiss),
         contentAlignment = Alignment.Center,
     ) {
@@ -1635,7 +1617,7 @@ private fun CelebrationOverlay(
         ) {
             Card(
                 shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
                 border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
                 modifier = Modifier
                     .padding(24.dp)
@@ -1684,7 +1666,7 @@ private fun CelebrationOverlay(
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = accent,
-                            contentColor = Color.White,
+                            contentColor = FocusColors.onAccent(),
                         ),
                     ) {
                         Text(if (moment.kind == "break_start") "Start break" else "Got it")
@@ -1784,7 +1766,7 @@ fun TaskDetailScreen(
         item {
             Card(
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
                 Column(
@@ -1921,7 +1903,7 @@ fun TaskDetailScreen(
         item {
             Card(
                 shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
                 Column(
@@ -2012,7 +1994,7 @@ fun TaskDetailScreen(
             item {
                 Card(
                     shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 ) {
                     Row(
@@ -2291,15 +2273,14 @@ private fun TimeboxRow(
         )
         Spacer(Modifier.width(10.dp))
         Card(
-            modifier = Modifier
-                .weight(1f)
-                .clickable(onClick = onAssign),
+            onClick = onAssign,
+            modifier = Modifier.weight(1f),
             shape = RoundedCornerShape(10.dp),
             colors = CardDefaults.cardColors(
                 containerColor = when {
                     isNow -> MaterialTheme.colorScheme.primaryContainer
-                    assigned -> MaterialTheme.colorScheme.surface
-                    else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                    assigned -> MaterialTheme.colorScheme.surfaceContainerLow
+                    else -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.65f)
                 },
             ),
             elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),

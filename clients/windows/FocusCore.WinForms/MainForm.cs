@@ -6,6 +6,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 namespace FocusCore.WinForms;
 
@@ -155,9 +156,9 @@ public sealed class MainForm : Form
         _tick.Start();
 
         RefreshTasks();
-        UpdateTimerUi();
-        UpdateSyncUi();
+        ApplyTheme();
         if (IsSyncConfigured) _ = SyncNow(fullSync: true);
+        SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
     }
 
     // MARK: - Layout
@@ -172,6 +173,7 @@ public sealed class MainForm : Form
             Size = new Size(width - 32, 42),
             Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
             BackColor = FocusTheme.Bg,
+            Tag = ThemeRole.BgPanel,
         };
         Controls.Add(_header);
 
@@ -186,6 +188,7 @@ public sealed class MainForm : Form
             Font = FocusTheme.Ui(14.25f, FontStyle.Bold),
             ForeColor = FocusTheme.Text,
             BackColor = Color.Transparent,
+            Tag = ThemeRole.PrimaryText,
         });
 
         _date = new Label
@@ -196,6 +199,7 @@ public sealed class MainForm : Form
             Font = FocusTheme.Ui(8.5f),
             ForeColor = FocusTheme.TextMuted,
             BackColor = Color.Transparent,
+            Tag = ThemeRole.MutedText,
         };
         _header.Controls.Add(_date);
 
@@ -252,8 +256,8 @@ public sealed class MainForm : Form
             Size = new Size(112, 26),
             Anchor = AnchorStyles.Top | AnchorStyles.Right,
             CornerRadius = 6,
-            BackColor = FocusTheme.SurfaceSubtle,
-            DrawBorder = false,
+            Role = RoundedPanelRole.Subtle,
+            DrawBorder = FocusTheme.IsHighContrast,
         };
         _timerCard.Controls.Add(_breakTrack);
 
@@ -267,8 +271,6 @@ public sealed class MainForm : Form
                 Location = new Point(2 + i * 36, 2),
                 Size = new Size(34, 22),
                 FillWhenUnselected = false,
-                SelectedBack = FocusTheme.PrimaryContainer,
-                SelectedFore = FocusTheme.OnPrimaryContainer,
                 CornerRadius = 5,
                 AccessibleName = seconds == 0 ? "No breaks" : $"{seconds / 60}-minute break",
             };
@@ -288,6 +290,7 @@ public sealed class MainForm : Form
             ForeColor = FocusTheme.TextMuted,
             BackColor = Color.Transparent,
             AutoEllipsis = true,
+            Tag = ThemeRole.MutedText,
         };
         _timerCard.Controls.Add(_active);
 
@@ -330,7 +333,6 @@ public sealed class MainForm : Form
             Location = new Point(16, 57),
             Size = new Size(52, 52),
             Visible = false,
-            Accent = FocusTheme.PauseAccent,
         };
         _timerCard.Controls.Add(_ring);
 
@@ -343,6 +345,7 @@ public sealed class MainForm : Form
             ForeColor = FocusTheme.Text,
             BackColor = Color.Transparent,
             Visible = false,
+            Tag = ThemeRole.PrimaryText,
         };
         _timerCard.Controls.Add(_startingHeadline);
 
@@ -355,6 +358,7 @@ public sealed class MainForm : Form
             ForeColor = FocusTheme.TextMuted,
             BackColor = Color.Transparent,
             Visible = false,
+            Tag = ThemeRole.MutedText,
         };
         _timerCard.Controls.Add(_startingDetail);
 
@@ -368,6 +372,7 @@ public sealed class MainForm : Form
             FlowDirection = FlowDirection.LeftToRight,
             BackColor = FocusTheme.Surface,
             Anchor = AnchorStyles.Top | AnchorStyles.Right,
+            Tag = ThemeRole.SurfacePanel,
         };
         _timerCard.Controls.Add(_controlsHost);
 
@@ -431,6 +436,7 @@ public sealed class MainForm : Form
             Font = FocusTheme.Ui(12f, FontStyle.Bold),
             ForeColor = FocusTheme.Primary,
             BackColor = Color.Transparent,
+            Tag = ThemeRole.PrimaryText,
         });
 
         _quickAdd = new TextBox
@@ -486,6 +492,7 @@ public sealed class MainForm : Form
             Size = new Size(width - 32, 26),
             Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
             BackColor = FocusTheme.Bg,
+            Tag = ThemeRole.BgPanel,
         };
         Controls.Add(_filterBar);
 
@@ -513,6 +520,7 @@ public sealed class MainForm : Form
             ForeColor = FocusTheme.TextMuted,
             BackColor = Color.Transparent,
             TextAlign = ContentAlignment.MiddleRight,
+            Tag = ThemeRole.MutedText,
         };
         _filterBar.Controls.Add(_openCount);
 
@@ -523,7 +531,7 @@ public sealed class MainForm : Form
             Size = new Size(width - 32, ClientSize.Height - 342 - 52),
             Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
             CornerRadius = 8,
-            BackColor = FocusTheme.Surface,
+            Role = RoundedPanelRole.Surface,
             AutoScroll = true,
         };
         Controls.Add(_listCard);
@@ -537,6 +545,7 @@ public sealed class MainForm : Form
             ForeColor = FocusTheme.TextMuted,
             BackColor = FocusTheme.Surface,
             TextAlign = ContentAlignment.MiddleCenter,
+            Tag = ThemeRole.MutedText,
         };
         _listCard.Controls.Add(_emptyLabel);
         _listCard.Resize += (_, _) =>
@@ -566,9 +575,9 @@ public sealed class MainForm : Form
             Size = new Size(64, 18),
             Anchor = AnchorStyles.Bottom | AnchorStyles.Right,
             Font = FocusTheme.Ui(8.5f, FontStyle.Bold),
-            LinkColor = FocusTheme.Primary,
-            ActiveLinkColor = FocusTheme.Primary,
-            VisitedLinkColor = FocusTheme.Primary,
+            LinkColor = FocusTheme.LinkAccent,
+            ActiveLinkColor = FocusTheme.LinkAccent,
+            VisitedLinkColor = FocusTheme.LinkAccent,
             LinkBehavior = LinkBehavior.HoverUnderline,
             BackColor = Color.Transparent,
             TextAlign = ContentAlignment.MiddleRight,
@@ -586,6 +595,7 @@ public sealed class MainForm : Form
             ForeColor = FocusTheme.TextMuted,
             BackColor = Color.Transparent,
             TextAlign = ContentAlignment.MiddleRight,
+            Tag = ThemeRole.MutedText,
         };
         Controls.Add(_hint);
     }
@@ -602,10 +612,11 @@ public sealed class MainForm : Form
             BackColor = FocusTheme.Bg,
             Visible = false,
             AutoScroll = true,
+            Tag = ThemeRole.BgPanel,
         };
         Controls.Add(_detailPanel);
 
-        var topBar = new Panel { Location = new Point(0, 0), Size = new Size(_detailPanel.Width, 36), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
+        var topBar = new Panel { Location = new Point(0, 0), Size = new Size(_detailPanel.Width, 36), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, Tag = ThemeRole.BgPanel };
         _detailPanel.Controls.Add(topBar);
 
         var backBtn = FocusTheme.SecondaryButton("← Back");
@@ -621,13 +632,14 @@ public sealed class MainForm : Form
             Size = new Size(200, 22),
             Font = FocusTheme.Ui(11.5f, FontStyle.Bold),
             ForeColor = FocusTheme.Text,
+            Tag = ThemeRole.PrimaryText,
         });
 
         var deleteBtn = FocusTheme.SecondaryButton("Delete");
+        deleteBtn.Role = ButtonRole.Destructive;
         deleteBtn.Location = new Point(topBar.Width - 76, 3);
         deleteBtn.Size = new Size(76, 28);
         deleteBtn.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-        deleteBtn.ForeColor = FocusTheme.ErrorAccent;
         deleteBtn.Click += (_, _) =>
         {
             if (_detailTaskId == null) return;
@@ -668,6 +680,7 @@ public sealed class MainForm : Form
             Size = new Size(160, 16),
             Font = FocusTheme.Ui(8f, FontStyle.Bold),
             ForeColor = FocusTheme.TextMuted,
+            Tag = ThemeRole.MutedText,
         });
 
         _detailLogged = new Label
@@ -679,6 +692,7 @@ public sealed class MainForm : Form
             Font = FocusTheme.Ui(8.25f),
             ForeColor = FocusTheme.TextMuted,
             TextAlign = ContentAlignment.MiddleRight,
+            Tag = ThemeRole.MutedText,
         };
         focusBox.Controls.Add(_detailLogged);
 
@@ -736,14 +750,15 @@ public sealed class MainForm : Form
             Size = new Size(200, 16),
             Font = FocusTheme.Ui(8.5f),
             ForeColor = FocusTheme.TextMuted,
+            Tag = ThemeRole.MutedText,
         });
         _detailTitle = new TextBox
         {
             Location = new Point(16, 30),
             Size = new Size(fieldsBox.Width - 32, 26),
             Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
-            BorderStyle = BorderStyle.FixedSingle,
-            BackColor = FocusTheme.Bg,
+            BorderStyle = BorderStyle.Fixed3D,
+            BackColor = FocusTheme.Surface,
             ForeColor = FocusTheme.Text,
             Font = FocusTheme.Ui(10f),
         };
@@ -756,6 +771,7 @@ public sealed class MainForm : Form
             Size = new Size(100, 16),
             Font = FocusTheme.Ui(8.5f),
             ForeColor = FocusTheme.TextMuted,
+            Tag = ThemeRole.MutedText,
         });
 
         _detailRepeatChips = new Chip[_repeatRules.Length];
@@ -785,6 +801,7 @@ public sealed class MainForm : Form
             Size = new Size(200, 16),
             Font = FocusTheme.Ui(8.5f),
             ForeColor = FocusTheme.TextMuted,
+            Tag = ThemeRole.MutedText,
         });
         _detailNotes = new TextBox
         {
@@ -793,8 +810,8 @@ public sealed class MainForm : Form
             Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
             Multiline = true,
             ScrollBars = ScrollBars.Vertical,
-            BorderStyle = BorderStyle.FixedSingle,
-            BackColor = FocusTheme.Bg,
+            BorderStyle = BorderStyle.Fixed3D,
+            BackColor = FocusTheme.Surface,
             ForeColor = FocusTheme.Text,
             Font = FocusTheme.Ui(9.5f),
         };
@@ -814,6 +831,7 @@ public sealed class MainForm : Form
             Size = new Size(240, 20),
             Font = FocusTheme.Ui(8.75f),
             ForeColor = FocusTheme.TextMuted,
+            Tag = ThemeRole.MutedText,
         };
         fieldsBox.Controls.Add(_detailTimeboxInfo);
 
@@ -848,6 +866,7 @@ public sealed class MainForm : Form
             Size = new Size(200, 16),
             Font = FocusTheme.Ui(8f, FontStyle.Bold),
             ForeColor = FocusTheme.TextMuted,
+            Tag = ThemeRole.MutedText,
         });
 
         _subtaskListHost = new FlowLayoutPanel
@@ -859,6 +878,7 @@ public sealed class MainForm : Form
             WrapContents = false,
             AutoScroll = true,
             BackColor = FocusTheme.Surface,
+            Tag = ThemeRole.SurfacePanel,
         };
         subtasksBox.Controls.Add(_subtaskListHost);
 
@@ -867,8 +887,8 @@ public sealed class MainForm : Form
             Location = new Point(16, 178),
             Size = new Size(subtasksBox.Width - 108, 24),
             Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
-            BorderStyle = BorderStyle.FixedSingle,
-            BackColor = FocusTheme.Bg,
+            BorderStyle = BorderStyle.Fixed3D,
+            BackColor = FocusTheme.Surface,
             ForeColor = FocusTheme.Text,
             PlaceholderText = "Add a subtask…",
         };
@@ -950,6 +970,7 @@ public sealed class MainForm : Form
                 Size = new Size(300, 24),
                 Font = FocusTheme.Ui(8.75f),
                 ForeColor = FocusTheme.TextMuted,
+                Tag = ThemeRole.MutedText,
             });
             return;
         }
@@ -960,6 +981,7 @@ public sealed class MainForm : Form
             {
                 Size = new Size(_subtaskListHost.ClientSize.Width - 22, 28),
                 BackColor = FocusTheme.Surface,
+                Tag = ThemeRole.SurfacePanel,
             };
             var cb = new CheckBox
             {
@@ -1032,10 +1054,11 @@ public sealed class MainForm : Form
             Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
             BackColor = FocusTheme.Bg,
             Visible = false,
+            Tag = ThemeRole.BgPanel,
         };
         Controls.Add(_timeboxPanel);
 
-        var topBar = new Panel { Location = new Point(0, 0), Size = new Size(_timeboxPanel.Width, 44), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
+        var topBar = new Panel { Location = new Point(0, 0), Size = new Size(_timeboxPanel.Width, 44), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, Tag = ThemeRole.BgPanel };
         _timeboxPanel.Controls.Add(topBar);
 
         var backBtn = FocusTheme.SecondaryButton("← Back");
@@ -1051,6 +1074,7 @@ public sealed class MainForm : Form
             Size = new Size(160, 22),
             Font = FocusTheme.Ui(12f, FontStyle.Bold),
             ForeColor = FocusTheme.Text,
+            Tag = ThemeRole.PrimaryText,
         });
         topBar.Controls.Add(new Label
         {
@@ -1059,6 +1083,7 @@ public sealed class MainForm : Form
             Size = new Size(340, 16),
             Font = FocusTheme.Ui(8.5f),
             ForeColor = FocusTheme.TextMuted,
+            Tag = ThemeRole.MutedText,
         });
         topBar.Controls.Add(new Label
         {
@@ -1069,6 +1094,7 @@ public sealed class MainForm : Form
             Font = FocusTheme.Mono(9f),
             ForeColor = FocusTheme.TextMuted,
             TextAlign = ContentAlignment.MiddleRight,
+            Tag = ThemeRole.MutedText,
         });
 
         _timeboxScrollHost = new RoundedPanel
@@ -1077,7 +1103,7 @@ public sealed class MainForm : Form
             Size = new Size(_timeboxPanel.Width, _timeboxPanel.Height - 52),
             Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
             CornerRadius = 10,
-            BackColor = FocusTheme.Surface,
+            Role = RoundedPanelRole.Surface,
             AutoScroll = true,
         };
         _timeboxPanel.Controls.Add(_timeboxScrollHost);
@@ -1129,7 +1155,7 @@ public sealed class MainForm : Form
                 {
                     Location = new Point(0, 8),
                     Size = new Size(3, 26),
-                    BackColor = FocusTheme.Primary,
+                    BackColor = FocusTheme.IsHighContrast ? SystemColors.HighlightText : FocusTheme.Primary,
                 });
             }
 
@@ -1704,7 +1730,9 @@ public sealed class MainForm : Form
             : st.IsRunning ? FocusTheme.Primary
             : st.IsPaused ? FocusTheme.PauseAccent
             : FocusTheme.TextMuted;
-        _status.ForeColor = statusColor;
+        _status.ForeColor = FocusTheme.IsHighContrast && !st.IsIdle
+            ? FocusTheme.LinkAccent
+            : statusColor;
         _dot.DotColor = statusColor;
         _dot.Breathing = st.IsRunning;
 
@@ -2062,11 +2090,40 @@ public sealed class MainForm : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
+        FocusTheme.ApplyWindowChrome(this);
         RegisterHotKey(Handle, HOTKEY_ID, MOD_CONTROL | MOD_SHIFT, VK_SPACE);
+    }
+
+    protected override void OnSystemColorsChanged(EventArgs e)
+    {
+        base.OnSystemColorsChanged(e);
+        ApplyTheme();
+    }
+
+    private void OnUserPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e)
+    {
+        if (IsDisposed) return;
+        BeginInvoke(ApplyTheme);
+    }
+
+    private void ApplyTheme()
+    {
+        FocusTheme.Refresh();
+        _breakTrack.DrawBorder = FocusTheme.IsHighContrast;
+        FocusTheme.ApplyThemeTree(this);
+        _emptyLabel.BackColor = FocusTheme.Surface;
+        if (_timeboxPanel.Visible) RebuildTimeboxRows();
+        if (_detailPanel.Visible && _detailTaskId != null)
+        {
+            RebuildDetailSubtasks(_core.ListTasks(), _detailTaskId);
+        }
+        UpdateSyncUi();
+        UpdateTimerUi();
     }
 
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
+        SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
         UnregisterHotKey(Handle, HOTKEY_ID);
         _tick.Stop();
         _toastTimer.Stop();

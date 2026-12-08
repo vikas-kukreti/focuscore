@@ -10,6 +10,7 @@ struct MenuBarView: View {
     @EnvironmentObject var service: FocusCoreService
     @EnvironmentObject var coordinator: PopoverCoordinator
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var focusQuickAddOnAppear: Bool = false
 
@@ -147,7 +148,6 @@ struct MenuBarView: View {
                 footer
             }
             .frame(width: 360)
-            .background(FocusTheme.bg)
 
             if let toastMessage {
                 Text(toastMessage)
@@ -155,15 +155,8 @@ struct MenuBarView: View {
                     .foregroundStyle(FocusTheme.text)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 7)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(FocusTheme.surface)
-                            .shadow(color: Color.black.opacity(0.18), radius: 6, y: 2)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(FocusTheme.outline, lineWidth: 1)
-                    )
+                    .focusCard(cornerRadius: 8)
+                    .shadow(color: Color.black.opacity(0.14), radius: 6, y: 2)
                     .padding(.bottom, 40)
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 4)))
             }
@@ -290,6 +283,10 @@ struct MenuBarView: View {
                         RoundedRectangle(cornerRadius: FocusTheme.buttonRadius, style: .continuous)
                             .fill(FocusTheme.surfaceSubtle)
                     )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: FocusTheme.buttonRadius, style: .continuous)
+                            .strokeBorder(contrast == .increased ? FocusTheme.outlineStrong : Color.clear, lineWidth: 1)
+                    )
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Settings")
@@ -317,6 +314,10 @@ struct MenuBarView: View {
             .background(
                 RoundedRectangle(cornerRadius: FocusTheme.buttonRadius, style: .continuous)
                     .fill(FocusTheme.surfaceSubtle)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: FocusTheme.buttonRadius, style: .continuous)
+                    .strokeBorder(contrast == .increased ? FocusTheme.outlineStrong : Color.clear, lineWidth: 1)
             )
         }
         .buttonStyle(.plain)
@@ -390,14 +391,7 @@ struct MenuBarView: View {
             .accessibilityHidden(true)
         }
         .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: FocusTheme.cardRadius, style: .continuous)
-                .fill(FocusTheme.surface)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: FocusTheme.cardRadius, style: .continuous)
-                .strokeBorder(FocusTheme.outline, lineWidth: 1)
-        )
+        .focusCard()
     }
 
     private var sessionModeMenu: some View {
@@ -450,7 +444,7 @@ struct MenuBarView: View {
         HStack(spacing: 6) {
             if isStarting {
                 Button("Cancel") { service.resetTimer() }
-                    .buttonStyle(FocusSecondaryButtonStyle())
+                    .buttonStyle(.bordered)
             } else if isIdle || isPaused {
                 Button {
                     if isPaused {
@@ -461,7 +455,7 @@ struct MenuBarView: View {
                 } label: {
                     Label(isPaused ? "Resume" : "Start", systemImage: "play.fill")
                 }
-                .buttonStyle(FocusPrimaryButtonStyle())
+                .buttonStyle(.borderedProminent)
             }
 
             if isRunning {
@@ -470,7 +464,7 @@ struct MenuBarView: View {
                 } label: {
                     Label("Pause", systemImage: "pause.fill")
                 }
-                .buttonStyle(FocusSecondaryButtonStyle())
+                .buttonStyle(.bordered)
             }
 
             if isPaused {
@@ -478,7 +472,7 @@ struct MenuBarView: View {
                     service.resetTimer()
                     showToast("Timer reset.")
                 }
-                .buttonStyle(FocusSecondaryButtonStyle())
+                .buttonStyle(.bordered)
             }
 
             if !isIdle && !isStarting {
@@ -487,50 +481,30 @@ struct MenuBarView: View {
                 } label: {
                     Label("Stop", systemImage: "stop.fill")
                 }
-                .buttonStyle(FocusSecondaryButtonStyle())
+                .buttonStyle(.bordered)
             }
 
             Spacer(minLength: 0)
         }
+        .controlSize(.regular)
     }
 
     private var breakChips: some View {
-        HStack(spacing: 2) {
-            ForEach([0, 5 * 60, 10 * 60], id: \.self) { seconds in
-                Button {
-                    service.setBreakLength(seconds)
-                } label: {
-                    Text(seconds == 0 ? "Off" : "\(seconds / 60)m")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(
-                            service.breakLengthSec == seconds
-                                ? FocusTheme.onPrimaryContainer
-                                : FocusTheme.textMuted
-                        )
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3.5)
-                        .background(
-                            RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                .fill(
-                                    service.breakLengthSec == seconds
-                                        ? FocusTheme.primaryContainer
-                                        : Color.clear
-                                )
-                        )
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(isRunning || isStarting)
-                .accessibilityLabel(seconds == 0 ? "No breaks" : "\(seconds / 60)-minute break")
-                .help(seconds == 0 ? "No breaks" : "\(seconds / 60)-minute break")
-            }
+        Picker("Break length", selection: Binding(
+            get: { service.breakLengthSec },
+            set: { service.setBreakLength($0) }
+        )) {
+            Text("Off").tag(0)
+            Text("5m").tag(5 * 60)
+            Text("10m").tag(10 * 60)
         }
-        .padding(2)
-        .background(
-            RoundedRectangle(cornerRadius: FocusTheme.buttonRadius, style: .continuous)
-                .fill(FocusTheme.surfaceSubtle)
-        )
-        .opacity(isRunning || isStarting ? 0.6 : 1)
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .controlSize(.small)
+        .fixedSize()
+        .disabled(isRunning || isStarting)
+        .accessibilityLabel("Break length")
+        .help(service.breakLengthSec == 0 ? "No breaks" : "\(service.breakLengthSec / 60)-minute break")
     }
 
     private var statusLabel: String {
@@ -579,20 +553,14 @@ struct MenuBarView: View {
             RepeatChip(selected: $quickAddRepeat)
             if !quickAddTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Button("Add") { addTask() }
-                    .buttonStyle(FocusPrimaryButtonStyle())
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
             }
         }
         .padding(.leading, 9)
         .padding(.trailing, 5)
         .padding(.vertical, 5)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(FocusTheme.surface)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(FocusTheme.outline, lineWidth: 1)
-        )
+        .focusCard(cornerRadius: 8)
     }
 
     private func addTask() {
@@ -630,35 +598,16 @@ struct MenuBarView: View {
     }
 
     private var scopeControl: some View {
-        HStack(spacing: 2) {
+        Picker("Task filter", selection: $scope) {
             ForEach(TaskScope.allCases) { item in
-                Button {
-                    if reduceMotion {
-                        scope = item
-                    } else {
-                        withAnimation(.easeOut(duration: 0.14)) { scope = item }
-                    }
-                } label: {
-                    Text(item.rawValue)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(
-                            scope == item ? FocusTheme.text : FocusTheme.textMuted
-                        )
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 3.5)
-                        .background(
-                            RoundedRectangle(cornerRadius: FocusTheme.segmentRadius, style: .continuous)
-                                .fill(scope == item ? FocusTheme.surface : Color.clear)
-                        )
-                }
-                .buttonStyle(.plain)
+                Text(item.rawValue).tag(item)
             }
         }
-        .padding(2)
-        .background(
-            RoundedRectangle(cornerRadius: FocusTheme.buttonRadius, style: .continuous)
-                .fill(FocusTheme.surfaceSubtle)
-        )
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .controlSize(.small)
+        .fixedSize()
+        .accessibilityLabel("Task filter")
     }
 
     private var taskList: some View {
@@ -703,15 +652,7 @@ struct MenuBarView: View {
                 }
             }
         }
-        .background(
-            RoundedRectangle(cornerRadius: FocusTheme.cardRadius, style: .continuous)
-                .fill(FocusTheme.surface)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: FocusTheme.cardRadius, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: FocusTheme.cardRadius, style: .continuous)
-                .strokeBorder(FocusTheme.outline, lineWidth: 1)
-        )
+        .focusCard()
     }
 
     private var emptyState: some View {
@@ -730,14 +671,7 @@ struct MenuBarView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 22)
-        .background(
-            RoundedRectangle(cornerRadius: FocusTheme.cardRadius, style: .continuous)
-                .fill(FocusTheme.surface)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: FocusTheme.cardRadius, style: .continuous)
-                .strokeBorder(FocusTheme.outline, lineWidth: 1)
-        )
+        .focusCard()
     }
 
     // MARK: Footer
@@ -946,7 +880,7 @@ private struct TaskRow: View {
         .padding(.trailing, 10)
         .padding(.vertical, 5)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(highlighted ? FocusTheme.primaryContainer.opacity(isActive ? 0.7 : 0.35) : Color.clear)
+        .background(isActive ? FocusTheme.primaryContainer : (isSelected ? FocusTheme.surfaceSubtle.opacity(0.65) : Color.clear))
         .overlay(alignment: .leading) {
             if highlighted {
                 RoundedRectangle(cornerRadius: 1.5, style: .continuous)
@@ -1029,7 +963,7 @@ private struct TaskDetailPopoverView: View {
                     } label: {
                         Label("Back", systemImage: "chevron.left")
                     }
-                    .buttonStyle(FocusSecondaryButtonStyle())
+                    .buttonStyle(.bordered)
 
                     Spacer()
 
@@ -1048,7 +982,7 @@ private struct TaskDetailPopoverView: View {
                                 }
                             }
                         }
-                        .buttonStyle(FocusSecondaryButtonStyle())
+                        .buttonStyle(.bordered)
                     }
 
                     if let task {
@@ -1058,10 +992,11 @@ private struct TaskDetailPopoverView: View {
                             Image(systemName: "trash")
                                 .foregroundStyle(FocusTheme.errorAccent)
                         }
-                        .buttonStyle(FocusSecondaryButtonStyle())
+                        .buttonStyle(.bordered)
                         .accessibilityLabel("Delete task")
                     }
                 }
+                .controlSize(.small)
 
                 if let task {
                     // Pomodoro length & primary Start action
@@ -1080,27 +1015,21 @@ private struct TaskDetailPopoverView: View {
                                     .monospacedDigit()
                             }
                         }
-                        HStack(spacing: 6) {
-                            ForEach([15, 25, 45, 60], id: \.self) { mins in
-                                let sec = mins * 60
-                                Button {
-                                    durationSec = sec
-                                    service.setDurationSec(sec, for: task.id)
-                                } label: {
-                                    Text("\(mins)m")
-                                        .font(.system(size: 11, weight: .medium))
-                                        .foregroundStyle(durationSec == sec ? FocusTheme.onPrimaryContainer : FocusTheme.textMuted)
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 4)
-                                        .background(
-                                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                                .fill(durationSec == sec ? FocusTheme.primaryContainer : FocusTheme.surfaceSubtle)
-                                        )
-                                }
-                                .buttonStyle(.plain)
+                        Picker("Pomodoro length", selection: Binding(
+                            get: { durationSec },
+                            set: { sec in
+                                durationSec = sec
+                                service.setDurationSec(sec, for: task.id)
                             }
-                            Spacer()
+                        )) {
+                            ForEach([15, 25, 45, 60], id: \.self) { mins in
+                                Text("\(mins)m").tag(mins * 60)
+                            }
                         }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .controlSize(.small)
+
                         Button {
                             Task {
                                 await saveChanges(silent: true)
@@ -1111,18 +1040,11 @@ private struct TaskDetailPopoverView: View {
                             Text("Start \(durationSec / 60)m focus")
                                 .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(FocusPrimaryButtonStyle())
+                        .buttonStyle(.borderedProminent)
                         .disabled(task.status == "done")
                     }
                     .padding(11)
-                    .background(
-                        RoundedRectangle(cornerRadius: FocusTheme.cardRadius, style: .continuous)
-                            .fill(FocusTheme.surface)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: FocusTheme.cardRadius, style: .continuous)
-                            .strokeBorder(FocusTheme.outline, lineWidth: 1)
-                    )
+                    .focusCard()
 
                     // Repeat rule
                     VStack(alignment: .leading, spacing: 6) {
@@ -1157,7 +1079,7 @@ private struct TaskDetailPopoverView: View {
                             .font(.system(size: 10.5, weight: .semibold))
                             .foregroundStyle(FocusTheme.textMuted)
                         TextField("Task title", text: $title)
-                            .focusField()
+                            .textFieldStyle(.roundedBorder)
 
                         Text("Notes")
                             .font(.system(size: 10.5, weight: .semibold))
@@ -1171,7 +1093,7 @@ private struct TaskDetailPopoverView: View {
                             .frame(minHeight: 68, maxHeight: 96)
                             .background(
                                 RoundedRectangle(cornerRadius: FocusTheme.fieldRadius, style: .continuous)
-                                    .fill(FocusTheme.surface)
+                                    .fill(FocusTheme.textBackground)
                             )
                             .overlay(
                                 RoundedRectangle(cornerRadius: FocusTheme.fieldRadius, style: .continuous)
@@ -1192,14 +1114,16 @@ private struct TaskDetailPopoverView: View {
                                     onToast("Timebox cleared.")
                                 }
                             }
-                            .buttonStyle(FocusSecondaryButtonStyle())
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
                         } else {
                             Text("Not timeboxed")
                                 .font(.system(size: 11))
                                 .foregroundStyle(FocusTheme.textMuted)
                             Spacer()
                             Button("Schedule") { onOpenTimebox() }
-                                .buttonStyle(FocusSecondaryButtonStyle())
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
                         }
                     }
 
@@ -1251,10 +1175,11 @@ private struct TaskDetailPopoverView: View {
 
                             HStack(spacing: 6) {
                                 TextField("Add a subtask", text: $newSubtaskTitle)
-                                    .focusField()
+                                    .textFieldStyle(.roundedBorder)
                                     .onSubmit { addSubtask() }
                                 Button("Add") { addSubtask() }
-                                    .buttonStyle(FocusSecondaryButtonStyle())
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
                                     .disabled(newSubtaskTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                             }
                         }
@@ -1266,7 +1191,7 @@ private struct TaskDetailPopoverView: View {
                         Text("Save changes")
                             .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(FocusPrimaryButtonStyle())
+                    .buttonStyle(.borderedProminent)
                 } else {
                     Text("Task not found.")
                         .font(.system(size: 12))
@@ -1308,6 +1233,7 @@ private struct TaskDetailPopoverView: View {
 
 private struct TimeboxPopoverView: View {
     @EnvironmentObject var service: FocusCoreService
+    @Environment(\.colorSchemeContrast) private var contrast
 
     let onBack: () -> Void
     let onToast: (String) -> Void
@@ -1340,7 +1266,8 @@ private struct TimeboxPopoverView: View {
                 } label: {
                     Label("Back", systemImage: "chevron.left")
                 }
-                .buttonStyle(FocusSecondaryButtonStyle())
+                .buttonStyle(.bordered)
+                .controlSize(.small)
 
                 Spacer()
 
@@ -1415,13 +1342,18 @@ private struct TimeboxPopoverView: View {
                             .padding(.vertical, 8)
                             .background(
                                 RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                    .fill(isNow ? FocusTheme.primaryContainer : (owner != nil ? FocusTheme.surface : Color.clear))
+                                    .fill(
+                                        isNow ? FocusTheme.primaryContainer
+                                            : (owner != nil
+                                               ? FocusTheme.surface.opacity(contrast == .increased ? 1.0 : 0.65)
+                                               : Color.clear)
+                                    )
                             )
                             .overlay(
                                 RoundedRectangle(cornerRadius: 7, style: .continuous)
                                     .strokeBorder(
-                                        isNow ? FocusTheme.primary.opacity(0.5)
-                                            : (owner != nil ? FocusTheme.outline : Color.clear),
+                                        isNow ? FocusTheme.primary.opacity(contrast == .increased ? 0.85 : 0.5)
+                                            : (owner != nil ? (contrast == .increased ? FocusTheme.outlineStrong : FocusTheme.outline) : Color.clear),
                                         lineWidth: 1
                                     )
                             )

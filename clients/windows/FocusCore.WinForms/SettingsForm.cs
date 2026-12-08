@@ -2,6 +2,7 @@ using System;
 using System.Drawing;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 namespace FocusCore.WinForms;
 
@@ -54,6 +55,7 @@ internal sealed class SettingsForm : Form
             Font = FocusTheme.Ui(13.5f, FontStyle.Bold),
             ForeColor = FocusTheme.Text,
             BackColor = Color.Transparent,
+            Tag = ThemeRole.PrimaryText,
         });
         Controls.Add(new Label
         {
@@ -63,6 +65,7 @@ internal sealed class SettingsForm : Form
             Font = FocusTheme.Ui(9f),
             ForeColor = FocusTheme.TextMuted,
             BackColor = Color.Transparent,
+            Tag = ThemeRole.MutedText,
         });
 
         AddRule(78);
@@ -93,6 +96,7 @@ internal sealed class SettingsForm : Form
         _message.ForeColor = FocusTheme.TextMuted;
         _message.BackColor = Color.Transparent;
         _message.AutoEllipsis = true;
+        _message.Tag = ThemeRole.MutedText;
         Controls.Add(_message);
 
         AddRule(288);
@@ -105,6 +109,7 @@ internal sealed class SettingsForm : Form
         _autostart.CheckedChanged += (_, _) =>
         {
             SystemIntegration.SetAutostart(_autostart.Checked);
+            _message.Tag = null;
             _message.ForeColor = FocusTheme.SuccessAccent;
             _message.Text = _autostart.Checked
                 ? "FocusCore will start with Windows."
@@ -120,6 +125,7 @@ internal sealed class SettingsForm : Form
             Font = FocusTheme.Ui(9.5f),
             ForeColor = FocusTheme.Text,
             BackColor = Color.Transparent,
+            Tag = ThemeRole.PrimaryText,
         });
         Controls.Add(new Label
         {
@@ -129,6 +135,7 @@ internal sealed class SettingsForm : Form
             Font = FocusTheme.Ui(8.5f),
             ForeColor = FocusTheme.TextMuted,
             BackColor = Color.Transparent,
+            Tag = ThemeRole.MutedText,
         });
 
         var startMenu = FocusTheme.SecondaryButton("Add Start menu shortcut");
@@ -137,6 +144,7 @@ internal sealed class SettingsForm : Form
         startMenu.Click += (_, _) =>
         {
             bool added = SystemIntegration.AddStartMenuShortcut();
+            _message.Tag = added ? null : ThemeRole.ErrorText;
             _message.ForeColor = added ? FocusTheme.SuccessAccent : FocusTheme.ErrorAccent;
             _message.Text = added ? "Start menu shortcut added." : "Could not add the shortcut.";
         };
@@ -172,17 +180,50 @@ internal sealed class SettingsForm : Form
 
         Controls.Add(new Label
         {
-            Text = "FocusCore 0.3.8 · One thing at a time.",
+            Text = "FocusCore 0.3.9 · One thing at a time.",
             Location = new Point(24, 446),
             Size = new Size(300, 18),
             Font = FocusTheme.Ui(8.25f),
             ForeColor = FocusTheme.TextMuted,
             BackColor = Color.Transparent,
+            Tag = ThemeRole.MutedText,
         });
 
         _server.Text = SystemIntegration.GetSyncServerURL();
         _token.Text = SystemIntegration.GetSyncToken();
+        SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
+        ApplyTheme();
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        FocusTheme.ApplyWindowChrome(this);
+    }
+
+    protected override void OnSystemColorsChanged(EventArgs e)
+    {
+        base.OnSystemColorsChanged(e);
+        ApplyTheme();
+    }
+
+    private void OnUserPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e)
+    {
+        if (IsDisposed) return;
+        BeginInvoke(ApplyTheme);
+    }
+
+    private void ApplyTheme()
+    {
+        FocusTheme.Refresh();
+        FocusTheme.ApplyThemeTree(this);
         UpdateConfiguredStatus();
+    }
+
+    protected override void OnFormClosed(FormClosedEventArgs e)
+    {
+        SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
+        base.OnFormClosed(e);
     }
 
     private static Label SectionLabel(string text, int y) => new()
@@ -193,6 +234,7 @@ internal sealed class SettingsForm : Form
         Font = FocusTheme.Ui(8.25f, FontStyle.Bold),
         ForeColor = FocusTheme.TextMuted,
         BackColor = Color.Transparent,
+        Tag = ThemeRole.MutedText,
     };
 
     private static Label Caption(string text, int y) => new()
@@ -203,6 +245,7 @@ internal sealed class SettingsForm : Form
         Font = FocusTheme.Ui(8.75f),
         ForeColor = FocusTheme.TextMuted,
         BackColor = Color.Transparent,
+        Tag = ThemeRole.MutedText,
     };
 
     private void AddField(TextBox box, int x, int y, int width, bool password)
@@ -212,8 +255,7 @@ internal sealed class SettingsForm : Form
             Location = new Point(x, y),
             Size = new Size(width, 32),
             CornerRadius = 6,
-            BackColor = FocusTheme.Surface,
-            BorderColor = FocusTheme.Outline,
+            Role = RoundedPanelRole.Surface,
         };
         box.BorderStyle = BorderStyle.None;
         box.BackColor = FocusTheme.Surface;
@@ -234,6 +276,7 @@ internal sealed class SettingsForm : Form
             Location = new Point(24, y),
             Size = new Size(452, 1),
             BackColor = FocusTheme.Outline,
+            Tag = ThemeRole.Hairline,
         });
     }
 
@@ -277,6 +320,7 @@ internal sealed class SettingsForm : Form
         SystemIntegration.SaveSyncSettings(string.Empty, string.Empty);
         SettingsChanged = true;
         SyncSucceeded = false;
+        _message.Tag = null;
         _message.ForeColor = FocusTheme.SuccessAccent;
         _message.Text = "Disconnected. Everything stays on this PC.";
         UpdateConfiguredStatus();
@@ -286,6 +330,7 @@ internal sealed class SettingsForm : Form
     {
         if (!UrlValid)
         {
+            _message.Tag = ThemeRole.ErrorText;
             _message.ForeColor = FocusTheme.ErrorAccent;
             _message.Text = "Server URL must start with http:// or https://.";
             return;
@@ -293,6 +338,7 @@ internal sealed class SettingsForm : Form
         SystemIntegration.SaveSyncSettings(_server.Text, _token.Text);
         SettingsChanged = true;
         SyncSucceeded = false;
+        _message.Tag = null;
         _message.ForeColor = FocusTheme.SuccessAccent;
         _message.Text = Configured
             ? "Saved. Press Sync now to connect."
@@ -306,12 +352,14 @@ internal sealed class SettingsForm : Form
         string token = _token.Text.Trim();
         if (!UrlValid)
         {
+            _message.Tag = ThemeRole.ErrorText;
             _message.ForeColor = FocusTheme.ErrorAccent;
             _message.Text = "Server URL must start with http:// or https://.";
             return;
         }
         if (server.Length == 0 || token.Length == 0)
         {
+            _message.Tag = ThemeRole.ErrorText;
             _message.ForeColor = FocusTheme.ErrorAccent;
             _message.Text = "Add both a server URL and a token first.";
             return;
@@ -324,6 +372,7 @@ internal sealed class SettingsForm : Form
         _statusText.Text = "Syncing…";
         _statusText.ForeColor = FocusTheme.PauseAccent;
         _statusDot.DotColor = FocusTheme.PauseAccent;
+        _message.Tag = ThemeRole.MutedText;
         _message.ForeColor = FocusTheme.TextMuted;
         _message.Text = "Talking to the server…";
 
@@ -337,6 +386,7 @@ internal sealed class SettingsForm : Form
         _statusText.Text = ok ? "Synced just now" : "Sync failed";
         _statusText.ForeColor = ok ? FocusTheme.SuccessAccent : FocusTheme.ErrorAccent;
         _statusDot.DotColor = ok ? FocusTheme.SuccessAccent : FocusTheme.ErrorAccent;
+        _message.Tag = ok ? null : ThemeRole.ErrorText;
         _message.ForeColor = ok ? FocusTheme.SuccessAccent : FocusTheme.ErrorAccent;
         _message.Text = ok
             ? "Sync complete. The live timer follows your other devices."

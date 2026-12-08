@@ -1,24 +1,28 @@
 package com.focuscore.ui.theme
 
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * FocusCore's v2 "Stone & Slate" palette.
+ * FocusCore's Material 3 theme.
  *
- * Warm alabaster paper in light mode, crisp obsidian in dark mode, and one
- * desaturated slate-blue accent. There is no saturated indigo or neon anywhere.
+ * Uses Android 12+ Material You dynamic color when available, falling back to
+ * the calm Stone & Slate palette on older OS versions.
  */
 private val LightColors = lightColorScheme(
     primary = Color(0xFF4A5D80),
@@ -33,10 +37,15 @@ private val LightColors = lightColorScheme(
     onTertiary = Color(0xFFFFFFFF),
     background = Color(0xFFF6F5F2),
     onBackground = Color(0xFF1C1D20),
-    surface = Color(0xFFFFFFFF),
+    surface = Color(0xFFF6F5F2),
     onSurface = Color(0xFF1C1D20),
     surfaceVariant = Color(0xFFECEAE4),
     onSurfaceVariant = Color(0xFF6B6D76),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFFFFFFF),
+    surfaceContainer = Color(0xFFF0EEEA),
+    surfaceContainerHigh = Color(0xFFECEAE4),
+    surfaceContainerHighest = Color(0xFFE6E4DD),
     outline = Color(0xFFA5A39C),
     outlineVariant = Color(0xFFE2E0DA),
     error = Color(0xFFB54A44),
@@ -56,10 +65,15 @@ private val DarkColors = darkColorScheme(
     onTertiary = Color(0xFF0C0F17),
     background = Color(0xFF0C0D10),
     onBackground = Color(0xFFF4F5F7),
-    surface = Color(0xFF15171C),
+    surface = Color(0xFF0C0D10),
     onSurface = Color(0xFFF4F5F7),
     surfaceVariant = Color(0xFF1F222A),
     onSurfaceVariant = Color(0xFF989DA8),
+    surfaceContainerLowest = Color(0xFF0A0B0E),
+    surfaceContainerLow = Color(0xFF15171C),
+    surfaceContainer = Color(0xFF1B1D24),
+    surfaceContainerHigh = Color(0xFF1F222A),
+    surfaceContainerHighest = Color(0xFF272A34),
     outline = Color(0xFF494B50),
     outlineVariant = Color(0xFF23252B),
     error = Color(0xFFE07878),
@@ -108,6 +122,9 @@ object FocusColors {
 
     @Composable
     fun errorSoft(): Color = if (isSystemInDarkTheme()) errorSoftDark else errorSoftLight
+
+    @Composable
+    fun onAccent(): Color = if (isSystemInDarkTheme()) Color(0xFF0C0F17) else Color.White
 }
 
 private val AppTypography = Typography(
@@ -162,10 +179,20 @@ private val AppShapes = Shapes(
 @Composable
 fun FocusCoreTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    dynamicColor: Boolean = true,
     content: @Composable () -> Unit,
 ) {
+    val context = LocalContext.current
+    val colorScheme = when {
+        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        }
+        darkTheme -> DarkColors
+        else -> LightColors
+    }
+
     MaterialTheme(
-        colorScheme = if (darkTheme) DarkColors else LightColors,
+        colorScheme = colorScheme,
         typography = AppTypography,
         shapes = AppShapes,
         content = content,

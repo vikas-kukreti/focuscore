@@ -22,13 +22,20 @@ FocusCore is a **local-first personal productivity suite** built with native OS 
   4. **Segmented `Today | All` Toggle** + open task count
   5. **Hairline Task List** (Native rounded-square checkbox, title, timebox/repeat metadata, hover/selection play button)
   6. **Honest Footer** (`Stored locally on this device` or live sync state)
-- **Native Controls, Shared Soul:** Each client uses its OS's real UI controls customized subtly with FocusCore's low-saturation **Stone & Slate** (Light) and **Crisp Obsidian** (Dark) palette.
+- **Native Controls, Native Surfaces:** Each client uses its OS's real UI toolkit, inheriting native platform materials and system color roles as the base (macOS popover material + AppKit semantic colors, Windows `SystemColors` + .NET 11 `SystemColorMode.System`, Android 12+ Material 3 dynamic color), with FocusCore's low-saturation **Stone & Slate** / **Crisp Obsidian** palette as the calm fallback and shared status accent tokens.
 
 ---
 
 ## 2. Color Tokens
 
-### Dark Mode (Crisp Obsidian)
+Base window, card, input, text, and hairline tokens come from the host OS when available:
+- **macOS:** Popover and sheet backdrops stay transparent to reveal system material; cards use `.thinMaterial` / `.regularMaterial` (or `.controlBackgroundColor` / `.windowBackgroundColor` under Increase Contrast); text, lines, and primary accent map to AppKit semantic colors (`.labelColor`, `.secondaryLabelColor`, `.separatorColor`, `.tertiaryLabelColor`, `.controlAccentColor`).
+- **Windows (WinForms):** Window, surface, text, and hairline roles map to `SystemColors` (`Control`, `Window`, `WindowText`, `GrayText`, `ControlDark`, `ControlDarkDark`, `Highlight`/`HotTrack` in High Contrast) with `Application.SetColorMode(SystemColorMode.System)` on .NET 11 and DWM dark title bar / `AppsUseLightTheme` fallback.
+- **Android:** Material 3 dynamic color (`dynamicLightColorScheme` / `dynamicDarkColorScheme` on Android 12+) supplies `background`, `surfaceContainer*`, `onSurface*`, `outline*`, and `primary*` roles.
+
+The **Stone & Slate** tokens below serve as the fallback palette (Android 7–11 and static references) and define the restrained phase/status accents across all platforms:
+
+### Dark Mode (Crisp Obsidian — fallback & status accents)
 | Token | Value | Use |
 |---|---|---|
 | `bg` | `#0C0D10` | App / window / popover background |
@@ -46,7 +53,7 @@ FocusCore is a **local-first personal productivity suite** built with native OS 
 | `successAccent` | `#5CB88A` | Synced state, break complete |
 | `errorAccent` | `#E07878` | Sync error, destructive confirm |
 
-### Light Mode (Warm Stone & Slate)
+### Light Mode (Warm Stone & Slate — fallback & status accents)
 | Token | Value | Use |
 |---|---|---|
 | `bg` | `#F6F5F2` | Warm alabaster paper background |
@@ -94,14 +101,14 @@ FocusCore is a **local-first personal productivity suite** built with native OS 
 ### Android (`focuscore_android_ui.html`)
 - **Toolkit:** Kotlin + Jetpack Compose (Material 3).
 - **Layout:** No bottom navigation bar; **Timebox** and **Settings** live as compact icon buttons in the `TopAppBar`.
-- **Native Details:** `16dp` tonal cards, `8dp` `FilterChip` break selectors, `4dp` rounded-square checkboxes, `16dp` segmented `Today | All` control, Glance home widget, Quick Settings tile, and sticky foreground-service notification.
+- **Native Details:** Android 12+ Material 3 dynamic color (`dynamicLightColorScheme` / `dynamicDarkColorScheme`) with Stone & Slate fallback, `16dp` `surfaceContainerLow` tonal cards, `SingleChoiceSegmentedButtonRow` (`Today | All`), `FilterChip` selectors, `4dp` rounded-square checkboxes, Glance home widget, Quick Settings tile, and sticky foreground-service notification.
 
 ### macOS (`focuscore_macos_ui.html`)
 - **Toolkit:** Swift 6 + SwiftUI.
-- **Layout:** Menu bar extra (`MM:SS` + truncated task) opening a `360 pt` `NSPopover`.
-- **Native Details:** `6pt` rounded buttons & `NSTextField`, `NSSegmentedControl` (`Today | All`), `3pt` checkboxes, inline Sync Settings sheet, and floating `NSPanel` celebration across all spaces.
+- **Layout:** Menu bar extra (`MM:SS` + truncated task) opening a `360 pt` translucent popover.
+- **Native Details:** Unpainted popover/sheet roots so system material shows through, `.thinMaterial` cards (solid `.controlBackgroundColor` under Increase Contrast), AppKit semantic text/line/accent colors (`.controlAccentColor`), native `.bordered`/`.borderedProminent` buttons, `NSSegmentedControl` (`Today | All` and `Off / 5m / 10m`), `3pt` checkboxes, inline Sync Settings sheet, and `.regularMaterial` floating `NSPanel` celebration across all spaces.
 
 ### Windows (`focuscore_windows_ui.html`)
-- **Toolkit:** Windows App SDK (**WinUI 3 / Fluent 2**).
-- **Layout:** `760×820` Mica-backdrop main window following the exact same vertical rhythm, including the `Today | All` segmented toggle above the `ListView`.
-- **Native Details:** `8px` Fluent cards, `4px` buttons and `TextBox` (bottom slate accent), `ListView` with `3px` vertical selection indicator pill, `ToggleSwitch` for `"Start with Windows"`, system tray `MenuFlyout`, and topmost `560×320` celebration window.
+- **Toolkit:** C# + WinForms (.NET 11), styled to Fluent 2 proportions without WinUI 3 / Windows App SDK dependencies.
+- **Layout:** `760×820` native-chrome main window following the exact same vertical rhythm, including the `Today | All` segmented toggle above the task list.
+- **Native Details:** `Application.SetColorMode(SystemColorMode.System)` + `SystemColors`-backed surfaces/text (`Control`, `Window`, `WindowText`, `GrayText`, `ControlDark`, `Highlight`/`HotTrack`), `AppsUseLightTheme` + DWM dark title bar fallback, `SystemInformation.HighContrast` & `UIEffectsEnabled` support, standard WinForms buttons/text boxes, custom owner-drawn task rows/controls, system tray menu, and topmost `560×320` celebration window.

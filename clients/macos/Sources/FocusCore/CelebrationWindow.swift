@@ -44,6 +44,7 @@ private struct CelebrationView: View {
     let dismiss: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
     @State private var appeared = false
 
     private var accent: Color {
@@ -132,13 +133,19 @@ private struct CelebrationView: View {
         .padding(.top, 24)
         .padding(.bottom, 22)
         .frame(width: 400, height: 332)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(FocusTheme.surface)
-        )
+        .background {
+            if contrast == .increased {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(Color(nsColor: .windowBackgroundColor))
+            } else {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(.regularMaterial)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(FocusTheme.outline, lineWidth: 1)
+                .strokeBorder(contrast == .increased ? FocusTheme.outlineStrong : FocusTheme.outline, lineWidth: 1)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -170,7 +177,7 @@ private struct CelebrationButtonStyle: ButtonStyle {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(accent)
             )
-            .foregroundStyle(Color.white)
+            .foregroundStyle(FocusTheme.onAccent)
             .opacity(configuration.isPressed ? 0.82 : 1)
     }
 }
