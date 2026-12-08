@@ -68,15 +68,38 @@ restart_app() {
 assert_app_ui() {
   local xml="$1"
   # Assert on stable text that only renders when Compose has drawn the real
-  # v2 main screen: the brand header, the Today/All filter, and the Settings
-  # action (content-desc on the top bar).
-  for needle in "FocusCore" "Today" "All" "Settings"; do
+  # shell: the drawer menu affordance, the Today top bar, and the empty state.
+  for needle in "Open navigation menu" "Today" "No tasks scheduled today"; do
     if ! grep -q "\"$needle\"" "$xml"; then
       echo "::error::$needle missing from $xml (app UI did not render)"
       head -c 2000 "$xml" || true
       exit 1
     fi
   done
+}
+
+assert_drawer_ui() {
+  local xml="$1"
+  # The drawer is the primary navigation on phone widths.
+  for needle in "FocusCore" "Today" "Inbox" "Calendar" "Pomodoro" "Settings"; do
+    if ! grep -q "\"$needle\"" "$xml"; then
+      echo "::error::$needle missing from $xml (navigation drawer did not render)"
+      head -c 2000 "$xml" || true
+      exit 1
+    fi
+  done
+}
+
+open_drawer() {
+  # The hamburger button is at the top-left; tapping its center avoids
+  # depending on a particular uiautomator resource-id.
+  adb shell input tap 30 32
+  sleep 2
+}
+
+close_drawer() {
+  adb shell input keyevent 4
+  sleep 1
 }
 
 echo "abi: $(adb shell getprop ro.product.cpu.abi)"
@@ -118,6 +141,10 @@ adb shell wm dismiss-keyguard
 settle_ui
 dump_ui ui-light.xml
 assert_app_ui ui-light.xml
+open_drawer
+dump_ui ui-light-drawer.xml
+assert_drawer_ui ui-light-drawer.xml
+close_drawer
 mkdir -p screenshots
 adb shell screencap -p /sdcard/today-light.png
 adb pull /sdcard/today-light.png screenshots/today-light.png
@@ -129,6 +156,10 @@ adb shell wm dismiss-keyguard
 settle_ui
 dump_ui ui-dark.xml
 assert_app_ui ui-dark.xml
+open_drawer
+dump_ui ui-dark-drawer.xml
+assert_drawer_ui ui-dark-drawer.xml
+close_drawer
 adb shell screencap -p /sdcard/today-dark.png
 adb pull /sdcard/today-dark.png screenshots/today-dark.png
 adb shell cmd uimode night no
