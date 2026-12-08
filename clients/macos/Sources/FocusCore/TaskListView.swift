@@ -1,11 +1,7 @@
 import SwiftUI
 
-private struct IdentifiableTaskID: Identifiable {
-    let id: UUID
-}
-
-/// Primary task list surface for Today, All Tasks, and Completed, paired with
-/// a trailing TaskDetailPopoverView inspector (or sheet on narrow windows).
+/// Primary task list surface for Today, Inbox, and secondary Completed view,
+/// paired with the shared trailing detail inspector / narrow-window sheet.
 struct TaskListView: View {
     @EnvironmentObject var service: FocusCoreService
     @EnvironmentObject var nav: AppNavigationState
@@ -36,13 +32,27 @@ struct TaskListView: View {
             return selected
         }
         return FocusTaskQueries.todayOpenTasks(from: service).first
+            ?? FocusTaskQueries.inboxOpenTasks(from: service).first
             ?? FocusTaskQueries.allOpenTasks(from: service).first
     }
 
     private var countLabel: String {
-        let base = destination == .completed
-            ? "\(tasks.count) completed"
-            : "\(tasks.count) open"
+        let base: String
+        switch destination {
+        case .today:
+            let overdueCount = tasks.filter { FocusTaskQueries.isOverdue($0) }.count
+            if overdueCount > 0 && trimmedSearch.isEmpty {
+                base = "\(tasks.count) open · \(overdueCount) overdue"
+            } else {
+                base = "\(tasks.count) open"
+            }
+        case .inbox:
+            base = "\(tasks.count) unscheduled"
+        case .completed:
+            base = "\(tasks.count) completed"
+        case .calendar, .pomodoro, .settings:
+            base = "\(tasks.count)"
+        }
         if trimmedSearch.isEmpty {
             return base
         }
@@ -50,61 +60,15 @@ struct TaskListView: View {
     }
 
     var body: some View {
-        GeometryReader { geo in
-            let canShowTrailingInspector = geo.size.width >= 720
-
-            HStack(spacing: 0) {
-                listColumn(canShowTrailingInspector: canShowTrailingInspector)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                if canShowTrailingInspector, let inspectedId = nav.inspectedTaskId {
-                    Rectangle()
-                        .fill(FocusTheme.outline)
-                        .frame(width: 1)
-
-                    TaskDetailPopoverView(
-                        taskId: inspectedId,
-                        showsBackButton: false,
-                        closeOnStartFocus: false,
-                        onClose: { nav.inspectedTaskId = nil },
-                        onDelete: onRequestDelete,
-                        onToast: onToast
-                    )
-                    .frame(width: 340)
-                    .frame(maxHeight: .infinity)
+        TaskInspectorSplitView(onRequestDelete: onRequestDelete, onToast: onToast) { canShowTrailingInspector in
+            listColumn(canShowTrailingInspector: canShowTrailingInspector)
+        }
+        .onAppear {
+            if nav.pendingQuickAddFocus && (destination == .today || destination == .inbox) {
+                nav.pendingQuickAddFocus = false
+                Swift.Task { @MainActor in
+                    nav.focusQuickAddToken &+= 1
                 }
-            }
-            .onChange(of: canShowTrailingInspector) { wide in
-                if !wide, let inspectedId = nav.inspectedTaskId {
-                    nav.inspectedTaskId = nil
-                    nav.sheetTaskId = inspectedId
-                } else if wide, let sheetId = nav.sheetTaskId {
-                    nav.sheetTaskId = nil
-                    nav.inspectedTaskId = sheetId
-                }
-            }
-            .sheet(item: Binding<IdentifiableTaskID?>(
-                get: {
-                    guard !canShowTrailingInspector, let id = nav.sheetTaskId else { return nil }
-                    return IdentifiableTaskID(id: id)
-                },
-                set: { next in
-                    nav.sheetTaskId = next?.id
-                }
-            )) { item in
-                TaskDetailPopoverView(
-                    taskId: item.id,
-                    showsBackButton: true,
-                    closeOnStartFocus: true,
-                    onClose: { nav.sheetTaskId = nil },
-                    onDelete: { task in
-                        nav.sheetTaskId = nil
-                        onRequestDelete(task)
-                    },
-                    onToast: onToast
-                )
-                .environmentObject(service)
-                .frame(minWidth: 380, idealWidth: 400, minHeight: 500, idealHeight: 560)
             }
         }
     }
@@ -123,9 +87,12 @@ struct TaskListView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
-                        if destination != .completed {
+                        if destination == .today || destination == .inbox {
                             QuickAddBar(
-                                scheduledToday: destination == .today,
+                                placeholder: destination == .inbox
+                                    ? "Add a task to Inbox…"
+                                    : "What do you want to focus on?",
+                                scheduleTarget: destination == .inbox ? .inbox : .today,
                                 focusTrigger: nav.focusQuickAddToken,
                                 onFocusedChange: { nav.isQuickAddFocused = $0 },
                                 onTaskAdded: { createdId in
@@ -136,15 +103,23 @@ struct TaskListView: View {
                         }
 
                         if tasks.isEmpty {
-                            emptyState
+                            emptyState(canShowTrailingInspector: canShowTrailingInspector)
                         } else {
-                            taskListCard(canShowTrailingInspector: canShowTrailingInspector)
+                            TaskListCard(
+                                tasks: tasks,
+                                subtaskCounts: subtaskCounts,
+                                canShowTrailingInspector: canShowTrailingInspector,
+                                showOverdueDate: destination == .today,
+                                onRequestDelete: onRequestDelete,
+                                onToast: onToast
+                            )
                         }
                     }
                     .padding(22)
                 }
                 .scrollIndicators(.never)
                 .onChange(of: nav.focusQuickAddToken) { _ in
+                    nav.pendingQuickAddFocus = false
                     proxy.scrollTo("quick-add-top", anchor: .top)
                 }
             }
@@ -161,6 +136,10 @@ struct TaskListView: View {
 
                     if destination == .today {
                         Text(Date.now.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
+                            .font(.system(size: 12))
+                            .foregroundStyle(FocusTheme.textMuted)
+                    } else if destination == .inbox {
+                        Text("Unscheduled")
                             .font(.system(size: 12))
                             .foregroundStyle(FocusTheme.textMuted)
                     }
@@ -186,7 +165,7 @@ struct TaskListView: View {
             Spacer(minLength: 10)
 
             CompactTimerChip(startTarget: startTarget) {
-                nav.selectDestination(.focus)
+                nav.selectDestination(.pomodoro)
             }
 
             Button {
@@ -200,108 +179,137 @@ struct TaskListView: View {
         }
     }
 
-    private func taskListCard(canShowTrailingInspector: Bool) -> some View {
-        let shown = Array(tasks.enumerated())
-        return VStack(spacing: 0) {
-            ForEach(shown, id: \.element.id) { index, task in
-                TaskRow(
-                    task: task,
-                    subtaskCounts: subtaskCounts[task.id],
-                    loggedMinutes: service.taskFocusedSeconds(task.id) / 60,
-                    isActive: service.timerState.taskId == task.id,
-                    isSelected: nav.selectedTaskId == task.id,
-                    isCompact: false,
-                    onSelect: {
-                        if canShowTrailingInspector {
-                            nav.openTask(task.id, inlineInspector: true)
-                        } else {
-                            nav.selectedTaskId = task.id
+    @ViewBuilder
+    private func emptyState(canShowTrailingInspector: Bool) -> some View {
+        if !trimmedSearch.isEmpty {
+            let todayMatches = FocusTaskQueries.tasks(for: .today, searchText: trimmedSearch, in: service)
+            let inboxMatches = FocusTaskQueries.tasks(for: .inbox, searchText: trimmedSearch, in: service)
+            let completedMatches = FocusTaskQueries.tasks(for: .completed, searchText: trimmedSearch, in: service)
+            let allOpenMatches = FocusTaskQueries.matchingAllOpenTasks(searchText: trimmedSearch, in: service)
+            let futureMatches = allOpenMatches.filter {
+                !FocusTaskQueries.isInToday($0) && !FocusTaskQueries.isInInbox($0)
+            }
+
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 22, weight: .regular))
+                        .foregroundStyle(FocusTheme.textMuted.opacity(0.75))
+
+                    Text("No matching tasks")
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(FocusTheme.text)
+                    Text("No tasks match “\(trimmedSearch)” in \(destination.title).")
+                        .font(.system(size: 12))
+                        .foregroundStyle(FocusTheme.textMuted)
+
+                    HStack(spacing: 8) {
+                        Button("Clear search") {
+                            nav.searchText = ""
                         }
-                    },
-                    onOpenDetail: {
-                        nav.openTask(task.id, inlineInspector: canShowTrailingInspector)
-                    },
-                    onFocus: {
-                        nav.selectedTaskId = task.id
-                        service.startTimer(taskId: task.id)
-                    },
-                    onToggle: {
-                        let done = task.status != "done"
-                        let repeating = done && task.repeatRule != "none"
-                        Task {
-                            let nextDate = await service.setDone(task: task, done: done)
-                            if repeating {
-                                onToast(RepeatChip.advanceLabel(nextDate))
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+
+                        if destination != .today && !todayMatches.isEmpty {
+                            Button("Check Today (\(todayMatches.count))") {
+                                nav.selectDestination(.today)
                             }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
                         }
-                    },
-                    onDelete: {
-                        onRequestDelete(task)
+
+                        if destination != .inbox && !inboxMatches.isEmpty {
+                            Button("Check Inbox (\(inboxMatches.count))") {
+                                nav.selectDestination(.inbox)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                        }
+
+                        if let firstFutureDate = futureMatches.first?.scheduledDate {
+                            Button("View in Calendar (\(futureMatches.count))") {
+                                nav.openCalendar(on: firstFutureDate)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+
+                        if destination != .completed && !completedMatches.isEmpty {
+                            Button("Check Completed (\(completedMatches.count))") {
+                                nav.selectDestination(.completed)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
                     }
-                )
-                if index < shown.count - 1 {
-                    Rectangle()
-                        .fill(FocusTheme.outline)
-                        .frame(height: 1)
-                        .padding(.leading, 14)
+                    .padding(.top, 4)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 32)
+                .padding(.horizontal, 20)
+                .focusCard()
+
+                if !allOpenMatches.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("OTHER MATCHING TASKS")
+                            .font(.system(size: 10, weight: .semibold))
+                            .tracking(0.6)
+                            .foregroundStyle(FocusTheme.textMuted)
+
+                        TaskListCard(
+                            tasks: allOpenMatches,
+                            subtaskCounts: subtaskCounts,
+                            canShowTrailingInspector: canShowTrailingInspector,
+                            showOverdueDate: true,
+                            onRequestDelete: onRequestDelete,
+                            onToast: onToast
+                        )
+                    }
                 }
             }
-        }
-        .focusCard()
-    }
+        } else {
+            VStack(spacing: 8) {
+                Image(systemName: destination.symbol)
+                    .font(.system(size: 22, weight: .regular))
+                    .foregroundStyle(FocusTheme.textMuted.opacity(0.75))
 
-    private var emptyState: some View {
-        let allMatches = trimmedSearch.isEmpty
-            ? []
-            : FocusTaskQueries.tasks(for: .all, searchText: trimmedSearch, in: service)
-
-        return VStack(spacing: 8) {
-            Image(systemName: trimmedSearch.isEmpty ? destination.symbol : "magnifyingglass")
-                .font(.system(size: 22, weight: .regular))
-                .foregroundStyle(FocusTheme.textMuted.opacity(0.75))
-
-            if !trimmedSearch.isEmpty {
-                Text("No matching tasks")
-                    .font(.system(size: 13.5, weight: .semibold))
-                    .foregroundStyle(FocusTheme.text)
-                Text("No tasks match “\(trimmedSearch)” in \(destination.title).")
-                    .font(.system(size: 12))
-                    .foregroundStyle(FocusTheme.textMuted)
-                HStack(spacing: 8) {
-                    Button("Clear search") {
-                        nav.searchText = ""
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-
-                    if destination != .all && !allMatches.isEmpty {
-                        Button("Search All Tasks (\(allMatches.count))") {
-                            nav.selectDestination(.all)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
-                    }
-                }
-                .padding(.top, 4)
-            } else {
                 switch destination {
                 case .today:
-                    let hasBacklog = !FocusTaskQueries.allOpenTasks(from: service).isEmpty
-                    Text("Nothing scheduled")
+                    let inboxCount = FocusTaskQueries.inboxOpenTasks(from: service).count
+                    Text("No tasks scheduled today")
                         .font(.system(size: 13.5, weight: .semibold))
                         .foregroundStyle(FocusTheme.text)
-                    Text(hasBacklog
-                         ? "Switch to All Tasks to see your full list."
-                         : "Type above to add a task.")
+                    Text(inboxCount > 0
+                         ? "No tasks scheduled today — check Inbox or add one above."
+                         : "Type above to add a task for today.")
                         .font(.system(size: 12))
                         .foregroundStyle(FocusTheme.textMuted)
-                case .all:
-                    Text("No open tasks")
+                    if inboxCount > 0 {
+                        Button("Check Inbox (\(inboxCount))") {
+                            nav.selectDestination(.inbox)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .padding(.top, 4)
+                    }
+                case .inbox:
+                    let todayCount = FocusTaskQueries.todayOpenTasks(from: service).count
+                    Text("Inbox is clear")
                         .font(.system(size: 13.5, weight: .semibold))
                         .foregroundStyle(FocusTheme.text)
-                    Text("Type above to add a task.")
+                    Text(todayCount > 0
+                         ? "You have \(todayCount) open task\(todayCount == 1 ? "" : "s") in Today — or capture something unscheduled above."
+                         : "Capture unscheduled tasks here before picking a day.")
                         .font(.system(size: 12))
                         .foregroundStyle(FocusTheme.textMuted)
+                    if todayCount > 0 {
+                        Button("Check Today (\(todayCount))") {
+                            nav.selectDestination(.today)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .padding(.top, 4)
+                    }
                 case .completed:
                     Text("No completed tasks yet")
                         .font(.system(size: 13.5, weight: .semibold))
@@ -309,14 +317,14 @@ struct TaskListView: View {
                     Text("Finished one-off tasks appear here.")
                         .font(.system(size: 12))
                         .foregroundStyle(FocusTheme.textMuted)
-                case .focus, .settings:
+                case .calendar, .pomodoro, .settings:
                     EmptyView()
                 }
             }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 36)
+            .padding(.horizontal, 20)
+            .focusCard()
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 36)
-        .padding(.horizontal, 20)
-        .focusCard()
     }
 }

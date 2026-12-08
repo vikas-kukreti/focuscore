@@ -37,7 +37,7 @@ Build a local-first, ultra-low-resource personal productivity suite inspired by 
 ## 3. Core Functional Requirements
 
 1. **Task & Inbox Management:**
-   - Global quick-add for one-off tasks into Backlog/Inbox or Today.
+   - Global quick-add for one-off tasks into Inbox (`scheduled_date = NULL`), Today, or a selected Calendar date.
    - Single-level nested subtasks with completion toggles.
    - Plaintext/Markdown notes pane per parent task.
 2. **Task-Linked Pomodoro & Time Tracking:**
@@ -59,8 +59,8 @@ Build a local-first, ultra-low-resource personal productivity suite inspired by 
 - **Quick Settings Tile & Home Screen Widget:** Android `TileService` to start/pause focus from the notification shade, plus a lightweight Glance (`androidx.glance`) home screen widget showing Today's top tasks.
 
 ### C. macOS Client (`/clients/macos` — Swift & SwiftUI)
-- **Main Desktop Window:** Normal macOS app window (`1180×760` default, Dock icon, hidden/transparent titlebar with native traffic lights) with a Zen-inspired collapsible left sidebar (`Today`, `All Tasks`, `Completed`, `Focus`, `Settings`, search, and live timer/sync status), rounded inset content canvas, trailing task detail inspector, and keyboard shortcuts (`Cmd+N`, `Cmd+F`, `Cmd+1/2/3`, `Cmd+,`, `Space`). Closing the window keeps the menu bar extra running.
-- **Menu Bar Extra (`MenuBarExtra` / `NSStatusItem`):** Native menu bar item displaying the live `MM:SS` countdown and truncated active task title directly in the macOS top bar. Clicking opens a compact `360 pt` core popover (`MenuBarCoreView`) with the running timer card, active/Today tasks, quick-add input, and an **Open FocusCore** action.
+- **Main Desktop Window:** Normal macOS app window (`1180×760` default, Dock icon, hidden/transparent titlebar with native traffic lights) with a Zen-inspired collapsible left sidebar aligned with the unified FocusCore navigation (`Today`, `Inbox`, `Calendar`, `Pomodoro`, `Settings`, plus a low-emphasis secondary `Completed` row, search, and live timer/sync status), rounded inset content canvas, `CalendarView` (month grid + selected-day task list including completed tasks + date-targeted quick add), trailing task detail inspector, and keyboard shortcuts (`Cmd+N`, `Cmd+F`, `Cmd+1/2/3/4` for Today/Inbox/Calendar/Pomodoro, `Cmd+,` Settings, `Ctrl+Cmd+S` sidebar toggle, `Cmd+0` open window, `Space` pause/resume). Closing the window keeps the menu bar extra running.
+- **Menu Bar Extra (`MenuBarExtra` / `NSStatusItem`):** Native menu bar item displaying the live `MM:SS` countdown and truncated active task title directly in the macOS top bar. Clicking opens a compact `360 pt` core popover (`MenuBarCoreView`) with the running timer card, active task plus up to 3 Today tasks (falling back to Inbox when Today is empty), quick-add input for Today, and an **Open FocusCore** action.
 - **Native macOS Notifications:** `UNUserNotificationCenter` actionable notifications for Pomodoro completion and breaks.
 - **Global Shortcut:** System-wide hotkey (`Control+Shift+Space`) to open a compact quick-add popover near the menu bar without forcing open the full window.
 

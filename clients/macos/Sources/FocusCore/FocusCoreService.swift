@@ -348,7 +348,7 @@ public final class FocusCoreService: ObservableObject {
     }
 
     @discardableResult
-    public func quickAdd(title: String, repeatRule: String = "none", scheduledToday: Bool = true) -> UUID? {
+    public func quickAdd(title: String, repeatRule: String = "none", scheduledDate: Date?) -> UUID? {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         guard isOpen else {
@@ -356,8 +356,8 @@ public final class FocusCoreService: ObservableObject {
             return nil
         }
         let idPtr: UnsafePointer<Int8>?
-        if scheduledToday {
-            let day = Self.dayString()
+        if let scheduledDate {
+            let day = Self.dayString(scheduledDate)
             idPtr = day.withCString { dayPtr in
                 repeatRule.withCString { rulePtr in
                     trimmed.withCString {
@@ -380,6 +380,11 @@ public final class FocusCoreService: ObservableObject {
         focuscore_string_free(UnsafeMutableRawPointer(mutating: idPtr))
         Task { await refreshTasks() }
         return createdId
+    }
+
+    @discardableResult
+    public func quickAdd(title: String, repeatRule: String = "none", scheduledToday: Bool = true) -> UUID? {
+        quickAdd(title: title, repeatRule: repeatRule, scheduledDate: scheduledToday ? Date() : nil)
     }
 
     public func quickAddSubtask(parentId: UUID, title: String) async {

@@ -6,7 +6,7 @@ enum TimerCardStyle {
 }
 
 /// Shared Pomodoro / Stopwatch timer card used in both the compact menu bar extra
-/// and the full Focus view inside the main window.
+/// and the full Pomodoro view inside the main window.
 struct TimerCardView: View {
     @EnvironmentObject var service: FocusCoreService
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -321,8 +321,8 @@ struct CompactTimerChip: View {
                 }
             }
             .buttonStyle(.plain)
-            .help("Open Focus view (⌘3)")
-            .accessibilityLabel("Timer status. Open Focus view.")
+            .help("Open Pomodoro view (⌘4)")
+            .accessibilityLabel("Timer status. Open Pomodoro view.")
 
             Button {
                 if isRunning {

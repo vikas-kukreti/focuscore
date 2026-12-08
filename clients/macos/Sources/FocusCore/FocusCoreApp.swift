@@ -115,20 +115,26 @@ private struct NavigateCommandButtons: View {
         }
         .keyboardShortcut("1", modifiers: .command)
 
-        Button("All Tasks") {
-            navigate(to: .all)
+        Button("Inbox") {
+            navigate(to: .inbox)
         }
         .keyboardShortcut("2", modifiers: .command)
 
-        Button("Focus") {
-            navigate(to: .focus)
+        Button("Calendar") {
+            navigate(to: .calendar)
         }
         .keyboardShortcut("3", modifiers: .command)
+
+        Button("Pomodoro") {
+            navigate(to: .pomodoro)
+        }
+        .keyboardShortcut("4", modifiers: .command)
+
+        Divider()
 
         Button("Completed") {
             navigate(to: .completed)
         }
-        .keyboardShortcut("4", modifiers: .command)
 
         Divider()
 

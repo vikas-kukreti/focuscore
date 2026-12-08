@@ -6,6 +6,18 @@ and task-linked Pomodoro/time tracking.
 **Local-first, zero WebViews.** Every client uses native OS UI toolkits
 (<40 MB idle RAM, near-zero idle CPU).
 
+### Navigation & views (macOS)
+
+FocusCore's desktop window uses five primary destinations (plus a low-emphasis **Completed** row in the sidebar):
+
+- **Today (`⌘1`)** — open tasks scheduled for today or overdue (`scheduledDate <= today`), with quick add targeting today.
+- **Inbox (`⌘2`)** — open unscheduled tasks (`scheduledDate == nil`), with quick add targeting Inbox.
+- **Calendar (`⌘3`)** — month grid with weekday headers and task-count indicators, selected-day task list (including completed tasks checked off visibly), and date-targeted quick add.
+- **Pomodoro (`⌘4`)** — expanded timer workspace drawing candidate tasks from Today first, then Inbox.
+- **Settings (`⌘,`)** — optional sync and launch-at-login configuration.
+
+The compact menu bar popover shows the live timer, active task, and up to 3 open Today tasks (falling back to Inbox when Today is empty), with Today quick add (`⌃⇧Space` globally).
+
 ### Timer and breaks
 
 - A five-second **Get ready** countdown starts every fresh Pomodoro.

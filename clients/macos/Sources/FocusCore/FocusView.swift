@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Dedicated Focus workspace showing an expanded timer card, session mode/break
+/// Dedicated Pomodoro workspace showing an expanded timer card, session mode/break
 /// controls, today's focused summary, and quick task switching when idle.
 struct FocusView: View {
     @EnvironmentObject var service: FocusCoreService
@@ -9,9 +9,8 @@ struct FocusView: View {
     let onToast: (String) -> Void
 
     private var openCandidates: [TaskModel] {
-        let today = FocusTaskQueries.todayOpenTasks(from: service)
-        if !today.isEmpty { return today }
-        return FocusTaskQueries.allOpenTasks(from: service)
+        FocusTaskQueries.todayOpenTasks(from: service)
+            + FocusTaskQueries.inboxOpenTasks(from: service)
     }
 
     private var startTarget: TaskModel? {
@@ -66,7 +65,7 @@ struct FocusView: View {
     private var header: some View {
         HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Focus")
+                Text("Pomodoro")
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(FocusTheme.text)
                 Text("One thing at a time.")

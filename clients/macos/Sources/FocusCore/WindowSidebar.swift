@@ -17,8 +17,8 @@ struct WindowSidebar: View {
         FocusTaskQueries.todayOpenTasks(from: service).count
     }
 
-    private var allCount: Int {
-        FocusTaskQueries.allOpenTasks(from: service).count
+    private var inboxCount: Int {
+        FocusTaskQueries.inboxOpenTasks(from: service).count
     }
 
     private var completedCount: Int {
@@ -70,7 +70,7 @@ struct WindowSidebar: View {
         .onChange(of: nav.searchText) { query in
             let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty && !nav.destination.isTaskList {
-                nav.selectDestination(.all)
+                nav.selectDestination(.today)
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .focusCoreToggleSidebar)) { _ in
@@ -177,7 +177,7 @@ struct WindowSidebar: View {
             )
             .padding(.horizontal, 12)
 
-            // Smart-list navigation
+            // Primary navigation + low-emphasis Completed secondary row
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     VStack(alignment: .leading, spacing: 3) {
@@ -189,8 +189,8 @@ struct WindowSidebar: View {
                             .padding(.bottom, 2)
 
                         sidebarRow(.today, count: todayCount)
-                        sidebarRow(.all, count: allCount)
-                        sidebarRow(.completed, count: completedCount)
+                        sidebarRow(.inbox, count: inboxCount)
+                        sidebarRow(.calendar, count: nil)
                     }
 
                     VStack(alignment: .leading, spacing: 3) {
@@ -201,9 +201,17 @@ struct WindowSidebar: View {
                             .padding(.horizontal, 10)
                             .padding(.bottom, 2)
 
-                        sidebarRow(.focus, count: nil)
+                        sidebarRow(.pomodoro, count: nil)
                         sidebarRow(.settings, count: nil)
                     }
+
+                    Rectangle()
+                        .fill(FocusTheme.outline)
+                        .frame(height: 1)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 2)
+
+                    sidebarRow(.completed, count: completedCount, lowEmphasis: true)
                 }
                 .padding(.horizontal, 10)
             }
@@ -221,7 +229,7 @@ struct WindowSidebar: View {
         }
     }
 
-    private func sidebarRow(_ item: SidebarDestination, count: Int?) -> some View {
+    private func sidebarRow(_ item: SidebarDestination, count: Int?, lowEmphasis: Bool = false) -> some View {
         let isSelected = nav.destination == item
         let isHovered = hoveredDestination == item
 
@@ -230,31 +238,35 @@ struct WindowSidebar: View {
         } label: {
             HStack(spacing: 9) {
                 Image(systemName: isSelected ? item.activeSymbol : item.symbol)
-                    .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
-                    .foregroundStyle(isSelected ? FocusTheme.primary : FocusTheme.textMuted)
+                    .font(.system(size: lowEmphasis ? 12 : 13, weight: isSelected ? .semibold : .medium))
+                    .foregroundStyle(isSelected ? FocusTheme.primary : FocusTheme.textMuted.opacity(lowEmphasis ? 0.8 : 1))
                     .frame(width: 18)
 
                 Text(item.title)
-                    .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
-                    .foregroundStyle(isSelected ? FocusTheme.onPrimaryContainer : FocusTheme.text)
+                    .font(.system(size: lowEmphasis ? 11.5 : 12.5, weight: isSelected ? .semibold : (lowEmphasis ? .regular : .medium)))
+                    .foregroundStyle(isSelected
+                                     ? FocusTheme.onPrimaryContainer
+                                     : (lowEmphasis ? FocusTheme.textMuted : FocusTheme.text))
                     .lineLimit(1)
 
                 Spacer(minLength: 4)
 
-                if item == .focus && service.timerState.kind != .idle {
+                if item == .pomodoro && service.timerState.kind != .idle {
                     BreathingDot(
                         color: service.timerState.phase == "break" ? FocusTheme.breakAccent : FocusTheme.primary,
                         breathing: service.timerState.kind == .running
                     )
                 } else if let count, count > 0 {
                     Text("\(count)")
-                        .font(.system(size: 11, weight: .medium, design: .monospaced))
+                        .font(.system(size: lowEmphasis ? 10.5 : 11, weight: .medium, design: .monospaced))
                         .monospacedDigit()
-                        .foregroundStyle(isSelected ? FocusTheme.primary : FocusTheme.textMuted)
+                        .foregroundStyle(isSelected
+                                         ? FocusTheme.primary
+                                         : FocusTheme.textMuted.opacity(lowEmphasis ? 0.8 : 1))
                 }
             }
             .padding(.horizontal, 10)
-            .padding(.vertical, 7)
+            .padding(.vertical, lowEmphasis ? 5.5 : 7)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -268,6 +280,7 @@ struct WindowSidebar: View {
         .onHover { hovering in
             hoveredDestination = hovering ? item : (hoveredDestination == item ? nil : hoveredDestination)
         }
+        .help(item.shortcutHint.map { "\(item.title) (\($0))" } ?? item.title)
         .accessibilityLabel(rowAccessibilityLabel(item, count: count))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
@@ -305,11 +318,11 @@ struct WindowSidebar: View {
         let subtitle: String = {
             if isBreak { return "Take a break" }
             if let activeTask { return activeTask.title }
-            return kind == .idle ? "No active task" : "Focus session"
+            return kind == .idle ? "No active task" : "Pomodoro session"
         }()
 
         return Button {
-            nav.selectDestination(.focus)
+            nav.selectDestination(.pomodoro)
         } label: {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 6) {
@@ -343,8 +356,8 @@ struct WindowSidebar: View {
             )
         }
         .buttonStyle(.plain)
-        .help("Open Focus timer (⌘3)")
-        .accessibilityLabel("Timer: \(statusText), \(FocusTaskQueries.formattedClock(seconds: clockSec)), \(subtitle)")
+        .help("Open Pomodoro timer (⌘4)")
+        .accessibilityLabel("Pomodoro timer: \(statusText), \(FocusTaskQueries.formattedClock(seconds: clockSec)), \(subtitle)")
     }
 
     private var bottomSyncRow: some View {
@@ -403,9 +416,16 @@ struct WindowSidebar: View {
             .accessibilityLabel("Search tasks")
 
             VStack(spacing: 6) {
-                ForEach(SidebarDestination.allCases) { item in
+                ForEach(SidebarDestination.primaryCases) { item in
                     collapsedIconButton(item)
                 }
+
+                Rectangle()
+                    .fill(FocusTheme.outline)
+                    .frame(width: 24, height: 1)
+                    .padding(.vertical, 2)
+
+                collapsedIconButton(.completed, lowEmphasis: true)
             }
             .padding(.top, 4)
 
@@ -417,15 +437,15 @@ struct WindowSidebar: View {
         .frame(maxWidth: .infinity)
     }
 
-    private func collapsedIconButton(_ item: SidebarDestination) -> some View {
+    private func collapsedIconButton(_ item: SidebarDestination, lowEmphasis: Bool = false) -> some View {
         let isSelected = nav.destination == item
         let isHovered = hoveredDestination == item
         let count: Int? = {
             switch item {
             case .today: return todayCount
-            case .all: return allCount
+            case .inbox: return inboxCount
             case .completed: return completedCount
-            case .focus, .settings: return nil
+            case .calendar, .pomodoro, .settings: return nil
             }
         }()
 
@@ -434,9 +454,9 @@ struct WindowSidebar: View {
         } label: {
             ZStack(alignment: .topTrailing) {
                 Image(systemName: isSelected ? item.activeSymbol : item.symbol)
-                    .font(.system(size: 14.5, weight: isSelected ? .semibold : .medium))
-                    .foregroundStyle(isSelected ? FocusTheme.primary : FocusTheme.textMuted)
-                    .frame(width: 40, height: 36)
+                    .font(.system(size: lowEmphasis ? 13 : 14.5, weight: isSelected ? .semibold : .medium))
+                    .foregroundStyle(isSelected ? FocusTheme.primary : FocusTheme.textMuted.opacity(lowEmphasis ? 0.8 : 1))
+                    .frame(width: 40, height: lowEmphasis ? 32 : 36)
                     .background(
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
                             .fill(isSelected
@@ -444,7 +464,7 @@ struct WindowSidebar: View {
                                   : (isHovered ? FocusTheme.surfaceSubtle.opacity(0.6) : Color.clear))
                     )
 
-                if item == .focus && service.timerState.kind != .idle {
+                if item == .pomodoro && service.timerState.kind != .idle {
                     BreathingDot(
                         color: service.timerState.phase == "break" ? FocusTheme.breakAccent : FocusTheme.primary,
                         breathing: service.timerState.kind == .running
@@ -470,7 +490,7 @@ struct WindowSidebar: View {
 
         return VStack(spacing: 8) {
             Button {
-                nav.selectDestination(.focus)
+                nav.selectDestination(.pomodoro)
             } label: {
                 VStack(spacing: 3) {
                     BreathingDot(
@@ -495,8 +515,8 @@ struct WindowSidebar: View {
                 )
             }
             .buttonStyle(.plain)
-            .help("Focus timer: \(FocusTaskQueries.formattedClock(seconds: clockSec)) (⌘3)")
-            .accessibilityLabel("Focus timer \(FocusTaskQueries.formattedClock(seconds: clockSec))")
+            .help("Pomodoro timer: \(FocusTaskQueries.formattedClock(seconds: clockSec)) (⌘4)")
+            .accessibilityLabel("Pomodoro timer \(FocusTaskQueries.formattedClock(seconds: clockSec))")
 
             Button {
                 nav.selectDestination(.settings)
@@ -526,6 +546,9 @@ struct WindowSidebar: View {
     }
 
     private func rowAccessibilityLabel(_ item: SidebarDestination, count: Int?) -> String {
+        if item == .pomodoro && service.timerState.kind != .idle {
+            return "\(item.title), timer active"
+        }
         if let count {
             return "\(item.title), \(count)"
         }

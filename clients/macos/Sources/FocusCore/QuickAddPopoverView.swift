@@ -38,7 +38,7 @@ struct QuickAddPopoverView: View {
 
             QuickAddBar(
                 placeholder: "Add a task for Today…",
-                scheduledToday: true,
+                scheduleTarget: .today,
                 focusTrigger: coordinator.focusQuickAddToken,
                 focusOnAppear: true,
                 clearOnEscape: false,

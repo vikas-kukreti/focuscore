@@ -95,12 +95,17 @@ struct MainWindowView: View {
 
         Group {
             switch nav.destination {
-            case .today, .all, .completed:
+            case .today, .inbox, .completed:
                 TaskListView(
                     onRequestDelete: { pendingDelete = $0 },
                     onToast: showToast
                 )
-            case .focus:
+            case .calendar:
+                CalendarView(
+                    onRequestDelete: { pendingDelete = $0 },
+                    onToast: showToast
+                )
+            case .pomodoro:
                 FocusView(onToast: showToast)
             case .settings:
                 SettingsView()

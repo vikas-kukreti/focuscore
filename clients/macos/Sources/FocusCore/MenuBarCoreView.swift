@@ -27,21 +27,21 @@ struct MenuBarCoreView: View {
         FocusTaskQueries.todayOpenTasks(from: service)
     }
 
-    private var allOpen: [TaskModel] {
-        FocusTaskQueries.allOpenTasks(from: service)
+    private var inboxOpen: [TaskModel] {
+        FocusTaskQueries.inboxOpenTasks(from: service)
     }
 
-    private var isShowingFallbackAll: Bool {
-        todayOpen.isEmpty && !allOpen.isEmpty
+    private var isShowingFallbackInbox: Bool {
+        todayOpen.isEmpty && !inboxOpen.isEmpty
     }
 
-    /// Active task (if any) followed by up to 3 open tasks from Today (or All as fallback).
+    /// Active task (if any) followed by up to 3 open tasks from Today (or Inbox as fallback).
     private var glanceableTasks: [TaskModel] {
         var result: [TaskModel] = []
         if let activeTask {
             result.append(activeTask)
         }
-        let pool = todayOpen.isEmpty ? allOpen : todayOpen
+        let pool = todayOpen.isEmpty ? inboxOpen : todayOpen
         var addedOthers = 0
         for task in pool {
             if task.id == activeTask?.id { continue }
@@ -63,8 +63,9 @@ struct MenuBarCoreView: View {
 
     private var sectionLabel: String {
         if activeTask != nil && !todayOpen.isEmpty { return "ACTIVE & TODAY" }
+        if activeTask != nil && isShowingFallbackInbox { return "ACTIVE & INBOX" }
         if activeTask != nil { return "ACTIVE TASK" }
-        if isShowingFallbackAll { return "UP NEXT" }
+        if isShowingFallbackInbox { return "INBOX" }
         return "TODAY"
     }
 
@@ -227,7 +228,7 @@ struct MenuBarCoreView: View {
 
     private var quickAddSection: some View {
         QuickAddBar(
-            scheduledToday: true,
+            scheduleTarget: .today,
             onTaskAdded: { createdId in
                 selectedTaskId = createdId
             }

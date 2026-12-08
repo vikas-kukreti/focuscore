@@ -25,7 +25,7 @@ struct MenuBarLabelView: View {
                     .monospacedDigit()
                 Text(service.timerState.phase == "break"
                      ? "Break"
-                     : (activeTask?.title ?? "Focus"))
+                     : (activeTask?.title ?? "Pomodoro"))
                     .font(.caption2)
                     .lineLimit(1)
                     .truncationMode(.middle)

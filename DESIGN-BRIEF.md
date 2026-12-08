@@ -10,11 +10,12 @@ The v2 direction incorporates the supplied UI kit in `design/ui-kit/`
 (`DESIGN.md` plus Android, macOS, and Windows HTML specs). Where the kit and the
 shipped 0.3.5 app differ, this brief states the target direction explicitly.
 
-> **Direction in one line.** One calm vertical rhythm on every platform:
-> header → hero focus card → inline quick-add → `Today | All` → hairline task
-> list → honest footer. Each client inherits its host platform's native
-> background, material, and control styling (with Stone & Slate as the calm
-> fallback), paired with one restrained accent and status tokens, no neon.
+> **Direction in one line.** One calm rhythm on every platform:
+> unified FocusCore destinations (`Today`, `Inbox`, `Calendar`, `Pomodoro`,
+> `Settings`), inline quick-add, hairline task list, and honest sync state.
+> Each client inherits its host platform's native background, material, and
+> control styling (with Stone & Slate as the calm fallback), paired with one
+> restrained accent and status tokens, no neon.
 
 ---
 
@@ -68,9 +69,12 @@ keeps one timer — and one break — in sync across your phone, laptop, and des
 - **Unified layout.** All three platforms use the same vertical stack; the
   quick-add moves above the task list and the sync state moves into a quiet
   footer.
-- **Android retires the bottom bar.** Settings becomes a top app bar icon button.
-  `Today | All` becomes an in-screen segmented filter, and the separate Inbox tab
-  is folded into `All`.
+- **Unified FocusCore navigation.** Desktop and mobile clients are converging
+  on five primary destinations — **Today** (scheduled today or overdue),
+  **Inbox** (unscheduled), **Calendar** (month grid + per-day view),
+  **Pomodoro** (timer workspace), and **Settings** — plus a low-emphasis way to
+  inspect completed tasks. (The initial Android/Windows v2 baseline shipped with
+  `Today | All` segmented filtering before aligning to the unified model.)
 - **Micro-interactions get names.** Breathing status dot, 5-second get-ready
   ring, animated checkmark, `Advanced to Tomorrow` toast, and progressive
   disclosure on desktop row actions.
@@ -118,11 +122,14 @@ repeat logic, and timer engine run everywhere.
   dependency, no Acrylic/Mica requirement, no 90 MB runtime payload.
 - **macOS uses a main desktop window plus a compact menu-bar extra.** The primary
   surface is a resizable macOS window (`1180×760` default, `900×600` minimum)
-  with a Dock icon, Zen-inspired collapsible left sidebar, rounded inset content
-  canvas, and trailing task detail inspector; the `360 pt` menu bar popover stays
-  focused on glanceable timer controls, active tasks, and quick add.
-- **Android is one main screen in v2.** Task Detail and Settings are pushed from
-  the top app bar; `Today | All` filters the same list. No bottom navigation.
+  with a Dock icon, Zen-inspired collapsible left sidebar (`Today`, `Inbox`,
+  `Calendar`, `Pomodoro`, `Settings`, plus secondary `Completed`), rounded inset
+  content canvas, and trailing task detail inspector; the `360 pt` menu bar
+  popover stays focused on glanceable timer controls, active/Today tasks (with
+  Inbox fallback), and Today quick add.
+- **Windows and Android follow the same unified destination model** (`Today`,
+  `Inbox`, `Calendar`, `Pomodoro`, `Settings`, plus secondary `Completed`) using
+  platform-native shells in follow-up passes.
 - Android must survive process death and show a persistent foreground-service
   notification while a timer is active.
 - Dark mode is a first-class theme on all three.
@@ -133,11 +140,18 @@ repeat logic, and timer engine run everywhere.
 
 ### 5.1 Tasks and list
 
-- **Inline quick-add** at the top of the main screen: one field, plus a compact
-  repeat chip and submit on Enter.
-- **`Today | All` segmented filter** on the main screen, with an open-task count
-  on the right. `All` replaces the separate Inbox tab and includes unscheduled
-  tasks.
+- **Inline quick-add** at the top of task lists and the selected Calendar day:
+  one field, plus a compact repeat chip and submit on Enter. Quick add targets
+  today in `Today`, unscheduled (`nil`) in `Inbox`, and the selected date on
+  `Calendar`.
+- **Unified smart views (`Today`, `Inbox`, `Calendar`)** plus a low-emphasis
+  `Completed` view:
+  - **Today:** open tasks scheduled for today or overdue (`scheduledDate != nil && startOfDay <= today`).
+  - **Inbox:** open unscheduled tasks (`scheduledDate == nil`).
+  - **Calendar:** 7-column month grid (`Calendar.current`, `firstWeekday`) with
+    task-count dots/badges, plus the selected day's task list (including
+    completed tasks checked off visibly) and date-targeted quick add.
+  - **Completed:** low-emphasis secondary access for finished one-off tasks.
 - Complete / uncomplete with a rounded-square checkbox.
 - Delete with confirmation (destructive action is always confirmed).
 - Edit title and notes in a task detail screen.
@@ -272,13 +286,15 @@ next date). Completing a **one-off** task marks it done.
 
 - **Main desktop window** (`1180×760` default, `900×600` minimum) with Dock
   icon, hidden/transparent titlebar with native traffic lights, collapsible
-  Zen-inspired left sidebar (`Today`, `All Tasks`, `Completed`, `Focus`,
-  `Settings`, search, and live timer/sync status), rounded inset content canvas,
-  and a trailing task detail inspector (or sheet when narrow).
+  Zen-inspired left sidebar (`Today`, `Inbox`, `Calendar`, `Pomodoro`,
+  `Settings`, plus a low-emphasis `Completed` row, search, and live timer/sync
+  status), rounded inset content canvas, `CalendarView` month grid + per-day
+  task list, and a trailing task detail inspector (or sheet when narrow).
 - **Menu bar extra** showing a live `MM:SS` countdown and truncated active task.
   Clicking opens a compact **360 pt wide core popover** with the running timer
-  card, the active task plus up to 3 open Today tasks, one-line quick-add, an
-  "Open FocusCore" action, and Quit.
+  card, the active task plus up to 3 open Today tasks (falling back to Inbox
+  when Today is empty), one-line Today quick-add, an "Open FocusCore" action,
+  and Quit.
 - Closing the main window hides it without quitting so the menu bar extra and
   timer keep running.
 - Global hotkey **Ctrl+Shift+Space** opens a compact quick-add popover near the
@@ -315,8 +331,8 @@ next date). Completing a **one-off** task marks it done.
 1. Check a task with a repeat rule.
 2. The task stays open with its next scheduled date.
 3. A short toast confirms **“Advanced to Tomorrow”**.
-4. The row remains in `Today` if the next date qualifies; otherwise it moves to
-   `All`.
+4. The row remains in `Today` if the next date qualifies; otherwise its next
+   scheduled date appears on `Calendar`.
 
 ### Flow D — Move between devices
 
@@ -356,12 +372,13 @@ next date). Completing a **one-off** task marks it done.
 | Surface | Purpose | Key elements |
 |---|---|---|
 | **Main window** | Primary workspace | `1180×760` default (`900×600` min); hidden/transparent titlebar with native traffic lights; warm paper / near-black backdrop framing an inset 14 pt rounded content canvas |
-| **Left sidebar** | Navigation & live status | 240 pt expanded / 64 pt collapsed icon rail; FocusMark + wordmark, search field, `Today`, `All Tasks`, `Completed`, `Focus`, `Settings` with counts, bottom live timer + sync status |
-| **Task list & inspector** | Daily execution & editing | Header with view title, open/completed count, `New Task`, compact timer chip; inline quick-add; hairline task rows; 336 pt trailing detail inspector (sheet when narrow) |
-| **Focus view** | Deep-work timer | Large focus card with active task, session mode/length, break selector (`Off / 5m / 10m`), Start/Pause/Resume/Stop, and today's focused total |
+| **Left sidebar** | Navigation & live status | `244 pt` expanded / `68 pt` collapsed icon rail; FocusMark + wordmark, search field, five primary destinations (`Today`, `Inbox`, `Calendar`, `Pomodoro`, `Settings`) with counts/timer indicator, low-emphasis `Completed` secondary row, bottom live timer + sync status |
+| **Task list & inspector** | Daily execution & editing | Header with view title, open/unscheduled/completed count, `New Task`, compact timer chip; date-aware inline quick-add (`Today` or `Inbox`); hairline task rows; `340 pt` trailing detail inspector (sheet when `< 720 pt`) |
+| **Calendar view** | Month planning & day view | Month header (prev / Today / next), 7-column month grid (`Calendar.current`, `firstWeekday`) with dimmed adjacent days, today badge, selected highlight, task-count dots/badges, date-targeted quick add (`"Add a task for Mon, Dec 8…"`), and selected-day tasks (including checked-off completed tasks) |
+| **Pomodoro view** | Deep-work timer | Large focus card with active task, session mode/length, break selector (`Off / 5m / 10m`), Start/Pause/Resume/Stop, today's focused total, and up-next tasks from Today first, then Inbox |
 | **Settings view** | Local + sync config | Launch at login toggle, server URL, access token, Save, Sync Now, Disconnect, honest status |
 | **Menu bar label** | Always-visible status | `MM:SS` + truncated task title; idle state compact |
-| **Menu bar core popover** | Glanceable control | Compact 360 pt popover: header + Open FocusCore, timer card, active task + up to 3 Today tasks, one-line quick-add, Open FocusCore button, sync status, Quit |
+| **Menu bar core popover** | Glanceable control | Compact `360 pt` popover: header + Open FocusCore, timer card, active task + up to 3 Today tasks (falling back to Inbox when Today is empty), one-line Today quick-add, Open FocusCore button, sync status, Quit |
 | **Quick-add popover** | Global capture (`⌃⇧␣`) | Compact floating popover near menu bar with one-line input, repeat chip, and Enter to add |
 | **Celebration overlay** | Break/session moment | Fullscreen dimmed scrim with a centered 400 pt card: title, subtitle, quote, Got it; joins all spaces |
 | **Notification** | Background alert | Native title/body with quote |
@@ -385,7 +402,9 @@ next date). Completing a **one-off** task marks it done.
 
 Design these explicitly; they are part of the product, not afterthoughts.
 
-- **Empty `Today` / `All`:** “Nothing scheduled” + “Type above to add a task.”
+- **Empty `Today` / `Inbox` / `Calendar`:** Clear context-aware empty states
+  (`Today` points to `Inbox` when unscheduled tasks exist; `Inbox` points to
+  `Today`; `Calendar` invites adding a task on the selected day).
 - **No active task:** timer is `READY` with a 25:00 default and a clear way to
   pick a task.
 - **Get ready:** ring sweeps 5 → 1 around a large numeral; `Esc` cancels back to
@@ -541,7 +560,7 @@ Every platform follows the same order:
 Widths and padding:
 
 - Android: full-width phone layout, 16 dp outer padding, 16 dp card padding.
-- macOS: 1180×760 default main window (240 pt / 64 pt collapsible sidebar, 10 pt inset content canvas, 320–360 pt trailing inspector) + 360 pt compact menu-bar popover (12–14 pt outer margin, 10–12 pt card padding).
+- **macOS:** `1180×760` default main window (`244 pt` / `68 pt` collapsible sidebar, `10 pt` inset content canvas, `340 pt` trailing inspector) + `360 pt` compact menu-bar popover (`12–14 pt` outer margin, `10–12 pt` card padding).
 - Windows: 760×820 default window, 16 pt outer padding, 16 pt card padding.
 
 ### 9.5 Spacing, shape, elevation
@@ -646,7 +665,7 @@ Do not design these; they are out of scope for 0.3.x:
 
 - Projects, tags, boards, kanban, or nested folder hierarchies.
 - Team collaboration, shared workspaces, comments, or assignments.
-- Calendars or daily timebox schedules.
+- Hourly/minute daily timebox schedules or multi-calendar external account sync (CalDAV/Google Calendar).
 - Habit streaks, points, leaderboards, or gamified rewards.
 - AI planning, chat assistants, or automatic task generation.
 - Web or browser clients.
@@ -656,7 +675,7 @@ Do not design these; they are out of scope for 0.3.x:
 - Long-break cycles beyond Off / 5 / 10 minutes.
 - A WinUI 3 / Windows App SDK rewrite, real Mica/Acrylic dependency, or any
   change that pushes the Windows download toward 90 MB.
-- A separate Inbox tab in the v2 layout; `All` covers it.
+- A primary "All Tasks" sidebar destination; `Today`, `Inbox`, and `Calendar` partition open work clearly.
 - Bottom navigation on Android in the v2 layout; the top app bar owns utility
   navigation.
 
@@ -670,8 +689,8 @@ For each platform, produce:
 2. **Light and dark** variants using native system surfaces/materials and the
    Stone & Slate fallback/status tokens.
 3. **State sheet** covering: ready, get-ready, running, paused, break, break
-   paused, breaks-off, empty `Today`, empty `All`, sync off, sync error, long
-   title, selected/hovered row, repeating-task toast.
+   paused, breaks-off, empty `Today`, empty `Inbox`, empty `Calendar` day, sync
+   off, sync error, long title, selected/hovered row, repeating-task toast.
 4. **Celebration** in all three moments (break start, break end, session end).
 5. **Component library:** focus card, break chips, repeat chip, segmented
    `Today | All`, task row, checkbox, progress bar, status eyebrow/breathing dot,
@@ -680,7 +699,7 @@ For each platform, produce:
 6. **Platform adaptations:**
    - Android: portrait phone, safe areas, top app bar, status/navigation bars,
      get-ready overlay, celebration dialog, notification and widget previews.
-   - macOS: 1180×760 main window (collapsible sidebar, task list + inspector, Focus, Settings), 360 pt core menu-bar popover, compact quick-add popover, menu bar label at 1x/2x, fullscreen
+   - macOS: 1180×760 main window (collapsible sidebar with Today/Inbox/Calendar/Pomodoro/Settings + secondary Completed, task list + inspector, Calendar month/day view, Pomodoro, Settings), 360 pt core menu-bar popover, compact quick-add popover, menu bar label at 1x/2x, fullscreen
      celebration overlay with a 400 pt card.
    - Windows: 760×820 Fluent 2-inspired WinForms window, resizable behavior,
      title bar, selection pill, tray menu, notification, 560×320 celebration.
@@ -705,10 +724,10 @@ For each platform, produce:
 > generous spacing, and large tabular monospaced time numerals. No neon, no
 > gradients, no heavy glassmorphism, no mascots, no confetti.
 >
-> Use **one vertical rhythm on every platform**: header → hero focus card →
-> inline quick-add → `Today | All` segmented control → hairline task list →
-> honest footer. The focus card carries a breathing status dot, uppercase
-> eyebrow, break chips (`Off / 5m / 10m`), active task, 34–40 pt clock,
+> Use **one vertical rhythm on every platform**: unified destinations (`Today`,
+> `Inbox`, `Calendar`, `Pomodoro`, `Settings`), inline quick-add, hairline task
+> list, and honest footer. The focus card carries a breathing status dot,
+> uppercase eyebrow, break chips (`Off / 5m / 10m`), active task, 34–40 pt clock,
 > Start/Pause/Stop, and a 1 px progress bar.
 >
 > Create high-fidelity light and dark screens for **Android** (single main
@@ -716,9 +735,11 @@ For each platform, produce:
 > Task detail; Settings; 5-second GET READY overlay with a 5→1 radial
 > ring; break/session celebration; home widget; Quick Settings tile; foreground
 > notification), **macOS** (1180×760 main window with collapsible Zen-inspired
-> sidebar, rounded content canvas, task list + trailing inspector, Focus view,
-> and Settings, plus a 360 pt core menu-bar popover with timer card, active
-> tasks, quick-add, and Open FocusCore, a compact quick-add hotkey popover, and
+> sidebar for Today, Inbox, Calendar, Pomodoro, Settings, plus low-emphasis
+> Completed, rounded content canvas, task list + trailing inspector, Calendar
+> month grid + selected day tasks, Pomodoro view, and Settings, plus a 360 pt
+> core menu-bar popover with timer card, active/Today tasks with Inbox fallback,
+> quick-add, and Open FocusCore, a compact quick-add hotkey popover, and
 > a fullscreen celebration overlay with a 400 pt card), and **Windows** (760×820 Fluent 2-inspired window
 > — visual target only, implemented in WinForms; horizontal timer card, inline
 > quick-add, segmented list with a 3 px selection pill, sync drawer; tray menu

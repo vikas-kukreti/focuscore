@@ -64,12 +64,27 @@ struct RepeatChip: View {
     }
 }
 
+/// Scheduling destination for `QuickAddBar`.
+enum QuickAddTarget: Equatable, Sendable {
+    case today
+    case inbox
+    case date(Date)
+
+    var scheduledDate: Date? {
+        switch self {
+        case .today: return Date()
+        case .inbox: return nil
+        case .date(let date): return date
+        }
+    }
+}
+
 /// Shared one-line quick-add field with repeat cycling chip and Enter submission.
 struct QuickAddBar: View {
     @EnvironmentObject var service: FocusCoreService
 
     var placeholder: String = "What do you want to focus on?"
-    var scheduledToday: Bool = true
+    var scheduleTarget: QuickAddTarget = .today
     var focusTrigger: Int = 0
     var focusOnAppear: Bool = false
     var clearOnEscape: Bool = false
@@ -140,7 +155,7 @@ struct QuickAddBar: View {
         guard let createdId = service.quickAdd(
             title: cleaned,
             repeatRule: repeatRule,
-            scheduledToday: scheduledToday
+            scheduledDate: scheduleTarget.scheduledDate
         ) else {
             return
         }

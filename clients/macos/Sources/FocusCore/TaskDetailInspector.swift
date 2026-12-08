@@ -1,5 +1,80 @@
 import SwiftUI
 
+private struct IdentifiableTaskID: Identifiable {
+    let id: UUID
+}
+
+/// Shared two-pane container pairing primary task content with either a 340 pt
+/// trailing `TaskDetailPopoverView` inspector or a sheet on narrower windows.
+struct TaskInspectorSplitView<Content: View>: View {
+    @EnvironmentObject var service: FocusCoreService
+    @EnvironmentObject var nav: AppNavigationState
+
+    let onRequestDelete: (TaskModel) -> Void
+    let onToast: (String) -> Void
+    @ViewBuilder let content: (Bool) -> Content
+
+    var body: some View {
+        GeometryReader { geo in
+            let canShowTrailingInspector = geo.size.width >= 720
+
+            HStack(spacing: 0) {
+                content(canShowTrailingInspector)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                if canShowTrailingInspector, let inspectedId = nav.inspectedTaskId {
+                    Rectangle()
+                        .fill(FocusTheme.outline)
+                        .frame(width: 1)
+
+                    TaskDetailPopoverView(
+                        taskId: inspectedId,
+                        showsBackButton: false,
+                        closeOnStartFocus: false,
+                        onClose: { nav.inspectedTaskId = nil },
+                        onDelete: onRequestDelete,
+                        onToast: onToast
+                    )
+                    .frame(width: 340)
+                    .frame(maxHeight: .infinity)
+                }
+            }
+            .onChange(of: canShowTrailingInspector) { wide in
+                if !wide, let inspectedId = nav.inspectedTaskId {
+                    nav.inspectedTaskId = nil
+                    nav.sheetTaskId = inspectedId
+                } else if wide, let sheetId = nav.sheetTaskId {
+                    nav.sheetTaskId = nil
+                    nav.inspectedTaskId = sheetId
+                }
+            }
+            .sheet(item: Binding<IdentifiableTaskID?>(
+                get: {
+                    guard !canShowTrailingInspector, let id = nav.sheetTaskId else { return nil }
+                    return IdentifiableTaskID(id: id)
+                },
+                set: { next in
+                    nav.sheetTaskId = next?.id
+                }
+            )) { item in
+                TaskDetailPopoverView(
+                    taskId: item.id,
+                    showsBackButton: true,
+                    closeOnStartFocus: true,
+                    onClose: { nav.sheetTaskId = nil },
+                    onDelete: { task in
+                        nav.sheetTaskId = nil
+                        onRequestDelete(task)
+                    },
+                    onToast: onToast
+                )
+                .environmentObject(service)
+                .frame(minWidth: 380, idealWidth: 400, minHeight: 500, idealHeight: 560)
+            }
+        }
+    }
+}
+
 /// Task detail editor used as the trailing inspector inside the main window
 /// or as a sheet when the window is narrow.
 struct TaskDetailPopoverView: View {

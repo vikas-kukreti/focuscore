@@ -9,6 +9,7 @@ struct TaskRow: View {
     let isActive: Bool
     let isSelected: Bool
     var isCompact: Bool = false
+    var showOverdueDate: Bool = false
     let onSelect: () -> Void
     var onOpenDetail: (() -> Void)? = nil
     let onFocus: () -> Void
@@ -148,6 +149,11 @@ struct TaskRow: View {
 
     private var detailText: String? {
         var parts: [String] = []
+        if showOverdueDate, !isDone,
+           let day = task.scheduledDate,
+           FocusTaskQueries.isOverdue(task) {
+            parts.append("Overdue · \(day.formatted(.dateTime.month(.abbreviated).day()))")
+        }
         let repeatLabel = RepeatChip.label(for: task.repeatRule)
         if !repeatLabel.isEmpty { parts.append(repeatLabel) }
         if let subtaskCounts, subtaskCounts.total > 0 {
@@ -160,5 +166,70 @@ struct TaskRow: View {
             parts.append(day.formatted(date: .abbreviated, time: .omitted))
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+}
+
+/// Shared card container rendering hairline `TaskRow` items with completion,
+/// selection/inspector, focus, and delete callbacks.
+struct TaskListCard: View {
+    @EnvironmentObject var service: FocusCoreService
+    @EnvironmentObject var nav: AppNavigationState
+
+    let tasks: [TaskModel]
+    let subtaskCounts: [UUID: (done: Int, total: Int)]
+    let canShowTrailingInspector: Bool
+    var showOverdueDate: Bool = false
+    let onRequestDelete: (TaskModel) -> Void
+    let onToast: (String) -> Void
+
+    var body: some View {
+        let shown = Array(tasks.enumerated())
+        VStack(spacing: 0) {
+            ForEach(shown, id: \.element.id) { index, task in
+                TaskRow(
+                    task: task,
+                    subtaskCounts: subtaskCounts[task.id],
+                    loggedMinutes: service.taskFocusedSeconds(task.id) / 60,
+                    isActive: service.timerState.taskId == task.id,
+                    isSelected: nav.selectedTaskId == task.id,
+                    isCompact: false,
+                    showOverdueDate: showOverdueDate,
+                    onSelect: {
+                        if canShowTrailingInspector {
+                            nav.openTask(task.id, inlineInspector: true)
+                        } else {
+                            nav.selectedTaskId = task.id
+                        }
+                    },
+                    onOpenDetail: {
+                        nav.openTask(task.id, inlineInspector: canShowTrailingInspector)
+                    },
+                    onFocus: {
+                        nav.selectedTaskId = task.id
+                        service.startTimer(taskId: task.id)
+                    },
+                    onToggle: {
+                        let done = task.status != "done"
+                        let repeating = done && task.repeatRule != "none"
+                        Task {
+                            let nextDate = await service.setDone(task: task, done: done)
+                            if repeating {
+                                onToast(RepeatChip.advanceLabel(nextDate))
+                            }
+                        }
+                    },
+                    onDelete: {
+                        onRequestDelete(task)
+                    }
+                )
+                if index < shown.count - 1 {
+                    Rectangle()
+                        .fill(FocusTheme.outline)
+                        .frame(height: 1)
+                        .padding(.leading, 14)
+                }
+            }
+        }
+        .focusCard()
     }
 }
