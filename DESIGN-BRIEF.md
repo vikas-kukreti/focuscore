@@ -54,7 +54,7 @@ keeps one timer — and one break — in sync across your phone, laptop, and des
 5. **Local-first, sync optional.** Everything works offline. Sync is an opt-in
    convenience, never a requirement or a second account.
 6. **Tiny and fast.** Under 40 MB idle RAM, near-zero idle CPU, small downloads
-   (Windows exe ≈ 5.3 MiB, Android APK ≈ 2.2 MiB, macOS DMG ≈ 7.4 MiB).
+   (Windows exe ≈ 5.7 MiB, Android APK ≈ 3.0 MiB, macOS DMG ≈ 9.3 MiB).
 7. **Honest state.** If sync is off or stale, say so plainly. Never fake a
    connected state.
 
@@ -66,9 +66,10 @@ keeps one timer — and one break — in sync across your phone, laptop, and des
   Windows `SystemColors` and .NET 11 `SystemColorMode.System` dark mode, and
   Android 12+ Material 3 dynamic color — falling back to Stone & Slate where
   dynamic/system dark themes are unavailable.
-- **Unified layout.** All three platforms use the same vertical stack; the
-  quick-add moves above the task list and the sync state moves into a quiet
-  footer.
+- **Unified task surface.** All three platforms use the same five-destination
+  model and the same task/calendar surface rhythm; the shell adapts to each OS
+  (windowed sidebar, permanent rail, or mobile drawer) and sync state lives in
+  the sidebar/footer.
 - **Unified FocusCore navigation.** Desktop and mobile clients are converging
   on five primary destinations — **Today** (scheduled today or overdue),
   **Inbox** (unscheduled), **Calendar** (month grid + per-day view),
@@ -106,9 +107,9 @@ keeps one timer — and one break — in sync across your phone, laptop, and des
 
 | Platform | Technology | Minimum OS | Distribution | Current size |
 |---|---|---|---|---|
-| Android | Kotlin + Jetpack Compose (Material 3) | Android 7.0 (API 24), targets API 37 | APK | ≈ 2.2 MB |
-| Windows | C# + WinForms (.NET 11), styled to Fluent 2 proportions | Windows 10/11 x64 | Single framework-dependent `.exe`; needs .NET 11 Desktop Runtime | ≈ 5.3 MiB |
-| macOS | Swift 6 + SwiftUI | macOS 13+ (universal: Apple Silicon + Intel) | DMG | ≈ 7.4 MB |
+| Android | Kotlin + Jetpack Compose (Material 3) | Android 7.0 (API 24), targets API 37 | APK | ≈ 3.0 MB |
+| Windows | C# + WinForms (.NET 11), styled to Fluent 2 proportions | Windows 10/11 x64 | Single framework-dependent `.exe`; needs .NET 11 Desktop Runtime | ≈ 5.7 MiB |
+| macOS | Swift 6 + SwiftUI | macOS 13+ (universal: Apple Silicon + Intel) | DMG | ≈ 9.3 MB |
 
 **Shared core:** Rust + SQLite (WAL), exposed to each client. The same data model,
 repeat logic, and timer engine run everywhere.
@@ -254,8 +255,13 @@ next date). Completing a **one-off** task marks it done.
 
 **Android**
 
-- **Main screen top app bar:** brand + date on the left; **Settings** (gear)
-  icon button on the right. No bottom navigation in v2.
+- **Responsive shell:** a permanent `232 dp` left sidebar on tablets/wide
+  windows and a `ModalNavigationDrawer` on phones, with the five destinations
+  (`Today`, `Inbox`, `Calendar`, `Pomodoro`, `Settings`), search, live timer
+  status, and sync status. No bottom navigation in v2.
+- **Top app bar (narrow):** menu button, current destination title/subtitle,
+  compact timer chip, and search toggle. Wide windows use the persistent
+  sidebar instead of a menu button.
 - Sticky foreground-service notification with a live countdown, task title, and
   inline **Pause / Stop / Done** actions.
 - Notification states: `Focusing · N min left`, `Paused · N min left`,
@@ -267,19 +273,25 @@ next date). Completing a **one-off** task marks it done.
 
 **Windows**
 
-- Single **760×820** main window, Fluent 2-inspired but WinForms-achievable:
-  title bar with app mark, sync chip, and standard window controls; stacked
-  timer card, quick-add, `Today | All` list, and sync drawer.
-- **Timer card** is horizontal: status dot + eyebrow + active task + 3 px
-  progress on the left; 38 pt tabular clock in the middle; Start/Pause and break
-  selector on the right.
-- **Task list** is a `ListView`-style table: 3 px vertical selection pill,
-  rounded-square checkbox, task title, compact repeat/subtask metadata, and a
-  hover-revealed play action.
+- Single **1120×780** main window, Fluent 2-inspired but WinForms-achievable:
+  native title bar, a `220 px` left sidebar (`68 px` collapsed rail), and a
+  native content canvas. The sidebar carries the five destinations
+  (`Today`, `Inbox`, `Calendar`, `Pomodoro`, `Settings`), counts, live timer
+  status, and sync status.
+- **Today / Inbox** pages: header with title, count, search, Start focus, and
+  New Task; inline quick add; hairline task list with 3 px selection pill,
+  rounded-square checkbox, metadata, and hover play action; in-window detail.
+- **Calendar** page: native `MonthCalendar` with bolded task dates, selected-day
+  header and task list, and date-aware quick add.
+- **Pomodoro** page: the horizontal timer card (status dot + eyebrow + active
+  task + progress left; 38 pt tabular clock center; Start/Pause and break
+  selector right), focus summary, and up-next tasks from Today then Inbox.
+- **Settings** page: embedded sync and startup settings, no modal dialog.
 - Persistent **system tray icon** with a context menu: Show FocusCore,
-  Pause / Resume, Quick add, Quit.
+  Pause / Resume, Quick add, Settings, Quit.
 - Tray/Windows notifications for break/session moments.
-- Global hotkey **Ctrl+Shift+Space** to summon the window and focus quick-add.
+- Global hotkey **Ctrl+Shift+Space** to summon the window and focus quick-add;
+  `Ctrl+1…4` switch destinations, `Ctrl+B` toggles the sidebar.
 - Per-user **Start menu shortcut** and optional **start with Windows**.
 
 **macOS**
@@ -358,9 +370,13 @@ next date). Completing a **one-off** task marks it done.
 
 | Screen | Purpose | Key elements |
 |---|---|---|
-| **Main (`Today` / `All`)** | Today’s plan, backlog, and the active timer | Top app bar (brand, date, Settings icon); hero focus card (breathing status dot, eyebrow, `Off / 5m / 10m` chips, active task, 34 sp tabular clock, Start/Pause/Stop, 1 px progress); inline quick-add with repeat chip; `Today \| All` segmented control + open count; hairline task list with 4 dp rounded-square checkbox, title, compact metadata (repeat, subtask count), play action; honest footer |
-| **Task detail** | Edit one task | Back, Delete; title; Pomodoro chips 15/25/45/60; repeat chips; notes field; primary `Start {n}m focus`; inline delete confirmation |
-| **Settings** | Local + sync config | Back; “Cross-device sync” card; server URL; Bearer token; Save; Sync now; status/help text |
+| **Shell / navigation** | Primary navigation | Permanent left sidebar at `>= 840 dp` or `ModalNavigationDrawer` on phones; FocusMark + wordmark, search, Today/Inbox/Calendar/Pomodoro/Settings with counts and active timer dot, bottom live timer + sync status |
+| **Today** | Today’s plan | Top app bar (menu/title/subtitle/compact timer/search); inline quick-add for today; open count and overdue count; `Show completed` filter; hairline task list with checkbox, metadata, play action; contextual empty state pointing to Inbox |
+| **Inbox** | Unscheduled capture | Inline quick-add with null date; open/completed filter; hairline task list; contextual empty state pointing to Today |
+| **Calendar** | Month planning | Month header (`prev / Today / next`), 7-column grid with dimmed adjacent days, today/selection states, task dots, selected-day tasks including completed, date-aware quick add |
+| **Pomodoro** | Deep work | Hero focus card with break chips and controls; Today’s focus summary; idle quick add for today; task picker from Today then Inbox |
+| **Task detail** | Edit one task | Back, Delete; schedule badge (`Today` / `Inbox` / `Overdue` / date); title; Pomodoro chips; repeat chips; notes; primary `Start {n}m focus` |
+| **Settings** | Local + sync config | “Cross-device sync” card; server URL; Bearer token; Save; Sync now; QR scanner; status/help text |
 | **Get-ready overlay** | Pre-work countdown | Dimmed background, centered card, `GET READY`, 5→1 radial ring and numeral, “Start working in a moment.”, Esc to cancel |
 | **Celebration dialog** | Break/session moment | Dimmed background, elevated card, colored title, subtitle, quote, primary action |
 | **Home widget** | Glanceable today | “Today”, open count, active timer line, up to 5 task rows with play buttons |
@@ -387,12 +403,13 @@ next date). Completing a **one-off** task marks it done.
 
 | Surface | Purpose | Key elements |
 |---|---|---|
-| **Main window** | Everything | 760×820 default; Fluent 2-inspired title bar with app mark, sync chip, window controls; stacked cards |
-| **Timer card** | Control the session | Horizontal: status dot + eyebrow + task + 3 px progress left; 38 pt tabular clock center; Start/Pause + `No breaks / 5 minutes / 10 minutes` selector right |
-| **Quick-add card** | Capture | Text field with plus icon, repeat cycling chip, Enter to add |
-| **Task list** | Today / All | Segmented filter + open count; `ListView` rows with 3 px vertical selection pill, rounded-square checkbox, title, compact metadata (repeat, subtask count), hover play |
-| **Sync drawer** | Optional sync | Server URL, Bearer token, Save, Sync now, “Start with Windows” toggle |
-| **Tray menu** | Background control | Show FocusCore, Pause/Resume, Quick add, Quit |
+| **Main window** | Primary workspace | 1120×780 default (`980×680` min); native title bar; `220 px` left sidebar (`68 px` collapsed rail) + content canvas |
+| **Sidebar** | Navigation & live status | FocusMark + wordmark, Personal badge, Today/Inbox counts, Calendar/Pomodoro/Settings, bottom live timer + sync status |
+| **Today / Inbox** | Daily execution & capture | Header with title, count, search, Start focus, New Task; inline quick add; open/completed filter; hairline `TaskRow` list; in-window detail |
+| **Calendar** | Month planning | Native `MonthCalendar` with bolded task dates, selected-day header/count, date-aware quick add, selected-day task list |
+| **Pomodoro** | Deep work | Horizontal timer card + focus summary + up-next tasks; reuses the single timer control set |
+| **Settings** | Optional sync | Embedded `SettingsPanel`: server URL, Bearer token, Save, Sync now, Disconnect, launch at login |
+| **Tray menu** | Background control | Show FocusCore, Pause/Resume, Quick add, Settings, Quit |
 | **Tray notification** | Break/session alert | Title + rotating quote |
 | **Celebration overlay** | Break/session moment | Fullscreen dimmed scrim with a centered 560×320 card, large title, subtitle, quote, Got it |
 
@@ -545,23 +562,26 @@ gradient in the v2 pass; the ring-and-dot motif stays.
 
 ### 9.4 Layout and vertical rhythm
 
-Every platform follows the same order:
+Within a task or calendar surface, keep the same vertical order:
 
-1. **Header** — app title/mark, date or sync chip, utility actions.
-2. **Hero focus card** — status dot + eyebrow, break chips, active task,
-   tabular clock, controls, hairline progress.
+1. **Surface header** — destination title, count/subtitle, search, timer chip,
+   and primary action.
+2. **Contextual summary/focus** — the Pomodoro card on its destination, or the
+   Today/Inbox/Calendar day summary.
 3. **Inline quick-add** — one field, repeat cycling chip, Enter to submit.
-4. **`Today | All` segmented control** — with open count on the right.
-5. **Hairline task list** — checkbox, title, compact metadata (repeat,
+4. **Contextual filter** — open/completed or selected-day context; no universal
+   `Today | All` control.
+5. **Hairline task list** — checkbox, title, compact metadata (overdue, repeat,
    subtask progress), and play action.
-6. **Honest footer** — local-only or sync state; Quit on desktop.
-   On Windows the sync state lives in the title-bar chip instead.
+6. **Honest footer/status** — local-only or sync state in the sidebar; Quit on
+   desktop.
 
 Widths and padding:
 
-- Android: full-width phone layout, 16 dp outer padding, 16 dp card padding.
+- Android: phone single-column, 16 dp outer padding, 16 dp card padding; wide
+  windows use the permanent `232 dp` sidebar plus a rounded content canvas.
 - **macOS:** `1180×760` default main window (`244 pt` / `68 pt` collapsible sidebar, `10 pt` inset content canvas, `340 pt` trailing inspector) + `360 pt` compact menu-bar popover (`12–14 pt` outer margin, `10–12 pt` card padding).
-- Windows: 760×820 default window, 16 pt outer padding, 16 pt card padding.
+- Windows: `1120×780` default window (`220 px` / `68 px` sidebar, `980×680` minimum), 16 px outer padding, 16 px card padding.
 
 ### 9.5 Spacing, shape, elevation
 
@@ -692,17 +712,15 @@ For each platform, produce:
    paused, breaks-off, empty `Today`, empty `Inbox`, empty `Calendar` day, sync
    off, sync error, long title, selected/hovered row, repeating-task toast.
 4. **Celebration** in all three moments (break start, break end, session end).
-5. **Component library:** focus card, break chips, repeat chip, segmented
-   `Today | All`, task row, checkbox, progress bar, status eyebrow/breathing dot,
-   quick-add field, celebration card, settings field, sync chip, empty state,
-   toast.
+5. **Component library:** focus card, break chips, repeat chip, sidebar/drawer
+   navigation, calendar month grid, task row, checkbox, progress bar, status
+   eyebrow/breathing dot, quick-add field, celebration card, settings field,
+   sync chip, empty state, toast.
 6. **Platform adaptations:**
-   - Android: portrait phone, safe areas, top app bar, status/navigation bars,
-     get-ready overlay, celebration dialog, notification and widget previews.
+   - Android: responsive sidebar/drawer shell, safe areas, top app bar, status/navigation bars, get-ready overlay, celebration dialog, notification and widget previews.
    - macOS: 1180×760 main window (collapsible sidebar with Today/Inbox/Calendar/Pomodoro/Settings + secondary Completed, task list + inspector, Calendar month/day view, Pomodoro, Settings), 360 pt core menu-bar popover, compact quick-add popover, menu bar label at 1x/2x, fullscreen
      celebration overlay with a 400 pt card.
-   - Windows: 760×820 Fluent 2-inspired WinForms window, resizable behavior,
-     title bar, selection pill, tray menu, notification, 560×320 celebration.
+   - Windows: 1120×780 Fluent 2-inspired WinForms window with a 220 px sidebar, resizable behavior, title bar, native month calendar, embedded settings, tray menu, notification, 560×320 celebration.
 7. **Redlines / tokens** for color, type, spacing, radii, hairline rules, motion,
    and states.
 8. **Prototype** of Flow A (capture → get ready → focus), Flow B (session →
@@ -730,20 +748,21 @@ For each platform, produce:
 > uppercase eyebrow, break chips (`Off / 5m / 10m`), active task, 34–40 pt clock,
 > Start/Pause/Stop, and a 1 px progress bar.
 >
-> Create high-fidelity light and dark screens for **Android** (single main
-> screen with top-app-bar Settings icon, no bottom navigation;
-> Task detail; Settings; 5-second GET READY overlay with a 5→1 radial
-> ring; break/session celebration; home widget; Quick Settings tile; foreground
-> notification), **macOS** (1180×760 main window with collapsible Zen-inspired
+> Create high-fidelity light and dark screens for **Android** (responsive
+> left sidebar at tablet widths / navigation drawer on phones with Today, Inbox,
+> Calendar, Pomodoro, Settings; task detail; settings; month calendar; 5-second
+> GET READY overlay with a 5→1 radial ring; break/session celebration; home
+> widget; Quick Settings tile; foreground notification), **macOS** (1180×760 main window with collapsible Zen-inspired
 > sidebar for Today, Inbox, Calendar, Pomodoro, Settings, plus low-emphasis
 > Completed, rounded content canvas, task list + trailing inspector, Calendar
 > month grid + selected day tasks, Pomodoro view, and Settings, plus a 360 pt
 > core menu-bar popover with timer card, active/Today tasks with Inbox fallback,
 > quick-add, and Open FocusCore, a compact quick-add hotkey popover, and
-> a fullscreen celebration overlay with a 400 pt card), and **Windows** (760×820 Fluent 2-inspired window
-> — visual target only, implemented in WinForms; horizontal timer card, inline
-> quick-add, segmented list with a 3 px selection pill, sync drawer; tray menu
-> and notification; fullscreen celebration overlay with a centered 560×320 card).
+> a fullscreen celebration overlay with a 400 pt card), and **Windows** (1120×780 Fluent 2-inspired window
+> — visual target only, implemented in WinForms; 220 px left sidebar, horizontal
+> timer card, Today/Inbox/Calendar/Pomodoro/Settings pages, native month
+> calendar, embedded settings, tray menu and notification; fullscreen
+> celebration overlay with a centered 560×320 card).
 >
 > Core states: READY, GET READY (5→1 ring), FOCUSING, PAUSED, BREAK, BREAK
 > PAUSED. Break options are Off / 5m / 10m. Every fresh timer starts with a

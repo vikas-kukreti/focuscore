@@ -15,7 +15,7 @@ Build a local-first, ultra-low-resource personal productivity suite inspired by 
 ├── core/                 # Rust shared library (SQLite DB, models, timer engine, sync client)
 ├── server/               # Go single-binary REST sync server + SQLite
 ├── clients/
-│   ├── windows/          # C# + WinUI 3 (Windows App SDK) — Build First on Windows
+│   ├── windows/          # C# + WinForms (.NET 11), styled to Fluent 2 proportions
 │   ├── android/          # Kotlin + Jetpack Compose — Build Second on Windows
 │   └── macos/            # Swift + SwiftUI — Built via GitHub Actions / macOS
 └── .github/workflows/    # Automated cross-platform & macOS cloud build CI
@@ -48,11 +48,11 @@ Build a local-first, ultra-low-resource personal productivity suite inspired by 
 
 ## 4. Platform-Specific Native OS Integrations (Mandatory)
 
-### A. Windows Client (`/clients/windows` — C# & WinUI 3)
-- **System Tray (Notification Area) Icon:** Persistent tray icon (using `H.NotifyIcon.WinUI` or native Shell_NotifyIcon) displaying active timer status on hover, left-click to toggle quick-control flyout, right-click menu (`Pause/Resume`, `Complete Task`, `Quick Add`, `Quit`).
-- **Taskbar Integration:** Taskbar badge/progress state (`ITaskbarList3`) showing Pomodoro progress bar directly on the Windows taskbar icon, plus Taskbar Jump List actions (`Quick Add Task`, `Start Focus`).
-- **Toast Notifications & Reminders:** Native Windows App SDK `AppNotificationBuilder` interactive toasts when a Pomodoro finishes (with action buttons: `Start Break`, `Extend 5m`, `Mark Done`).
-- **Global Hotkey:** System-wide shortcut (e.g., `Ctrl+Shift+Space`) to summon a lightweight quick-add task dialog from anywhere in Windows.
+### A. Windows Client (`/clients/windows` — C# & WinForms)
+- **Native shell:** Single `1120×780` WinForms window with a `220 px` left sidebar (`68 px` collapsed rail) and five destinations: Today, Inbox, Calendar, Pomodoro, Settings. Today/Inbox use hairline task rows and inline quick add; Calendar uses a native `MonthCalendar` with selected-day tasks; Pomodoro hosts the timer workspace; Settings is embedded in the window rather than a modal dialog.
+- **System Tray (Notification Area) Icon:** Persistent `NotifyIcon` displaying active timer status on hover, left-click to show the window, right-click menu (`Pause/Resume`, `Quick Add`, `Settings`, `Quit`).
+- **Tray notifications:** Native balloon notifications for break and session moments.
+- **Global Hotkey:** System-wide `Ctrl+Shift+Space` to summon the window and focus quick add. Destination shortcuts: `Ctrl+1` Today, `Ctrl+2` Inbox, `Ctrl+3` Calendar, `Ctrl+4` Pomodoro, `Ctrl+,` Settings, `Ctrl+B` sidebar toggle.
 
 ### B. Android Client (`/clients/android` — Kotlin & Jetpack Compose)
 - **Sticky Foreground Service Notification:** Ongoing, high-priority `ForegroundService` notification (`NotificationCompat.MediaStyle` or custom chronometer) while a Pomodoro/Stopwatch is active—displaying live countdown (`setUsesChronometer(true)` / `setChronometerCountDown(true)`), active task title, and inline action buttons (`Pause`, `Stop`, `Done`) so Android never kills the timer in the background.
@@ -113,7 +113,7 @@ Execute strictly in order. Verify compilation and tests before moving to the nex
 
 1. **Milestone 1 — Go Sync Server (`/server`):** Build Go binary, SQLite schema, Bearer auth, `POST /sync` handler, and conflict-resolution tests.
 2. **Milestone 2 — Rust Shared Core (`/core`):** Implement SQLite store, timer state machine, sync client, and `uniffi` bindings (`C#`, `Kotlin`, `Swift`). Run `cargo test` on Windows.
-3. **Milestone 3 — Windows Native Client (`/clients/windows`):** Build WinUI 3 desktop app, System Tray flyout, Taskbar progress indicator, interactive Toast notifications, and global quick-add hotkey.
+3. **Milestone 3 — Windows Native Client (`/clients/windows`):** Build the WinForms app with the left sidebar (Today, Inbox, Calendar, Pomodoro, Settings), native month calendar, embedded settings, system tray, notifications, and global quick-add hotkey.
 4. **Milestone 4 — Android Native Client (`/clients/android`):** Build Jetpack Compose app, Foreground Service sticky timer notification, and Glance widget.
 5. **Milestone 5 — macOS Native Client + CI (`/clients/macos` & `.github/workflows/macos.yml`):** Write SwiftUI desktop window + compact `MenuBarExtra` popover + quick-add hotkey popover + `UNUserNotificationCenter` integration, and create a GitHub Actions workflow (`macos-latest`) that compiles the Rust `.xcframework` and packages the macOS `.app` bundle automatically.
 

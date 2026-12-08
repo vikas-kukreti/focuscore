@@ -1,7 +1,7 @@
-# TickTick & Zen Browser UI Research for FocusCore macOS
+# TickTick & Zen Browser UI Research for FocusCore
 
 **Date:** 2026-12-08  
-**Scope:** Inform the transition of FocusCore for macOS from a 360 pt menu-bar-only popover to a full desktop window with a calm, Zen-inspired sidebar and a compact menu-bar companion.
+**Scope:** Inform the unified FocusCore shell across macOS, Windows, and Android: the five-destination navigation model, desktop sidebar and inspector patterns, mobile drawer/rail behavior, and the compact menu-bar companion.
 
 ---
 
@@ -57,14 +57,13 @@ Zen Browser (a Firefox/Gecko-based browser heavily influenced by Arc's spatial l
 
 ---
 
-## 4. Windows / Android Follow-Up (Future Scope)
+## 4. Windows and Android Implementation
 
-*Do not implement in this pass; documented for architectural alignment across clients.*
+The same five primary destinations (**Today**, **Inbox**, **Calendar**, **Pomodoro**, **Settings**, plus low-emphasis access to **Completed**) now ship on all three clients while keeping each OS's native shell:
 
-All three FocusCore clients are converging on the same five primary destinations (**Today**, **Inbox**, **Calendar**, **Pomodoro**, **Settings**, plus low-emphasis access to **Completed**) while keeping each OS's native shell:
-
-- **Windows (WinForms):** Retain the single-window + system-tray split, evolving the current stacked single column toward a collapsible left navigation rail (`Today`, `Inbox`, `Calendar`, `Pomodoro`, `Settings`, plus secondary `Completed`), central task/calendar pane with date-aware inline quick-add, and an optional right-hand task inspector drawer, keeping the system tray menu focused on quick timer control and global `Ctrl+Shift+Space` quick add.
-- **Android (Jetpack Compose):** Preserve mobile-first single-pane ergonomics while aligning the top-level destinations (`Today`, `Inbox`, `Calendar`, `Pomodoro`, `Settings`, plus secondary `Completed` filtering), pushing Task Detail and Settings cleanly, and keeping quick capture anchored to the persistent home widget, Quick Settings tile, and sticky foreground timer notification.
+- **Windows (WinForms):** A `1120×780` window with a `220 px` left sidebar (`68 px` collapsed icon rail), Today/Inbox/Calendar/Pomodoro/Settings destinations, a native `MonthCalendar` with bolded task dates and a selected-day list, date-aware inline quick add, in-window task detail, embedded settings, and the existing tray icon, global hotkey, notifications, and timer. No WinUI/WPF or new dependencies.
+- **Android (Jetpack Compose):** A responsive `FocusAppShell`: a permanent left sidebar at `>= 840 dp`, a `ModalNavigationDrawer` below that, the same five destinations, a Compose month grid with task dots and date-aware quick add, dedicated Pomodoro workspace, and retained QR pairing, deep links, widgets, foreground service, and notifications.
+- **Shared behavior:** Today shows tasks scheduled today or overdue; Inbox shows unscheduled tasks; Calendar shows the selected day including completed tasks; Pomodoro draws from Today first, then Inbox; quick add schedules to the active context.
 
 ---
 
