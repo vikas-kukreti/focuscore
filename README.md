@@ -6,17 +6,19 @@ and task-linked Pomodoro/time tracking.
 **Local-first, zero WebViews.** Every client uses native OS UI toolkits
 (<40 MB idle RAM, near-zero idle CPU).
 
-### Navigation & views (macOS)
+### Navigation & views
 
-FocusCore's desktop window uses five primary destinations (plus a low-emphasis **Completed** row in the sidebar):
+All clients use the same five primary destinations:
 
-- **Today (`⌘1`)** — open tasks scheduled for today or overdue (`scheduledDate <= today`), with quick add targeting today.
-- **Inbox (`⌘2`)** — open unscheduled tasks (`scheduledDate == nil`), with quick add targeting Inbox.
-- **Calendar (`⌘3`)** — month grid with weekday headers and task-count indicators, selected-day task list (including completed tasks checked off visibly), and date-targeted quick add.
-- **Pomodoro (`⌘4`)** — expanded timer workspace drawing candidate tasks from Today first, then Inbox.
-- **Settings (`⌘,`)** — optional sync and launch-at-login configuration.
+- **Today** — open tasks scheduled for today or overdue (`scheduledDate <= today`), with quick add targeting today.
+- **Inbox** — open unscheduled tasks (`scheduledDate == nil`), with quick add targeting Inbox.
+- **Calendar** — month grid with weekday headers and task-count indicators, selected-day task list (including completed tasks checked off visibly), and date-targeted quick add.
+- **Pomodoro** — expanded timer workspace drawing candidate tasks from Today first, then Inbox.
+- **Settings** — optional sync and launch-at-login configuration.
 
-The compact menu bar popover shows the live timer, active task, and up to 3 open Today tasks (falling back to Inbox when Today is empty), with Today quick add (`⌃⇧Space` globally).
+**macOS (`⌘1`–`⌘4`, `⌘,`)** uses a standard app window with a collapsible Zen-style left sidebar and an inset content canvas. The compact menu bar popover shows the live timer, active task, and up to 3 open Today tasks (falling back to Inbox when Today is empty), with Today quick add (`⌃⇧Space` globally).
+
+**Windows** uses the same left sidebar plus a native month calendar, tray icon, global quick-add hotkey, and in-window task detail. **Android** uses a permanent left sidebar on tablets/wide windows and a left navigation drawer on phones, with the same destinations and a Compose month calendar.
 
 ### Timer and breaks
 
@@ -66,15 +68,15 @@ See `.github/workflows/`. Releases attach platform artifacts; download from the
 
 ## Download
 
-Latest release: **v0.3.12**
+Latest release: **v0.3.13**
 
 | Platform | Download |
 |---|---|
-| Android (7.0+) | [FocusCore-0.3.12-release.apk](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.12/FocusCore-0.3.12-release.apk) |
-| Windows x64 | [FocusCore-0.3.12-windows-x64.exe](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.12/FocusCore-0.3.12-windows-x64.exe) |
-| macOS 13+ (universal) | [FocusCore-0.3.12-macos.dmg](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.12/FocusCore-0.3.12-macos.dmg) |
+| Android (7.0+) | [FocusCore-0.3.13-release.apk](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.13/FocusCore-0.3.13-release.apk) |
+| Windows x64 | [FocusCore-0.3.13-windows-x64.exe](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.13/FocusCore-0.3.13-windows-x64.exe) |
+| macOS 13+ (universal) | [FocusCore-0.3.13-macos.dmg](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.13/FocusCore-0.3.13-macos.dmg) |
 
-Checksums are listed in the [release notes](https://github.com/vikas-kukreti/focuscore/releases/tag/v0.3.12).
+Checksums are listed in the [release notes](https://github.com/vikas-kukreti/focuscore/releases/tag/v0.3.13).
 
 ### Windows prerequisites
 

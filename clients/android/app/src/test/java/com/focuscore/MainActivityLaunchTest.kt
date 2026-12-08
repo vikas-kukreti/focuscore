@@ -42,6 +42,17 @@ class MainActivityLaunchTest {
     }
 
     @Test
+    @Config(sdk = [34], qualifiers = "w900dp-h700dp")
+    fun activityComposesWideSidebarShell() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            shadowOf(Looper.getMainLooper()).idle()
+            scenario.onActivity { activity ->
+                assertFalse("MainActivity finished during wide launch", activity.isFinishing)
+            }
+        }
+    }
+
+    @Test
     fun deepLinkPairingSavesOnColdStartAndWarmStartAndIgnoresMalformed() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         TimerStore.saveSyncSettings(context, "", "")

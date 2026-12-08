@@ -150,6 +150,7 @@ class StoreTest {
         TimerStore.stop(context, notifyService = false, recordEntry = true)
         assertTrue(TaskStore.taskLoggedSeconds(context, 44L) >= 74)
         assertTrue(TaskStore.todayLoggedSeconds(context) >= 74)
+        assertTrue(TaskStore.todaySessionCount(context) >= 1)
     }
 
     @Test

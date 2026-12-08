@@ -24,6 +24,10 @@ class TodayViewModel(application: Application) : AndroidViewModel(application) {
     val todayLoggedSeconds: State<Int>
         get() = _todayLoggedSeconds
 
+    private val _todaySessionCount = mutableIntStateOf(0)
+    val todaySessionCount: State<Int>
+        get() = _todaySessionCount
+
     init {
         loadTasks()
     }
@@ -35,11 +39,13 @@ class TodayViewModel(application: Application) : AndroidViewModel(application) {
     private fun loadTasks() {
         _tasks.value = TaskStore.load(getApplication())
         _todayLoggedSeconds.intValue = TaskStore.todayLoggedSeconds(getApplication())
+        _todaySessionCount.intValue = TaskStore.todaySessionCount(getApplication())
         nextTaskId = maxOf(System.currentTimeMillis(), _tasks.value.maxOfOrNull { it.id } ?: 0L)
     }
 
     fun refreshStats() {
         _todayLoggedSeconds.intValue = TaskStore.todayLoggedSeconds(getApplication())
+        _todaySessionCount.intValue = TaskStore.todaySessionCount(getApplication())
     }
 
     fun taskLoggedSeconds(taskId: Long): Int =

@@ -71,7 +71,7 @@ private val DarkColors = darkColorScheme(
     onSurfaceVariant = Color(0xFF989DA8),
     surfaceContainerLowest = Color(0xFF0A0B0E),
     surfaceContainerLow = Color(0xFF15171C),
-    surfaceContainer = Color(0xFF1B1D24),
+    surfaceContainer = Color(0xFF111318),
     surfaceContainerHigh = Color(0xFF1F222A),
     surfaceContainerHighest = Color(0xFF272A34),
     outline = Color(0xFF494B50),
@@ -176,19 +176,32 @@ private val AppShapes = Shapes(
     extraLarge = RoundedCornerShape(28.dp),
 )
 
+/**
+ * FocusCore's Material 3 theme.
+ *
+ * Preserves FocusCore's warm-paper / near-black surfaces, hairlines, and
+ * status accents; when [dynamicColor] is enabled on Android 12+, only the
+ * primary accent roles adapt so dynamic wallpaper hues never wash out warm
+ * paper surfaces or break/pause/error accents.
+ */
 @Composable
 fun FocusCoreTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = true,
+    dynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-        darkTheme -> DarkColors
-        else -> LightColors
+    val base = if (darkTheme) DarkColors else LightColors
+    val colorScheme = if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val dynamic = if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        base.copy(
+            primary = dynamic.primary,
+            onPrimary = dynamic.onPrimary,
+            primaryContainer = dynamic.primaryContainer,
+            onPrimaryContainer = dynamic.onPrimaryContainer,
+        )
+    } else {
+        base
     }
 
     MaterialTheme(

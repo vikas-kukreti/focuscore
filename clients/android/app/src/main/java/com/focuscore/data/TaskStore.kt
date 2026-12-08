@@ -197,6 +197,12 @@ object TaskStore {
             .sumOf { it.durationSec }
     }
 
+    fun todaySessionCount(context: Context): Int {
+        val todayStr = todayString()
+        return loadTimeEntries(context)
+            .count { dayString(Date(it.endedAt)) == todayStr }
+    }
+
     fun taskLoggedSeconds(context: Context, taskId: Long): Int =
         loadTimeEntries(context)
             .filter { it.taskId == taskId }
