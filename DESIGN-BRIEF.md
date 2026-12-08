@@ -61,7 +61,7 @@ keeps one timer — and one break — in sync across your phone, laptop, and des
 
 - **Native surfaces first, Stone & Slate as fallback.** Each client inherits
   the host OS's own background, material, and semantic control colors — macOS
-  popover material and AppKit semantic colors (`.controlAccentColor`),
+  window/sidebar/popover materials and AppKit semantic colors (`.controlAccentColor`),
   Windows `SystemColors` and .NET 11 `SystemColorMode.System` dark mode, and
   Android 12+ Material 3 dynamic color — falling back to Stone & Slate where
   dynamic/system dark themes are unavailable.
@@ -116,8 +116,11 @@ repeat logic, and timer engine run everywhere.
 - **Windows is WinForms, not WinUI 3.** Use Fluent 2 proportions, spacing, and
   control shapes, but approximate Mica with tonal surfaces. No Windows App SDK
   dependency, no Acrylic/Mica requirement, no 90 MB runtime payload.
-- **macOS lives in the menu bar.** A 360 pt popover is the primary surface; it is
-  not a full-window app.
+- **macOS uses a main desktop window plus a compact menu-bar extra.** The primary
+  surface is a resizable macOS window (`1180×760` default, `900×600` minimum)
+  with a Dock icon, Zen-inspired collapsible left sidebar, rounded inset content
+  canvas, and trailing task detail inspector; the `360 pt` menu bar popover stays
+  focused on glanceable timer controls, active tasks, and quick add.
 - **Android is one main screen in v2.** Task Detail and Settings are pushed from
   the top app bar; `Today | All` filters the same list. No bottom navigation.
 - Android must survive process death and show a persistent foreground-service
@@ -267,15 +270,23 @@ next date). Completing a **one-off** task marks it done.
 
 **macOS**
 
+- **Main desktop window** (`1180×760` default, `900×600` minimum) with Dock
+  icon, hidden/transparent titlebar with native traffic lights, collapsible
+  Zen-inspired left sidebar (`Today`, `All Tasks`, `Completed`, `Focus`,
+  `Settings`, search, and live timer/sync status), rounded inset content canvas,
+  and a trailing task detail inspector (or sheet when narrow).
 - **Menu bar extra** showing a live `MM:SS` countdown and truncated active task.
-- Clicking opens a **360 pt wide popover** with the same vertical rhythm:
-  timer card, inline quick-add, `Today | All` segmented control, hairline task
-  list, and honest footer.
-- Global hotkey **Ctrl+Shift+Space**.
+  Clicking opens a compact **360 pt wide core popover** with the running timer
+  card, the active task plus up to 3 open Today tasks, one-line quick-add, an
+  "Open FocusCore" action, and Quit.
+- Closing the main window hides it without quitting so the menu bar extra and
+  timer keep running.
+- Global hotkey **Ctrl+Shift+Space** opens a compact quick-add popover near the
+  menu bar without forcing open the full window.
 - Native **UserNotifications** for timer and break moments.
 - Fullscreen celebration overlay that can join all spaces and appear above
   full-screen apps.
-- Optional **LaunchAgent** autostart. No main window or Dock-centric workflow.
+- Optional **LaunchAgent** autostart.
 
 ---
 
@@ -340,16 +351,18 @@ next date). Completing a **one-off** task marks it done.
 | **Quick Settings tile** | One-tap focus | Tile label “FocusCore”, start/pause state |
 | **Foreground notification** | Live session | Task title, countdown, `Focusing / Paused / Get ready`, Pause/Stop/Done |
 
-### macOS (menu bar popover)
+### macOS (main window + compact menu bar)
 
 | Surface | Purpose | Key elements |
 |---|---|---|
+| **Main window** | Primary workspace | `1180×760` default (`900×600` min); hidden/transparent titlebar with native traffic lights; warm paper / near-black backdrop framing an inset 14 pt rounded content canvas |
+| **Left sidebar** | Navigation & live status | 240 pt expanded / 64 pt collapsed icon rail; FocusMark + wordmark, search field, `Today`, `All Tasks`, `Completed`, `Focus`, `Settings` with counts, bottom live timer + sync status |
+| **Task list & inspector** | Daily execution & editing | Header with view title, open/completed count, `New Task`, compact timer chip; inline quick-add; hairline task rows; 336 pt trailing detail inspector (sheet when narrow) |
+| **Focus view** | Deep-work timer | Large focus card with active task, session mode/length, break selector (`Off / 5m / 10m`), Start/Pause/Resume/Stop, and today's focused total |
+| **Settings view** | Local + sync config | Launch at login toggle, server URL, access token, Save, Sync Now, Disconnect, honest status |
 | **Menu bar label** | Always-visible status | `MM:SS` + truncated task title; idle state compact |
-| **Popover — timer card** | Control the session | Status dot + eyebrow, active task, monospaced clock, 1 px progress, break segmented control (`Off / 5m / 10m`), Start/Resume, Pause, Stop |
-| **Popover — quick add** | Capture | `NSTextField` with plus icon, repeat cycling chip, `⌃⇧␣` hint |
-| **Popover — list** | Today / All | `NSSegmentedControl`, open count, hairline rows with 3 pt checkbox, title, hover play action |
-| **Popover — footer** | Trust + exit | “Stored locally on this Mac.” or sync state, Quit |
-| **Inline settings** | Configure sync | Back, server URL, token, Save & Sync, status; same 360 pt popover |
+| **Menu bar core popover** | Glanceable control | Compact 360 pt popover: header + Open FocusCore, timer card, active task + up to 3 Today tasks, one-line quick-add, Open FocusCore button, sync status, Quit |
+| **Quick-add popover** | Global capture (`⌃⇧␣`) | Compact floating popover near menu bar with one-line input, repeat chip, and Enter to add |
 | **Celebration overlay** | Break/session moment | Fullscreen dimmed scrim with a centered 400 pt card: title, subtitle, quote, Got it; joins all spaces |
 | **Notification** | Background alert | Native title/body with quote |
 
@@ -406,7 +419,7 @@ Design these explicitly; they are part of the product, not afterthoughts.
 ### 9.1 Mood
 
 Quiet instrument, not a productivity dashboard. Inherit the host OS's native
-materials and semantic surfaces — translucent menu-bar popover material on
+materials and semantic surfaces — translucent sidebar and popover materials on
 macOS, `SystemColors` light/dark/high-contrast surfaces on Windows, and
 Material 3 dynamic color on Android — with Stone & Slate as the calm fallback.
 Pair generous breathing room and tabular numerals for time with one restrained
@@ -420,10 +433,13 @@ confetti storms, stock photography, and saturated “AI purple.”
 
 **Base surfaces and text** inherit from the platform:
 
-- **macOS:** Popover backgrounds are left uncolored so system material shows
-  through; cards use `.thinMaterial` (or `.controlBackgroundColor` under
-  Increase Contrast) and `.regularMaterial` for the centered celebration card
-  over a dimmed fullscreen scrim; text, lines, and primary accent map to `.labelColor`,
+- **macOS:** The main window uses warm paper (`#F6F5F2`) in light mode and
+  near-black (`#0C0D10`) in dark mode behind a translucent `.ultraThinMaterial`
+  sidebar and an inset rounded content canvas; menu-bar and quick-add popover
+  backgrounds stay uncolored so system material shows through; cards use
+  `.thinMaterial` (or `.controlBackgroundColor` under Increase Contrast) and
+  `.regularMaterial` for the centered celebration card over a dimmed fullscreen
+  scrim; text, lines, and primary accent map to `.labelColor`,
   `.secondaryLabelColor`, `.separatorColor`, `.tertiaryLabelColor`, and
   `.controlAccentColor`.
 - **Windows (WinForms):** Window, card, input, text, and line tokens map to
@@ -525,7 +541,7 @@ Every platform follows the same order:
 Widths and padding:
 
 - Android: full-width phone layout, 16 dp outer padding, 16 dp card padding.
-- macOS: 360 pt popover, 12–14 pt outer margin, 10 pt card padding.
+- macOS: 1180×760 default main window (240 pt / 64 pt collapsible sidebar, 10 pt inset content canvas, 320–360 pt trailing inspector) + 360 pt compact menu-bar popover (12–14 pt outer margin, 10–12 pt card padding).
 - Windows: 760×820 default window, 16 pt outer padding, 16 pt card padding.
 
 ### 9.5 Spacing, shape, elevation
@@ -534,7 +550,7 @@ Widths and padding:
 - Corner radii by platform:
   - Android: 16 dp cards, 8 dp chips/buttons, 4 dp checkboxes, 16 dp segmented,
     24–28 dp overlays.
-  - macOS: 10 pt cards, 6 pt buttons/fields, 4 pt segmented, 3 pt checkboxes,
+  - macOS: 14 pt inset content canvas, 10 pt cards, 6 pt buttons/fields, 4 pt segmented, 3 pt checkboxes,
     16 pt celebration card.
   - Windows: 8 px cards, 4 px buttons/fields, 6 px segmented, 3 px checkboxes,
     12 px celebration card.
@@ -664,7 +680,7 @@ For each platform, produce:
 6. **Platform adaptations:**
    - Android: portrait phone, safe areas, top app bar, status/navigation bars,
      get-ready overlay, celebration dialog, notification and widget previews.
-   - macOS: 360 pt popover, menu bar label at 1x/2x, inline settings, fullscreen
+   - macOS: 1180×760 main window (collapsible sidebar, task list + inspector, Focus, Settings), 360 pt core menu-bar popover, compact quick-add popover, menu bar label at 1x/2x, fullscreen
      celebration overlay with a 400 pt card.
    - Windows: 760×820 Fluent 2-inspired WinForms window, resizable behavior,
      title bar, selection pill, tray menu, notification, 560×320 celebration.
@@ -699,9 +715,11 @@ For each platform, produce:
 > screen with top-app-bar Settings icon, no bottom navigation;
 > Task detail; Settings; 5-second GET READY overlay with a 5→1 radial
 > ring; break/session celebration; home widget; Quick Settings tile; foreground
-> notification), **macOS** (360 pt menu-bar popover with timer card, quick-add,
-> `NSSegmentedControl` Today/All, hairline list, sync footer; inline settings;
-> fullscreen celebration overlay with a 400 pt card), and **Windows** (760×820 Fluent 2-inspired window
+> notification), **macOS** (1180×760 main window with collapsible Zen-inspired
+> sidebar, rounded content canvas, task list + trailing inspector, Focus view,
+> and Settings, plus a 360 pt core menu-bar popover with timer card, active
+> tasks, quick-add, and Open FocusCore, a compact quick-add hotkey popover, and
+> a fullscreen celebration overlay with a 400 pt card), and **Windows** (760×820 Fluent 2-inspired window
 > — visual target only, implemented in WinForms; horizontal timer card, inline
 > quick-add, segmented list with a 3 px selection pill, sync drawer; tray menu
 > and notification; fullscreen celebration overlay with a centered 560×320 card).
@@ -730,7 +748,7 @@ The supplied v2 UI kit is checked into the repo at:
 
 - `design/ui-kit/DESIGN.md` — palette, type, micro-interactions, platform notes.
 - `design/ui-kit/focuscore_android_ui.html` — Material 3 screens and states.
-- `design/ui-kit/focuscore_macos_ui.html` — SwiftUI popover, inline settings, celebration.
+- `design/ui-kit/focuscore_macos_ui.html` — v2 SwiftUI popover, inline settings, and celebration reference.
 - `design/ui-kit/focuscore_windows_ui.html` — Fluent 2-inspired window and tray.
 
 Treat the HTML as the visual reference, not as production code. It loads

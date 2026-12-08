@@ -1,12 +1,14 @@
 import SwiftUI
 
-/// Optional sync and startup configuration embedded inside the 360 pt popover.
+/// Optional sync and startup configuration embedded inside the main window's
+/// Settings view (or standalone with an optional Back button).
 /// FocusCore is local-first: nothing leaves the Mac until a server URL and
 /// token are saved *and* a sync succeeds.
 struct SyncSettingsView: View {
     @EnvironmentObject var service: FocusCoreService
 
-    let onBack: () -> Void
+    var showsBackButton: Bool = true
+    var onBack: (() -> Void)? = nil
 
     @State private var url: String = ""
     @State private var token: String = ""
@@ -29,35 +31,37 @@ struct SyncSettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 8) {
-                    Button {
-                        onBack()
-                    } label: {
-                        Label("Back", systemImage: "chevron.left")
+                if showsBackButton, let onBack {
+                    HStack(spacing: 8) {
+                        Button {
+                            onBack()
+                        } label: {
+                            Label("Back", systemImage: "chevron.left")
+                        }
+                        .buttonStyle(.bordered)
+                        .keyboardShortcut(.cancelAction)
+
+                        Spacer()
                     }
-                    .buttonStyle(.bordered)
-                    .keyboardShortcut(.cancelAction)
+                    .controlSize(.small)
 
-                    Spacer()
-                }
-                .controlSize(.small)
-
-                HStack(spacing: 10) {
-                    FocusMark(size: 26)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Settings")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(FocusTheme.text)
-                        Text("FocusCore is local-first. Sync is optional.")
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(FocusTheme.textMuted)
-                            .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 10) {
+                        FocusMark(size: 26)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("Settings")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(FocusTheme.text)
+                            Text("FocusCore is local-first. Sync is optional.")
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(FocusTheme.textMuted)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
-                }
 
-                Rectangle()
-                    .fill(FocusTheme.outline)
-                    .frame(height: 1)
+                    Rectangle()
+                        .fill(FocusTheme.outline)
+                        .frame(height: 1)
+                }
 
                 Toggle(isOn: $launchAtLogin) {
                     VStack(alignment: .leading, spacing: 1) {
@@ -148,11 +152,10 @@ struct SyncSettingsView: View {
                         .disabled(!canSync)
                     Button("Save") { save(andSync: false) }
                         .buttonStyle(.borderedProminent)
-                        .keyboardShortcut(.defaultAction)
                         .disabled(!urlValid)
                 }
             }
-            .padding(14)
+            .padding(showsBackButton ? 14 : 0)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollIndicators(.never)

@@ -1,11 +1,14 @@
 import AppKit
 import SwiftUI
 
-/// Native AppKit semantic colors and materials for the popover, inline settings,
-/// and celebration panel, keeping a restrained status palette across light, dark,
-/// and Increase Contrast appearances.
+/// Native AppKit semantic colors and materials for the main desktop window,
+/// sidebar, menu-bar popover, quick-add panel, and celebration overlay, keeping a
+/// restrained status palette across light, dark, and Increase Contrast appearances.
 enum FocusTheme {
-    // Surfaces & lines (native AppKit semantic colors)
+    // Surfaces & lines (native AppKit semantic colors + Stone & Slate canvas tokens)
+    static let windowBackdrop = token(light: 0xF6F5F2, dark: 0x0C0D10)
+    static let contentCanvas = token(light: 0xFFFFFF, dark: 0x15171C)
+    static let sidebarTint = token(light: 0xF1EFEA, dark: 0x111318, lightAlpha: 0.55, darkAlpha: 0.65)
     static let surface = Color(nsColor: .controlBackgroundColor)
     static let textBackground = Color(nsColor: .textBackgroundColor)
     static let surfaceSubtle = Color(nsColor: .quaternaryLabelColor)
@@ -42,6 +45,8 @@ enum FocusTheme {
     static let markPaper = Color(red: 0xF6 / 255.0, green: 0xF5 / 255.0, blue: 0xF2 / 255.0)
 
     // Shape
+    static let canvasRadius: CGFloat = 14
+    static let canvasInset: CGFloat = 10
     static let cardRadius: CGFloat = 10
     static let buttonRadius: CGFloat = 6
     static let fieldRadius: CGFloat = 6

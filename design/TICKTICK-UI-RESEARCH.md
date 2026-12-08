@@ -1,0 +1,77 @@
+# TickTick & Zen Browser UI Research for FocusCore macOS
+
+**Date:** 2026-12-08  
+**Scope:** Inform the transition of FocusCore for macOS from a 360 pt menu-bar-only popover to a full desktop window with a calm, Zen-inspired sidebar and a compact menu-bar companion.
+
+---
+
+## 1. TickTick — Cross-Platform Task App Patterns
+
+Across macOS, Windows, and Android, TickTick balances dense daily-execution tooling (tasks, smart lists, built-in Pomodoro timer) with platform-appropriate navigation and fast capture.
+
+### Key Observations
+
+- **Three-panel desktop layout (`Sidebar → Task List → Detail Inspector`):**  
+  On macOS and Windows, TickTick organizes work in three horizontal columns: a collapsible left navigation sidebar for smart lists and custom collections, a center task list pane for scanning and checking off items, and a trailing right-hand inspector pane for task notes, subtasks, scheduling, and focus controls without forcing a full-screen context switch.
+- **Smart lists as primary daily entry points:**  
+  Predefined smart lists (*Today*, *Inbox*, *Tomorrow*, *Next 7 Days*, *Overdue*) automatically aggregate tasks by schedule and state so users start from what matters today instead of manually filing tasks into folders first.
+- **Quick add & keyboard-first capture:**  
+  TickTick prioritizes low-friction capture via an always-accessible inline add bar inside lists, keyboard-driven selection (`↑`/`↓`, `Enter` to submit, `Escape` to dismiss), and a global quick-add shortcut (`Cmd+Shift+A` / `Ctrl+Shift+A`) plus a lightweight menu-bar mini window (`Cmd+Shift+O` on macOS) so capturing a task never requires hunting for the full window.
+- **Native titlebar/toolbar integration:**  
+  Desktop clients embed actions and list headers directly into a compact, unified top region alongside native window chrome rather than stacking heavy toolbars.
+- **Consistent cross-platform brand with platform-native navigation:**  
+  The core data model, task semantics, and built-in Pomodoro timer stay consistent across macOS, Windows, and Android, while the shell adapts to each OS: a persistent collapsible sidebar + multi-pane inspector on desktop vs. a mobile-first single-column list with a customizable bottom tab bar, swipe gestures, interactive home widgets, and persistent timer notifications on Android.
+
+---
+
+## 2. Zen Browser — Calm Vertical Sidebar & Canvas Patterns
+
+Zen Browser (a Firefox/Gecko-based browser heavily influenced by Arc's spatial layout) demonstrates how a vertical-first shell creates calm focus on widescreen desktops.
+
+### Key Observations
+
+- **Vertical sidebar as primary navigation:**  
+  Instead of crowding controls into horizontal top strips, Zen places navigation, pinned essentials, and workspace/context switches in a dedicated left vertical rail that suits modern desktop aspect ratios and leaves maximum vertical room for content.
+- **Essentials / pinned items:**  
+  High-frequency destinations stay anchored at the top or dedicated slots in the sidebar so the user's core daily surfaces are always one click or shortcut away regardless of what else is open.
+- **Collapsible icon rail & compact mode:**  
+  The sidebar toggles cleanly between a full-width labeled rail and a compact icon-only strip (or auto-hiding compact mode via keyboard shortcut), letting users trade navigation labels for distraction-free canvas space during deep work.
+- **Rounded content canvas over warm/neutral surfaces:**  
+  Zen frames the active workspace inside a rounded container inset slightly from the window edge, visually separating the translucent/tinted sidebar from the calm content surface.
+- **Minimal chrome & calm focus:**  
+  Window controls integrate cleanly into a thin, transparent/hidden titlebar region without redundant toolbars, heavy shadows, or decorative clutter, keeping attention squarely on the active task or content.
+
+---
+
+## 3. Applied to FocusCore macOS
+
+| Principle (TickTick / Zen) | Concrete Decision in FocusCore macOS |
+|---|---|
+| **Normal desktop window + compact menu bar companion** (TickTick desktop + mini window) | Promote FocusCore to a regular Dock/window app (`LSUIElement = false`, `Window("FocusCore", id: "main")` at `1180×760` default, `900×600` min) while reducing `MenuBarExtra` to `MenuBarCoreView` (timer card, active + up to 3 Today tasks, inline quick add, Open FocusCore, Quit). |
+| **Keyboard-first global capture without hijacking workflow** (TickTick quick add) | Repurpose `PopoverCoordinator` (`Control+Shift+Space`) to open a compact `QuickAddPopoverView` near the menu bar instead of opening the full main window just to jot down a task. |
+| **Three-pane desktop IA** (TickTick `Sidebar → List → Inspector`) | Structure `MainWindowView` with a collapsible left `WindowSidebar`, a central `TaskListView` (or `FocusView` / `SettingsView`), and a trailing `TaskDetailInspector` (≈ 336 pt) that automatically falls back to a sheet on narrower window widths. |
+| **Smart lists using existing local data** (TickTick Smart Lists) | Map existing FocusCore semantics into clear sidebar smart destinations without inventing new persistence models: **Today** (open tasks with no date or scheduled today), **All Tasks** (all open top-level tasks), **Completed**, **Focus**, and **Settings**. |
+| **Vertical sidebar with collapsible icon rail & pinned status** (Zen vertical sidebar + Essentials) | Build `WindowSidebar` at 240 pt expanded, collapsible to a 64 pt icon rail (persisted via `@AppStorage`), with brand header, live search bar, smart-list rows with counts, tooltips when collapsed, and a pinned live timer/sync status card at the bottom. |
+| **Rounded inset content canvas & minimal chrome** (Zen Browser surface framing) | Use `.windowStyle(.hiddenTitleBar)` with native traffic lights, a warm paper (`#F6F5F2`) / near-black (`#0C0D10`) window backdrop, translucent `.ultraThinMaterial` sidebar separation, and a 14 pt rounded content canvas inset 10 pt from the window edges with a 1 px hairline outline. |
+| **Keyboard-driven desktop flow** (TickTick + native macOS) | Bind `Cmd+N` (quick add), `Cmd+F` (sidebar search), `Cmd+1/2/3` (Today / All Tasks / Focus), `Cmd+,` (Settings), `Escape` (clear search or close inspector), and preserve bare `Space` pause/resume outside text fields, alongside standard macOS `CommandGroup` menu items. |
+
+---
+
+## 4. Windows / Android Follow-Up (Future Scope)
+
+*Do not implement in this pass; documented for architectural alignment across clients.*
+
+- **Windows (WinForms):** Retain the single-window + system-tray split, evolving the current stacked single column toward a two- or three-pane desktop layout when window width allows: a compact collapsible left navigation rail (`Today`, `All Tasks`, `Completed`, `Focus`, `Settings`), central `ListView` task pane with inline quick-add, and an optional right-hand task inspector drawer, keeping the system tray menu focused on quick timer control and global `Ctrl+Shift+Space` quick add.
+- **Android (Jetpack Compose):** Preserve mobile-first single-pane navigation rather than forcing a desktop sidebar onto phones: keep `Today | All` and `Completed` filtering in the main screen (or a lightweight top/bottom destination switcher if `Focus` and `Completed` become top-level views on tablets/foldables), push Task Detail and Settings as full routes from the top bar, and keep quick capture anchored to the persistent home widget, Quick Settings tile, and sticky foreground timer notification.
+
+---
+
+## 5. Sources Cited
+
+- TidBITS — *TickTick Provides a Focused Daily Task List and More* (2025-08-14): https://tidbits.com/2025/08/14/ticktick-provides-a-focused-daily-task-list-and-more/
+- PCMag — *TickTick Review*: https://www.pcmag.com/reviews/ticktick
+- Mac App Store — *TickTick: To-Do List & Calendar*: https://apps.apple.com/us/app/ticktick-to-do-list-calendar/id966085870?mt=12
+- Upbase — *TickTick Review*: https://upbase.io/blog/ticktick-review/
+- Zen Browser Documentation — *FAQ*: https://docs.zen-browser.app/faq
+- OMG! Ubuntu — *Zen Browser is What Mozilla Firefox Should Be* (2025-08): https://www.omgubuntu.co.uk/2025/08/zen-browser-is-what-mozilla-firefox-should-be
+- Wikipedia — *Zen Browser*: https://en.wikipedia.org/wiki/Zen_Browser

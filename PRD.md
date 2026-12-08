@@ -3,7 +3,7 @@
 ## 1. Objective & Philosophy
 Build a local-first, ultra-low-resource personal productivity suite inspired by Super Productivity, focused strictly on daily execution: tasks, subtasks, markdown notes, and task-linked Pomodoro/time tracking.
 - **Zero WebViews:** No Electron, Tauri, or browser wrappers. Every client must use native OS UI toolkits (<40 MB idle RAM, near-zero idle CPU).
-- **Deep OS Shell Integration:** Each platform must feel like a first-class system utility (Menu Bar popover on macOS, System Tray + Windows Notifications on Windows, Sticky Foreground Notification on Android).
+- **Deep OS Shell Integration:** Each platform must feel like a first-class system utility (Main Window with collapsible sidebar + compact Menu Bar popover on macOS, System Tray + Windows Notifications on Windows, Sticky Foreground Notification on Android).
 - **Offline-First & Multi-Device Sync:** Instant local SQLite read/write with background delta-sync to a lightweight single-user Go server.
 
 ---
@@ -59,9 +59,10 @@ Build a local-first, ultra-low-resource personal productivity suite inspired by 
 - **Quick Settings Tile & Home Screen Widget:** Android `TileService` to start/pause focus from the notification shade, plus a lightweight Glance (`androidx.glance`) home screen widget showing Today's top tasks.
 
 ### C. macOS Client (`/clients/macos` — Swift & SwiftUI)
-- **Menu Bar Extra (`MenuBarExtra` / `NSStatusItem`):** Native menu bar icon displaying the live `MM:SS` countdown and truncated active task title directly in the macOS top bar. Clicking opens a native SwiftUI popover with timer controls, Today's task list, and quick-add input without needing to open the main window.
+- **Main Desktop Window:** Normal macOS app window (`1180×760` default, Dock icon, hidden/transparent titlebar with native traffic lights) with a Zen-inspired collapsible left sidebar (`Today`, `All Tasks`, `Completed`, `Focus`, `Settings`, search, and live timer/sync status), rounded inset content canvas, trailing task detail inspector, and keyboard shortcuts (`Cmd+N`, `Cmd+F`, `Cmd+1/2/3`, `Cmd+,`, `Space`). Closing the window keeps the menu bar extra running.
+- **Menu Bar Extra (`MenuBarExtra` / `NSStatusItem`):** Native menu bar item displaying the live `MM:SS` countdown and truncated active task title directly in the macOS top bar. Clicking opens a compact `360 pt` core popover (`MenuBarCoreView`) with the running timer card, active/Today tasks, quick-add input, and an **Open FocusCore** action.
 - **Native macOS Notifications:** `UNUserNotificationCenter` actionable notifications for Pomodoro completion and breaks.
-- **Global Shortcut:** System-wide hotkey to open the menu bar quick-add popover.
+- **Global Shortcut:** System-wide hotkey (`Control+Shift+Space`) to open a compact quick-add popover near the menu bar without forcing open the full window.
 
 ---
 
@@ -114,6 +115,6 @@ Execute strictly in order. Verify compilation and tests before moving to the nex
 2. **Milestone 2 — Rust Shared Core (`/core`):** Implement SQLite store, timer state machine, sync client, and `uniffi` bindings (`C#`, `Kotlin`, `Swift`). Run `cargo test` on Windows.
 3. **Milestone 3 — Windows Native Client (`/clients/windows`):** Build WinUI 3 desktop app, System Tray flyout, Taskbar progress indicator, interactive Toast notifications, and global quick-add hotkey.
 4. **Milestone 4 — Android Native Client (`/clients/android`):** Build Jetpack Compose app, Foreground Service sticky timer notification, and Glance widget.
-5. **Milestone 5 — macOS Native Client + CI (`/clients/macos` & `.github/workflows/macos.yml`):** Write SwiftUI app + `MenuBarExtra` popover + `UNUserNotificationCenter` integration, and create a GitHub Actions workflow (`macos-latest`) that compiles the Rust `.xcframework` and packages the macOS `.app` bundle automatically.
+5. **Milestone 5 — macOS Native Client + CI (`/clients/macos` & `.github/workflows/macos.yml`):** Write SwiftUI desktop window + compact `MenuBarExtra` popover + quick-add hotkey popover + `UNUserNotificationCenter` integration, and create a GitHub Actions workflow (`macos-latest`) that compiles the Rust `.xcframework` and packages the macOS `.app` bundle automatically.
 
 **First Action:** Inspect the local Windows environment (`rustc`, `cargo`, `go`, `dotnet`, `java`/`gradle`), report any missing SDKs, and start implementing **Milestone 1 (Go Sync Server)** and **Milestone 2 (Rust Shared Core)**.

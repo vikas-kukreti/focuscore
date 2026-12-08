@@ -3,7 +3,7 @@ import SwiftUI
 
 // MARK: - Global hotkey
 
-/// System-wide hotkey (Control+Shift+Space) that opens the menu bar quick-add popover.
+/// System-wide hotkey (Control+Shift+Space) that opens the compact quick-add panel.
 @MainActor
 public final class GlobalHotkey {
     public static let shared = GlobalHotkey()
@@ -43,110 +43,109 @@ public final class GlobalHotkey {
     }
 }
 
-// MARK: - Popover coordinator
+// MARK: - Quick-add panel coordinator
 
-/// Owns the NSPopover used by the global hotkey to open the quick-add popover programmatically.
-///
-/// MenuBarExtra handles click-to-open natively, but has no public API to open its popover
-/// programmatically, so the hotkey opens this separate NSPopover. Both popovers host the same
-/// `MenuBarView` and read from the shared `FocusCoreService`, so state stays consistent.
+/// Owns the non-activating floating panel used by the global hotkey to capture
+/// a task quickly without opening or stealing focus to the main FocusCore window.
 @MainActor
-public final class PopoverCoordinator: NSObject, ObservableObject, NSPopoverDelegate {
+public final class PopoverCoordinator: NSObject, ObservableObject {
     public static let shared = PopoverCoordinator()
-    public let popover = NSPopover()
+
     @Published public private(set) var focusQuickAddToken: Int = 0
 
-    // NSPopover requires an anchor view that belongs to a visible window.
-    // A detached NSView makes AppKit throw when the global hotkey fires.
-    private var anchorWindow: NSWindow?
-    private var anchorView: NSView?
+    private var panel: QuickAddPanel?
 
     private override init() {
         super.init()
-        popover.behavior = .transient
-        popover.animates = true
-        popover.delegate = self
-        popover.contentViewController = NSHostingController(
-            rootView: MenuBarView(focusQuickAddOnAppear: true, isCoordinatorPopover: true)
-                .environmentObject(FocusCoreService.shared)
-                .environmentObject(self)
-        )
     }
 
     public func openQuickAdd() {
-        focusQuickAddToken &+= 1
-        if let existingMenuBarPopover = activeMenuBarPopoverWindow() {
-            existingMenuBarPopover.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
-            return
+        let panel = ensurePanel()
+        positionPanel(panel)
+        panel.orderFrontRegardless()
+        panel.makeKey()
+        Swift.Task { @MainActor [weak self] in
+            self?.focusQuickAddToken &+= 1
         }
-        guard !popover.isShown else {
-            popover.contentViewController?.view.window?.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
-            return
-        }
-        anchorAndShow()
     }
 
     public func close() {
-        if popover.isShown {
-            popover.performClose(nil)
-        }
-        anchorWindow?.orderOut(nil)
+        panel?.orderOut(nil)
     }
 
-    private func activeMenuBarPopoverWindow() -> NSWindow? {
-        let ownPopoverWindow = popover.contentViewController?.view.window
-        return NSApp.windows.first { win in
-            guard win.isVisible,
-                  win !== anchorWindow,
-                  win !== ownPopoverWindow,
-                  !OverlayWindowRegistry.owns(win)
-            else { return false }
-            let className = String(describing: type(of: win))
-            if className.contains("StatusBarWindow") && win.frame.height <= 44 {
-                return false
-            }
-            return win.frame.width >= 300 && win.frame.height >= 200
-        }
+    func owns(_ candidate: NSWindow) -> Bool {
+        panel === candidate
     }
 
-    private func anchorAndShow() {
-        // Anchor near the menu bar (top of the main screen). MenuBarExtra does
-        // not expose its status-item button, so use a retained, invisible
-        // borderless window as the popover's anchor.
-        guard let screen = NSScreen.main else { return }
-        let barHeight: CGFloat = 26
-        let rect = NSRect(x: screen.visibleFrame.midX - 160,
-                          y: screen.visibleFrame.maxY - barHeight,
-                          width: 320, height: 1)
+    private func ensurePanel() -> QuickAddPanel {
+        if let panel { return panel }
 
-        if anchorWindow == nil {
-            let window = NSWindow(contentRect: rect,
-                                  styleMask: .borderless,
-                                  backing: .buffered,
-                                  defer: false)
-            window.isOpaque = false
-            window.backgroundColor = .clear
-            window.hasShadow = false
-            window.ignoresMouseEvents = true
-            window.isReleasedWhenClosed = false
-            window.level = .statusBar
-            window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-            let view = NSView(frame: NSRect(origin: .zero, size: rect.size))
-            window.contentView = view
-            anchorWindow = window
-            anchorView = view
+        let rootView = QuickAddPopoverView()
+            .environmentObject(FocusCoreService.shared)
+            .environmentObject(self)
+
+        let hosting = NSHostingController(rootView: rootView)
+        hosting.sizingOptions = []
+
+        let rect = NSRect(x: 0, y: 0, width: 372, height: 122)
+        let newPanel = QuickAddPanel(
+            contentRect: rect,
+            styleMask: [.nonactivatingPanel, .borderless],
+            backing: .buffered,
+            defer: false
+        )
+        newPanel.contentViewController = hosting
+        newPanel.isFloatingPanel = true
+        newPanel.level = .statusBar
+        newPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        newPanel.backgroundColor = .clear
+        newPanel.isOpaque = false
+        newPanel.hasShadow = true
+        newPanel.isReleasedWhenClosed = false
+        newPanel.hidesOnDeactivate = false
+        newPanel.onClose = { [weak self] in
+            self?.close()
         }
-
-        anchorWindow?.setFrame(rect, display: false)
-        anchorWindow?.orderFront(nil)
-
-        guard let view = anchorView else { return }
-        popover.show(relativeTo: view.bounds, of: view, preferredEdge: .minY)
+        panel = newPanel
+        return newPanel
     }
 
-    public func popoverDidClose(_ notification: Notification) {
-        anchorWindow?.orderOut(nil)
+    private func positionPanel(_ panel: QuickAddPanel) {
+        let mouse = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) })
+            ?? NSScreen.main
+            ?? NSScreen.screens.first
+        guard let screen else { return }
+
+        let width: CGFloat = 372
+        let height: CGFloat = 122
+        let x = screen.visibleFrame.midX - (width / 2)
+        let y = screen.visibleFrame.maxY - height - 10
+        panel.setFrame(NSRect(x: x, y: y, width: width, height: height), display: true)
+    }
+}
+
+@MainActor
+private final class QuickAddPanel: NSPanel {
+    var onClose: (@MainActor () -> Void)?
+
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+
+    override func resignKey() {
+        super.resignKey()
+        onClose?()
+    }
+
+    override func cancelOperation(_ sender: Any?) {
+        onClose?()
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 {
+            onClose?()
+            return
+        }
+        super.keyDown(with: event)
     }
 }

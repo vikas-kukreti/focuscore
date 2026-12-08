@@ -22,7 +22,7 @@ core/              Rust shared library (SQLite, timer engine, sync client)
 server/            Go single-binary REST sync server + SQLite
 clients/windows/   C# + WinForms (.NET 11); WinUI 3 prototype kept for reference
 clients/android/   Kotlin + Jetpack Compose
-clients/macos/     Swift + SwiftUI
+clients/macos/     Swift + SwiftUI (main desktop window + menu bar extra)
 .github/workflows/ Cross-platform CI builds via GitHub Actions
 ```
 
@@ -150,7 +150,7 @@ continue to work manually.
 `fcs install` prints a **Scan to connect** QR code at the end of setup. To show it again anytime, run `fcs pair` (or `fcs pair --no-qr` for scripts). The pairing payload uses `focuscore://pair?v=1&url=<url>&token=<token>` and selects your primary LAN URL (default port `5123`, or a persisted random free port in `49152–65535` if `5123` was occupied at install time).
 
 - **Android:** Open **Settings → Cross-device sync**, tap **Scan QR code** and point the camera at the terminal QR code (or open a `focuscore://pair?...` link), or enter **Server URL** and **Bearer token** manually, tap **Save**, then **Sync now**.
-- **macOS:** Run `fcs status` or `fcs pair --no-qr` to copy **Server URL** and **Auth token**, open **Settings**, enter **Server URL** and **Access token**, click **Save**, then **Sync Now**.
+- **macOS:** Run `fcs status` or `fcs pair --no-qr` to copy **Server URL** and **Auth token**, open **Settings** in the main FocusCore window (`Cmd+,`), enter **Server URL** and **Access token**, click **Save**, then **Sync Now**.
 - **Windows:** Run `fcs status` or `fcs pair --no-qr` to copy **Server URL** and **Auth token**, open **Settings → Cross-device sync**, enter **Server URL** and **Bearer token**, click **Save**, then **Sync now**.
 
 Existing installs whose `server.json` already specifies `0.0.0.0:8080` keep working unchanged; to switch an existing install to port `5123`, run `fcs install --bind 0.0.0.0:5123`.
