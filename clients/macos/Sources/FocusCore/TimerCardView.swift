@@ -31,7 +31,12 @@ struct TimerCardView: View {
     private var shownSeconds: Int {
         if isStarting { return service.timerState.startingSec }
         if isStopwatch { return isIdle ? 0 : service.timerState.elapsedSec }
-        if isIdle { return service.preferredDurationSec }
+        if isIdle {
+            if let startTarget {
+                return service.durationSec(for: startTarget.id)
+            }
+            return service.preferredDurationSec
+        }
         return service.timerState.remainingSec
     }
 
@@ -168,7 +173,7 @@ struct TimerCardView: View {
             HStack(spacing: 4) {
                 Text(service.preferredMode == .stopwatch
                      ? "Stopwatch"
-                     : "\(service.preferredDurationSec / 60)m Pomodoro")
+                     : "\(shownSeconds / 60)m Pomodoro")
                     .font(.system(size: style == .expanded ? 11.5 : 10.5, weight: .medium))
                 Image(systemName: "chevron.down")
                     .font(.system(size: 8.5, weight: .semibold))
@@ -275,7 +280,12 @@ struct CompactTimerChip: View {
     private var shownSeconds: Int {
         if isStarting { return service.timerState.startingSec }
         if isStopwatch { return isIdle ? 0 : service.timerState.elapsedSec }
-        if isIdle { return service.preferredDurationSec }
+        if isIdle {
+            if let startTarget {
+                return service.durationSec(for: startTarget.id)
+            }
+            return service.preferredDurationSec
+        }
         return service.timerState.remainingSec
     }
 

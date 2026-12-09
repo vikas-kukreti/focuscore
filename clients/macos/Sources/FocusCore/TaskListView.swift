@@ -93,6 +93,7 @@ struct TaskListView: View {
                                     ? "Add a task to Inbox…"
                                     : "What do you want to focus on?",
                                 scheduleTarget: destination == .inbox ? .inbox : .today,
+                                showsScheduleChips: true,
                                 focusTrigger: nav.focusQuickAddToken,
                                 onFocusedChange: { nav.isQuickAddFocused = $0 },
                                 onTaskAdded: { createdId in

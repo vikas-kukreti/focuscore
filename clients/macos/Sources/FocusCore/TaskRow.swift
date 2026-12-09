@@ -40,11 +40,23 @@ struct TaskRow: View {
                     .truncationMode(.middle)
                     .strikethrough(isDone)
                     .foregroundStyle(isDone ? FocusTheme.textMuted : FocusTheme.text)
-                if let detail = detailText {
-                    Text(detail)
-                        .font(.system(size: isCompact ? 10.5 : 11))
-                        .foregroundStyle(FocusTheme.textMuted)
-                        .lineLimit(1)
+                let hasReminder = !isDone && TaskScheduleFormat.isReminderActive(for: task)
+                if detailText != nil || hasReminder {
+                    HStack(spacing: 4) {
+                        if hasReminder {
+                            let snoozeDate = TaskScheduleFormat.activeSnoozeDate(for: task)
+                            Image(systemName: snoozeDate != nil ? "bell.badge.fill" : "bell.fill")
+                                .font(.system(size: isCompact ? 9 : 9.5))
+                                .foregroundStyle(snoozeDate != nil ? FocusTheme.pauseAccent : FocusTheme.primary)
+                                .help(reminderHelpText(snoozeDate: snoozeDate))
+                        }
+                        if let detail = detailText {
+                            Text(detail)
+                                .font(.system(size: isCompact ? 10.5 : 11))
+                                .foregroundStyle(FocusTheme.textMuted)
+                                .lineLimit(1)
+                        }
+                    }
                 }
             }
             Spacer(minLength: 6)
@@ -154,7 +166,10 @@ struct TaskRow: View {
            FocusTaskQueries.isOverdue(task) {
             parts.append("Overdue · \(day.formatted(.dateTime.month(.abbreviated).day()))")
         }
-        let repeatLabel = RepeatChip.label(for: task.repeatRule)
+        if let timeDuration = TaskScheduleFormat.timeAndDuration(for: task) {
+            parts.append(timeDuration)
+        }
+        let repeatLabel = RepeatChip.label(for: task)
         if !repeatLabel.isEmpty { parts.append(repeatLabel) }
         if let subtaskCounts, subtaskCounts.total > 0 {
             parts.append("\(subtaskCounts.done)/\(subtaskCounts.total)")
@@ -166,6 +181,17 @@ struct TaskRow: View {
             parts.append(day.formatted(date: .abbreviated, time: .omitted))
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    private func reminderHelpText(snoozeDate: Date?) -> String {
+        if let snoozeDate {
+            return "Snoozed until \(TaskScheduleFormat.snoozeDisplayLabel(snoozeDate))"
+        }
+        let timeStr = TaskScheduleFormat.timeString(
+            minutes: task.reminderTimeMin ?? TaskScheduleFormat.defaultReminderTimeMin
+        )
+        let offsetStr = TaskScheduleFormat.reminderOffsetLabel(task.reminderOffsetMin)
+        return "Reminder: \(offsetStr) at \(timeStr)"
     }
 }
 

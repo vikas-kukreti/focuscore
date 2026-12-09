@@ -44,10 +44,18 @@ public struct TaskModel: Identifiable, Codable, Sendable, Equatable {
     public var notes: String
     public var status: String
     public var scheduledDate: Date?
+    public var scheduledTimeMin: Int?
+    public var durationMin: Int?
     public var reminderEnabled: Bool
+    public var reminderTimeMin: Int?
+    public var reminderOffsetMin: Int
+    public var snoozedUntilMs: Int64?
     public var sortOrder: Int
-    /// `none` | `daily` | `weekdays` | `weekly` | `monthly`
+    /// `none` | `daily` | `weekdays` | `weekly` | `monthly` | `yearly` | `custom`
     public var repeatRule: String
+    public var repeatInterval: Int
+    public var repeatUnit: String
+    public var repeatWeekdays: String
     public var createdAt: Date
     public var updatedAt: Date
     public var deletedAt: Date?
@@ -71,9 +79,17 @@ private struct CoreTaskDTO: Decodable {
     let notes: String
     let status: String
     let scheduled_date: String?
+    let scheduled_time_min: Int?
+    let duration_min: Int?
     let reminder_enabled: Bool
+    let reminder_time_min: Int?
+    let reminder_offset_min: Int?
+    let snoozed_until_ms: Int64?
     let sort_order: Int
     let repeat_rule: String?
+    let repeat_interval: Int?
+    let repeat_unit: String?
+    let repeat_weekdays: String?
     let created_at: Int64
     let updated_at: Int64
     let deleted_at: Int64?
@@ -175,6 +191,10 @@ public final class FocusCoreService: ObservableObject {
     }
 
     public func durationSec(for taskId: UUID) -> Int {
+        if let durationMin = tasks.first(where: { $0.id == taskId && $0.deletedAt == nil })?.durationMin,
+           durationMin > 0 {
+            return durationMin * 60
+        }
         let dict = UserDefaults.standard.dictionary(forKey: DefaultsKey.taskDurations) as? [String: Int]
         if let saved = dict?[taskId.uuidString], saved >= 60 {
             return saved
@@ -183,9 +203,21 @@ public final class FocusCoreService: ObservableObject {
     }
 
     public func setDurationSec(_ seconds: Int, for taskId: UUID) {
+        let clampedSec = max(60, seconds)
         var dict = (UserDefaults.standard.dictionary(forKey: DefaultsKey.taskDurations) as? [String: Int]) ?? [:]
-        dict[taskId.uuidString] = max(60, seconds)
+        dict[taskId.uuidString] = clampedSec
         UserDefaults.standard.set(dict, forKey: DefaultsKey.taskDurations)
+        if isOpen, let task = tasks.first(where: { $0.id == taskId && $0.deletedAt == nil }) {
+            let mins = max(1, min(1440, (clampedSec + 30) / 60))
+            Swift.Task {
+                await setTaskSchedule(
+                    taskId: taskId,
+                    scheduledDate: task.scheduledDate,
+                    scheduledTimeMin: task.scheduledTimeMin,
+                    durationMin: mins
+                )
+            }
+        }
         objectWillChange.send()
     }
 
@@ -419,6 +451,95 @@ public final class FocusCoreService: ObservableObject {
         await refreshTasks()
     }
 
+    public func setTaskSchedule(
+        taskId: UUID,
+        scheduledDate: Date?,
+        scheduledTimeMin: Int?,
+        durationMin: Int?
+    ) async {
+        guard isOpen else { return }
+        let dayStr = scheduledDate.map { Self.dayString($0) }
+        let timeVal = Int32(scheduledTimeMin.map { max(0, min(1439, $0)) } ?? -1)
+        let durVal = Int32(durationMin.map { max(1, min(1440, $0)) } ?? -1)
+        let rc: Int32 = taskId.uuidString.lowercased().withCString { idPtr in
+            if let dayStr {
+                return dayStr.withCString { datePtr in
+                    focuscore_set_task_schedule(idPtr, datePtr, timeVal, durVal)
+                }
+            } else {
+                return focuscore_set_task_schedule(idPtr, nil, timeVal, durVal)
+            }
+        }
+        if rc != 0 {
+            errorMessage = "Could not update task schedule (\(rc))"
+            return
+        }
+        await refreshTasks()
+    }
+
+    public func setTaskReminder(
+        taskId: UUID,
+        enabled: Bool,
+        reminderTimeMin: Int?,
+        reminderOffsetMin: Int
+    ) async {
+        guard isOpen else { return }
+        let enabledVal: Int32 = enabled ? 1 : 0
+        let timeVal = Int32(reminderTimeMin.map { max(0, min(1439, $0)) } ?? -1)
+        let offsetVal = Int32(max(0, min(10080, reminderOffsetMin)))
+        let rc = taskId.uuidString.lowercased().withCString { idPtr in
+            focuscore_set_task_reminder(idPtr, enabledVal, timeVal, offsetVal)
+        }
+        if rc != 0 {
+            errorMessage = "Could not update task reminder (\(rc))"
+            return
+        }
+        await refreshTasks()
+    }
+
+    public func setTaskRepeat(
+        taskId: UUID,
+        repeatRule: String,
+        repeatInterval: Int,
+        repeatUnit: String,
+        repeatWeekdays: String
+    ) async {
+        guard isOpen else { return }
+        let clampedInterval = Int32(max(1, min(99, repeatInterval)))
+        let rc = taskId.uuidString.lowercased().withCString { idPtr in
+            repeatRule.withCString { rulePtr in
+                repeatUnit.withCString { unitPtr in
+                    repeatWeekdays.withCString { weekdaysPtr in
+                        focuscore_set_task_repeat(idPtr, rulePtr, clampedInterval, unitPtr, weekdaysPtr)
+                    }
+                }
+            }
+        }
+        if rc != 0 {
+            errorMessage = "Could not update task repeat (\(rc))"
+            return
+        }
+        await refreshTasks()
+    }
+
+    public func snoozeTask(taskId: UUID, until: Date?) async {
+        guard isOpen else { return }
+        let untilMs: Int64
+        if let until {
+            untilMs = max(0, Int64((until.timeIntervalSince1970 * 1000.0).rounded()))
+        } else {
+            untilMs = 0
+        }
+        let rc = taskId.uuidString.lowercased().withCString { idPtr in
+            focuscore_snooze_task(idPtr, untilMs)
+        }
+        if rc != 0 {
+            errorMessage = "Could not snooze task (\(rc))"
+            return
+        }
+        await refreshTasks()
+    }
+
     public func startTimer(taskId: UUID? = nil, mode: TimerMode? = nil, totalSeconds: Int? = nil) {
         guard isOpen else {
             errorMessage = "FocusCore database is not open"
@@ -518,15 +639,24 @@ public final class FocusCoreService: ObservableObject {
                     notes: dto.notes,
                     status: dto.status,
                     scheduledDate: scheduled,
+                    scheduledTimeMin: dto.scheduled_time_min,
+                    durationMin: dto.duration_min,
                     reminderEnabled: dto.reminder_enabled,
+                    reminderTimeMin: dto.reminder_time_min,
+                    reminderOffsetMin: dto.reminder_offset_min ?? 0,
+                    snoozedUntilMs: dto.snoozed_until_ms,
                     sortOrder: dto.sort_order,
                     repeatRule: dto.repeat_rule ?? "none",
+                    repeatInterval: max(1, min(99, dto.repeat_interval ?? 1)),
+                    repeatUnit: dto.repeat_unit ?? "day",
+                    repeatWeekdays: dto.repeat_weekdays ?? "",
                     createdAt: created,
                     updatedAt: updated,
                     deletedAt: dto.deleted_at.map { Date(timeIntervalSince1970: Double($0) / 1000) }
                 )
             }
             errorMessage = nil
+            await NotificationManager.shared.rescheduleTaskReminders(tasks: tasks)
         } catch {
             errorMessage = "Failed to read tasks"
         }
@@ -787,6 +917,37 @@ private func focuscore_update_task_fields(
     _ title: UnsafePointer<Int8>,
     _ notes: UnsafePointer<Int8>,
     _ repeatRule: UnsafePointer<Int8>
+) -> Int32
+
+@_silgen_name("focuscore_set_task_schedule")
+private func focuscore_set_task_schedule(
+    _ taskId: UnsafePointer<Int8>,
+    _ scheduledDate: UnsafePointer<Int8>?,
+    _ scheduledTimeMin: Int32,
+    _ durationMin: Int32
+) -> Int32
+
+@_silgen_name("focuscore_set_task_reminder")
+private func focuscore_set_task_reminder(
+    _ taskId: UnsafePointer<Int8>,
+    _ enabled: Int32,
+    _ reminderTimeMin: Int32,
+    _ reminderOffsetMin: Int32
+) -> Int32
+
+@_silgen_name("focuscore_set_task_repeat")
+private func focuscore_set_task_repeat(
+    _ taskId: UnsafePointer<Int8>,
+    _ repeatRule: UnsafePointer<Int8>,
+    _ repeatInterval: Int32,
+    _ repeatUnit: UnsafePointer<Int8>,
+    _ repeatWeekdays: UnsafePointer<Int8>
+) -> Int32
+
+@_silgen_name("focuscore_snooze_task")
+private func focuscore_snooze_task(
+    _ taskId: UnsafePointer<Int8>,
+    _ snoozedUntilMs: Int64
 ) -> Int32
 
 @_silgen_name("focuscore_list_time_entries")

@@ -155,6 +155,7 @@ struct CalendarView: View {
                         QuickAddBar(
                             placeholder: "Add a task for \(selectedDayShortLabel)…",
                             scheduleTarget: .date(selectedDate),
+                            showsScheduleChips: true,
                             focusTrigger: nav.focusQuickAddToken,
                             onFocusedChange: { nav.isQuickAddFocused = $0 },
                             onTaskAdded: { createdId in

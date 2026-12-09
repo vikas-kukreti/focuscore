@@ -152,6 +152,15 @@ struct FocusView: View {
 
                         Spacer(minLength: 8)
 
+                        let taskDurationMin = max(1, service.durationSec(for: task.id) / 60)
+                        let candidateDetail = task.scheduledTimeMin.map {
+                            "\(TaskScheduleFormat.timeString(minutes: $0)) · \(taskDurationMin)m"
+                        } ?? "\(taskDurationMin)m"
+                        Text(candidateDetail)
+                            .font(.system(size: 11, weight: .medium, design: .monospaced))
+                            .monospacedDigit()
+                            .foregroundStyle(FocusTheme.textMuted)
+
                         Button {
                             nav.selectedTaskId = task.id
                             service.startTimer(taskId: task.id)
