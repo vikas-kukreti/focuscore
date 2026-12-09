@@ -141,25 +141,25 @@ struct RepeatChip: View {
 
     static func label(for rule: String) -> String {
         switch rule {
-        case "daily": return "\u{21BB} Daily"
-        case "weekdays": return "\u{21BB} Weekdays"
-        case "weekly": return "\u{21BB} Weekly"
-        case "monthly": return "\u{21BB} Monthly"
-        case "yearly": return "\u{21BB} Yearly"
-        case "custom": return "\u{21BB} Custom"
+        case "daily": return "Daily"
+        case "weekdays": return "Weekdays"
+        case "weekly": return "Weekly"
+        case "monthly": return "Monthly"
+        case "yearly": return "Yearly"
+        case "custom": return "Custom"
         default: return ""
         }
     }
 
     static func label(for task: TaskModel) -> String {
         if task.repeatRule == "custom" {
-            return "\u{21BB} \(customSummary(interval: task.repeatInterval, unit: task.repeatUnit, weekdays: task.repeatWeekdays))"
+            return customSummary(interval: task.repeatInterval, unit: task.repeatUnit, weekdays: task.repeatWeekdays)
         }
         return label(for: task.repeatRule)
     }
 
     static func compactLabel(for rule: String) -> String {
-        rule == "none" ? "Once" : String(label(for: rule).dropFirst(2))
+        rule == "none" ? "Once" : label(for: rule)
     }
 
     static func inspectorLabel(for task: TaskModel) -> String {
@@ -219,17 +219,16 @@ struct RepeatChip: View {
             let idx = Self.options.firstIndex(of: selected) ?? 0
             selected = Self.options[(idx + 1) % Self.options.count]
         } label: {
-            HStack(spacing: 3) {
-                Image(systemName: "repeat")
-                    .font(.system(size: 9, weight: .medium))
+            HStack(spacing: 4) {
+                FocusIcon(name: "repeat", size: 10)
                 Text(Self.compactLabel(for: selected))
-                    .font(.system(size: 10, weight: .medium))
+                    .font(.system(size: 10.5, weight: .medium))
             }
             .foregroundStyle(selected == "none" ? FocusTheme.textMuted : FocusTheme.onPrimaryContainer)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3.5)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
             .background(
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(selected == "none" ? FocusTheme.surfaceSubtle : FocusTheme.primaryContainer)
             )
         }
@@ -288,14 +287,15 @@ struct QuickAddBar: View {
     }
 
     var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "plus")
-                .font(.system(size: 10.5, weight: .semibold))
+        HStack(spacing: 8) {
+            FocusIcon(name: "plus", size: 11.5, weight: .semibold)
                 .foregroundStyle(FocusTheme.primary)
+                .frame(width: 24, height: 24)
+                .background(Circle().fill(FocusTheme.primaryContainer))
 
             TextField(placeholder, text: $title)
                 .textFieldStyle(.plain)
-                .font(.system(size: 12.5))
+                .font(.system(size: 13))
                 .foregroundStyle(FocusTheme.text)
                 .focused($fieldFocused)
                 .onSubmit { addTask() }
@@ -325,9 +325,9 @@ struct QuickAddBar: View {
             }
         }
         .padding(.leading, 10)
-        .padding(.trailing, 6)
-        .padding(.vertical, 6)
-        .focusCard(cornerRadius: 8)
+        .padding(.trailing, 8)
+        .padding(.vertical, 8)
+        .focusCard(cornerRadius: 14)
         .onAppear {
             if focusOnAppear {
                 Swift.Task { @MainActor in
@@ -356,20 +356,19 @@ struct QuickAddBar: View {
                 }
             }
         } label: {
-            HStack(spacing: 3) {
-                Image(systemName: "clock")
-                    .font(.system(size: 9, weight: .medium))
+            HStack(spacing: 4) {
+                FocusIcon(name: "clock", size: 10.5)
                 if let timeMin = selectedTimeMin {
                     Text(TaskScheduleFormat.timeString(minutes: timeMin))
-                        .font(.system(size: 10, weight: .medium))
+                        .font(.system(size: 10.5, weight: .medium))
                         .monospacedDigit()
                 }
             }
             .foregroundStyle(selectedTimeMin == nil ? FocusTheme.textMuted : FocusTheme.onPrimaryContainer)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 3.5)
+            .frame(height: 24)
+            .padding(.horizontal, 8)
             .background(
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(selectedTimeMin == nil ? FocusTheme.surfaceSubtle : FocusTheme.primaryContainer)
             )
         }
@@ -390,20 +389,19 @@ struct QuickAddBar: View {
                 }
             }
         } label: {
-            HStack(spacing: 3) {
-                Image(systemName: "hourglass")
-                    .font(.system(size: 9, weight: .medium))
+            HStack(spacing: 4) {
+                FocusIcon(name: "hourglass", size: 10.5)
                 if let durMin = selectedDurationMin {
                     Text("\(durMin)m")
-                        .font(.system(size: 10, weight: .medium))
+                        .font(.system(size: 10.5, weight: .medium))
                         .monospacedDigit()
                 }
             }
             .foregroundStyle(selectedDurationMin == nil ? FocusTheme.textMuted : FocusTheme.onPrimaryContainer)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 3.5)
+            .frame(height: 24)
+            .padding(.horizontal, 8)
             .background(
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(selectedDurationMin == nil ? FocusTheme.surfaceSubtle : FocusTheme.primaryContainer)
             )
         }
@@ -424,19 +422,18 @@ struct QuickAddBar: View {
                 }
             }
         } label: {
-            HStack(spacing: 3) {
-                Image(systemName: selectedReminderOffsetMin == nil ? "bell" : "bell.fill")
-                    .font(.system(size: 9, weight: .medium))
+            HStack(spacing: 4) {
+                FocusIcon(name: selectedReminderOffsetMin == nil ? "bell" : "bell.fill", size: 10.5)
                 if let offset = selectedReminderOffsetMin {
                     Text(TaskScheduleFormat.reminderOffsetShortLabel(offset))
-                        .font(.system(size: 10, weight: .medium))
+                        .font(.system(size: 10.5, weight: .medium))
                 }
             }
             .foregroundStyle(selectedReminderOffsetMin == nil ? FocusTheme.textMuted : FocusTheme.onPrimaryContainer)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 3.5)
+            .frame(height: 24)
+            .padding(.horizontal, 8)
             .background(
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(selectedReminderOffsetMin == nil ? FocusTheme.surfaceSubtle : FocusTheme.primaryContainer)
             )
         }

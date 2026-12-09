@@ -354,7 +354,8 @@ internal sealed class CelebrationForm : FullscreenOverlayForm
 
 /// <summary>
 /// Fullscreen five-second get-ready modal over a dimmed scrim. Centered 390×210 card;
-/// Escape, Cancel, or clicking outside the card cancels back to idle.
+/// Escape or clicking outside dismisses the overlay without touching the timer.
+/// Only the explicit Cancel button resets back to idle.
 /// </summary>
 internal sealed class GetReadyForm : FullscreenOverlayForm
 {
@@ -408,12 +409,16 @@ internal sealed class GetReadyForm : FullscreenOverlayForm
         var cancel = FocusTheme.SecondaryButton("Cancel");
         cancel.Location = new Point(104, 126);
         cancel.Size = new Size(84, 28);
-        cancel.Click += (_, _) => RequestDismiss();
+        cancel.Click += (_, _) =>
+        {
+            if (CancelRequested != null) CancelRequested.Invoke();
+            else DismissOverlay();
+        };
         CardControls.Add(cancel);
 
         var hint = new Label
         {
-            Text = "Esc cancels",
+            Text = "Esc hides",
             Location = new Point(196, 132),
             Size = new Size(100, 18),
             Font = FocusTheme.Ui(8.5f),
@@ -437,13 +442,8 @@ internal sealed class GetReadyForm : FullscreenOverlayForm
 
     protected override void RequestDismiss()
     {
-        if (CancelRequested != null)
-        {
-            CancelRequested.Invoke();
-        }
-        else
-        {
-            DismissOverlay();
-        }
+        // Scrim clicks and Escape only hide the get-ready overlay. The timer
+        // keeps counting and begins work when the countdown reaches zero.
+        DismissOverlay();
     }
 }

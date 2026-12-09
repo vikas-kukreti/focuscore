@@ -878,9 +878,9 @@ internal sealed class QuickAddBar : RoundedPanel
 
     public QuickAddBar()
     {
-        CornerRadius = 8;
+        CornerRadius = 14;
         Role = RoundedPanelRole.Surface;
-        Height = 42;
+        Height = 46;
 
         _plusLabel = new Label
         {

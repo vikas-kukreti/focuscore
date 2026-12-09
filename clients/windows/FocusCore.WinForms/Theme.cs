@@ -54,28 +54,28 @@ internal static class FocusTheme
     }
 
     public static Color Bg =>
-        NativeColorsMatch ? SystemColors.Control : (IsDark ? Hex(0x202020) : Hex(0xF0F0F0));
+        IsHighContrast ? SystemColors.Control : (IsDark ? Hex(0x000000) : Hex(0xF6F5F2));
 
     public static Color Surface =>
-        NativeColorsMatch ? SystemColors.Window : (IsDark ? Hex(0x323232) : Hex(0xFFFFFF));
+        IsHighContrast ? SystemColors.Window : (IsDark ? Hex(0x1A1A1C) : Hex(0xFFFFFF));
 
     public static Color SurfaceSubtle
     {
         get
         {
             if (IsHighContrast) return SystemColors.Control;
-            return IsDark ? Blend(Surface, Text, 0.09) : Blend(Bg, Outline, 0.22);
+            return IsDark ? Hex(0x26262A) : Hex(0xECEAE4);
         }
     }
 
     public static Color Text =>
-        NativeColorsMatch ? SystemColors.WindowText : (IsDark ? Hex(0xF0F0F0) : Hex(0x000000));
+        IsHighContrast ? SystemColors.WindowText : (IsDark ? Hex(0xF5F5F7) : Hex(0x1C1D20));
 
     public static Color TextMuted =>
-        NativeColorsMatch ? SystemColors.GrayText : (IsDark ? Hex(0x9A9A9A) : Hex(0x6D6D6D));
+        IsHighContrast ? SystemColors.GrayText : (IsDark ? Hex(0x8E8E95) : Hex(0x6B6D76));
 
     public static Color Primary =>
-        IsHighContrast ? SystemColors.Highlight : (IsDark ? Hex(0x8B9FD9) : Hex(0x4A5D80));
+        IsHighContrast ? SystemColors.Highlight : (IsDark ? Hex(0x5674F4) : Hex(0x4A63B8));
 
     public static Color LinkAccent =>
         IsHighContrast ? SystemColors.HotTrack : Primary;
@@ -85,7 +85,7 @@ internal static class FocusTheme
         get
         {
             if (IsHighContrast) return SystemColors.Highlight;
-            return Blend(Surface, Primary, IsDark ? 0.22 : 0.14);
+            return IsDark ? Hex(0x1E2642) : Hex(0xE3E8F8);
         }
     }
 
@@ -94,7 +94,7 @@ internal static class FocusTheme
         get
         {
             if (IsHighContrast) return SystemColors.HighlightText;
-            return IsDark ? Hex(0x0C0F17) : Color.White;
+            return Color.White;
         }
     }
 
@@ -103,7 +103,7 @@ internal static class FocusTheme
         get
         {
             if (IsHighContrast) return SystemColors.HighlightText;
-            return IsDark ? Hex(0xDCE4FA) : Hex(0x222E44);
+            return IsDark ? Hex(0xDDE5FF) : Hex(0x1F2B52);
         }
     }
 
@@ -112,13 +112,7 @@ internal static class FocusTheme
         get
         {
             if (IsHighContrast) return SystemColors.ControlDarkDark;
-            if (NativeColorsMatch)
-            {
-                return IsDark
-                    ? SystemColors.ControlDark
-                    : Blend(Surface, SystemColors.ControlDark, 0.45);
-            }
-            return IsDark ? Hex(0x4A4A4A) : Hex(0xD2D2D2);
+            return IsDark ? Hex(0x26262A) : Hex(0xE2E0DA);
         }
     }
 
@@ -127,9 +121,7 @@ internal static class FocusTheme
         get
         {
             if (IsHighContrast) return SystemColors.WindowText;
-            return NativeColorsMatch
-                ? SystemColors.ControlDarkDark
-                : (IsDark ? Hex(0x686868) : Hex(0x767676));
+            return IsDark ? Hex(0x48484F) : Hex(0xA5A39C);
         }
     }
 
@@ -168,7 +160,10 @@ internal static class FocusTheme
     }
 
     public static Color MarkTile =>
-        IsHighContrast ? SystemColors.Highlight : Primary;
+        IsHighContrast ? SystemColors.Highlight : Hex(0x5B5BD6);
+
+    public static Color MarkTileEnd =>
+        IsHighContrast ? SystemColors.Highlight : Hex(0x403DB4);
 
     public static Color MarkPaper =>
         IsHighContrast ? SystemColors.HighlightText : Hex(0xF6F5F2);
@@ -394,7 +389,7 @@ internal static class FocusTheme
 
 internal class RoundedPanel : Panel
 {
-    public int CornerRadius { get; set; } = 8;
+    public int CornerRadius { get; set; } = 12;
     public Color? BorderColorOverride { get; set; }
     public RoundedPanelRole Role { get; set; } = RoundedPanelRole.Surface;
     public bool DrawBorder { get; set; } = true;
@@ -452,7 +447,7 @@ internal sealed class RoundedButton : Button
     private Color? _customBack;
     private Color? _customFore;
 
-    public int CornerRadius { get; set; } = 4;
+    public int CornerRadius { get; set; } = 8;
 
     public ButtonRole Role
     {
@@ -545,7 +540,7 @@ internal sealed class Chip : Control
     public Color? SelectedFore { get; set; }
     public Color? IdleBack { get; set; }
     public Color? IdleFore { get; set; }
-    public int CornerRadius { get; set; } = 5;
+    public int CornerRadius { get; set; } = 8;
 
     public Chip()
     {
@@ -562,7 +557,7 @@ internal sealed class Chip : Control
         Cursor = Cursors.Hand;
         TabStop = true;
         AccessibleRole = AccessibleRole.PushButton;
-        Height = 22;
+        Height = 24;
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -1055,7 +1050,15 @@ internal sealed class FocusMarkControl : Control
     {
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        FocusTheme.FillRounded(g, ClientRectangle, 7, FocusTheme.MarkTile);
+        using (var path = FocusTheme.RoundedPath(ClientRectangle, 7))
+        using (var tileBrush = new LinearGradientBrush(
+            ClientRectangle,
+            FocusTheme.MarkTile,
+            FocusTheme.MarkTileEnd,
+            LinearGradientMode.ForwardDiagonal))
+        {
+            g.FillPath(tileBrush, path);
+        }
 
         float inset = Width * 0.24f;
         var ring = new RectangleF(inset, inset, Width - inset * 2, Height - inset * 2);

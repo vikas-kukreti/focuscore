@@ -9,15 +9,15 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Settings")
-                    .font(.system(size: 18, weight: .semibold))
+                    .font(.system(size: 23, weight: .bold))
                     .foregroundStyle(FocusTheme.text)
                 Text("FocusCore is local-first. Sync is optional.")
                     .font(.system(size: 11.5))
                     .foregroundStyle(FocusTheme.textMuted)
             }
-            .padding(.horizontal, 22)
-            .padding(.top, 18)
-            .padding(.bottom, 14)
+            .padding(.horizontal, 28)
+            .padding(.top, 20)
+            .padding(.bottom, 16)
 
             Rectangle()
                 .fill(FocusTheme.outline)

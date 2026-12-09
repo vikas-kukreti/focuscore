@@ -38,12 +38,12 @@ public sealed class TaskItem
     [JsonIgnore] public string StatusText => Done ? "Done" : "To do";
     [JsonIgnore] public string RepeatText => RepeatRule switch
     {
-        "daily" => "↻ Daily",
-        "weekdays" => "↻ Weekdays",
-        "weekly" => "↻ Weekly",
-        "monthly" => "↻ Monthly",
-        "yearly" => "↻ Yearly",
-        "custom" => "↻ " + CustomRepeatLabel,
+        "daily" => "Daily",
+        "weekdays" => "Weekdays",
+        "weekly" => "Weekly",
+        "monthly" => "Monthly",
+        "yearly" => "Yearly",
+        "custom" => CustomRepeatLabel,
         _ => string.Empty,
     };
     [JsonIgnore]

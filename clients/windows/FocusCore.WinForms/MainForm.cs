@@ -188,6 +188,7 @@ public sealed class MainForm : Form
     private TimerState _last;
     private string _lastPhase = "work";
     private GetReadyForm? _getReady;
+    private bool _getReadyHiddenForStart;
     private CelebrationForm? _celebration;
     private ReminderForm? _reminderForm;
 
@@ -326,7 +327,7 @@ public sealed class MainForm : Form
         _brandTitle = new Label
         {
             Text = "FocusCore",
-            Font = FocusTheme.Ui(11.5f, FontStyle.Bold),
+            Font = FocusTheme.Ui(12.5f, FontStyle.Bold),
             ForeColor = FocusTheme.Text,
             BackColor = Color.Transparent,
             AutoEllipsis = true,
@@ -486,7 +487,7 @@ public sealed class MainForm : Form
         _tasksTitle = new Label
         {
             Text = "Today",
-            Font = FocusTheme.Ui(15f, FontStyle.Bold),
+            Font = FocusTheme.Ui(20f, FontStyle.Bold),
             ForeColor = FocusTheme.Text,
             BackColor = Color.Transparent,
             Tag = ThemeRole.PrimaryText,
@@ -496,7 +497,7 @@ public sealed class MainForm : Form
         _tasksSubtitle = new Label
         {
             Text = DateTime.Now.ToString("ddd, MMM d"),
-            Font = FocusTheme.Ui(8.75f),
+            Font = FocusTheme.Ui(9.5f),
             ForeColor = FocusTheme.TextMuted,
             BackColor = Color.Transparent,
             AutoEllipsis = true,
@@ -507,7 +508,7 @@ public sealed class MainForm : Form
         _openCount = new Label
         {
             Text = "0 open",
-            Font = FocusTheme.Ui(8.75f),
+            Font = FocusTheme.Ui(9.5f),
             ForeColor = FocusTheme.TextMuted,
             BackColor = Color.Transparent,
             AutoEllipsis = true,
@@ -557,7 +558,7 @@ public sealed class MainForm : Form
         _listCard = new RoundedPanel
         {
             Dock = DockStyle.Fill,
-            CornerRadius = 8,
+            CornerRadius = 14,
             Role = RoundedPanelRole.Surface,
             AutoScroll = true,
         };
@@ -1482,11 +1483,11 @@ public sealed class MainForm : Form
 
     private void LayoutSidebar()
     {
-        int sidebarW = S(_sidebarCollapsed ? 68 : 220);
+        int sidebarW = S(_sidebarCollapsed ? 68 : 228);
         if (_sidebar.Width != sidebarW) _sidebar.Width = sidebarW;
 
         int contentW = Math.Max(S(40), _sidebar.ClientSize.Width - 1);
-        _sidebarTop.Height = S(_sidebarCollapsed ? 76 : 58);
+        _sidebarTop.Height = S(_sidebarCollapsed ? 76 : 62);
 
         int btnSize = S(28);
         _collapseBtn.Collapsed = _sidebarCollapsed;
@@ -1506,22 +1507,19 @@ public sealed class MainForm : Form
             _collapseBtn.SetBounds(contentW - padX - btnSize, S(15), btnSize, btnSize);
             _brandMark.SetBounds(padX, S(17), markSize, markSize);
 
-            int badgeW = S(54);
-            int badgeH = S(18);
             int titleLeft = _brandMark.Right + S(8);
-            int titleW = Math.Max(S(40), _collapseBtn.Left - titleLeft - badgeW - S(8));
+            int titleW = Math.Max(S(40), _collapseBtn.Left - titleLeft - S(8));
             _brandTitle.Visible = true;
-            _brandTitle.SetBounds(titleLeft, S(17), titleW, S(24));
+            _brandTitle.SetBounds(titleLeft, S(18), titleW, S(24));
 
-            _brandBadge.Visible = true;
-            _brandBadge.SetBounds(_collapseBtn.Left - badgeW - S(6), S(20), badgeW, badgeH);
+            _brandBadge.Visible = false;
             _toolTip.SetToolTip(_collapseBtn, "Collapse sidebar (Ctrl+B)");
         }
 
-        int navPadX = S(10);
-        int navH = S(36);
+        int navPadX = S(12);
+        int navH = S(38);
         int navGap = S(4);
-        int navY = S(6);
+        int navY = S(8);
         int navW = Math.Max(S(40), contentW - navPadX * 2);
         SidebarDestination[] order =
         {
@@ -1565,18 +1563,18 @@ public sealed class MainForm : Form
 
     private void LayoutTasksHeader()
     {
-        _tasksHeader.Height = S(68);
-        int padX = S(20);
+        _tasksHeader.Height = S(74);
+        int padX = S(28);
         int w = _tasksHeader.ClientSize.Width;
 
-        int focusW = S(108);
-        int focusH = S(30);
-        int compW = S(116);
-        int compH = S(28);
+        int focusW = S(112);
+        int focusH = S(32);
+        int compW = S(118);
+        int compH = S(30);
         int searchW = Math.Clamp(w / 4, S(170), S(240));
-        int searchH = S(30);
+        int searchH = S(32);
         int gap = S(8);
-        int ctrlY = S(19);
+        int ctrlY = S(21);
 
         _tasksFocusBtn.SetBounds(w - padX - focusW, ctrlY, focusW, focusH);
         _showCompletedChip.SetBounds(_tasksFocusBtn.Left - compW - gap, ctrlY + S(1), compW, compH);
@@ -1584,17 +1582,17 @@ public sealed class MainForm : Form
         _tasksSearchBox.LayoutChildren();
 
         int leftAvail = Math.Max(S(140), _tasksSearchBox.Left - padX - S(12));
-        _tasksTitle.SetBounds(padX, S(10), leftAvail, S(28));
+        _tasksTitle.SetBounds(padX, S(9), leftAvail, S(32));
         int subDesired = _tasksSubtitle.PreferredWidth + S(4);
         int subW = Math.Clamp(subDesired, Math.Min(leftAvail, S(60)), Math.Max(S(60), leftAvail - S(110)));
-        _tasksSubtitle.SetBounds(padX, S(40), subW, S(18));
+        _tasksSubtitle.SetBounds(padX, S(44), subW, S(18));
         int countLeft = padX + subW + S(8);
         int countW = Math.Max(0, padX + leftAvail - countLeft);
-        _openCount.SetBounds(countLeft, S(40), countW, S(18));
+        _openCount.SetBounds(countLeft, S(44), countW, S(18));
 
-        _tasksBody.Padding = new Padding(S(20), S(14), S(20), S(14));
-        _tasksQuickBar.Height = S(42);
-        _tasksQuickSpacer.Height = S(12);
+        _tasksBody.Padding = new Padding(S(28), S(16), S(28), S(16));
+        _tasksQuickBar.Height = S(46);
+        _tasksQuickSpacer.Height = S(14);
     }
 
     private void LayoutCalendarHeader()
@@ -2909,13 +2907,18 @@ public sealed class MainForm : Form
     private void ShowGetReady(int seconds)
     {
         CloseCelebration();
+        if (_getReadyHiddenForStart) return;
         if (_getReady == null || _getReady.IsDisposed)
         {
             var popup = new GetReadyForm();
             _getReady = popup;
             popup.FormClosed += (_, _) =>
             {
-                if (ReferenceEquals(_getReady, popup)) _getReady = null;
+                if (ReferenceEquals(_getReady, popup))
+                {
+                    _getReady = null;
+                    _getReadyHiddenForStart = true;
+                }
                 popup.Dispose();
             };
             popup.CancelRequested += () =>
@@ -2932,6 +2935,7 @@ public sealed class MainForm : Form
     {
         var popup = _getReady;
         _getReady = null;
+        _getReadyHiddenForStart = false;
         if (popup != null && !popup.IsDisposed)
         {
             popup.DismissSilently();

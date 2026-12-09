@@ -65,18 +65,23 @@ enum CelebrationWindow {
 }
 
 /// Fullscreen modal overlay for the 5-second get-ready countdown before work begins.
-/// Escape, Cancel, or clicking the dimmed scrim cancels back to idle.
+/// The dimmed scrim and Escape dismiss the overlay without touching the timer;
+/// only the explicit Cancel button resets back to idle.
 @MainActor
 enum GetReadyWindow {
     private static var window: OverlayPanel?
     private static var cancelHandler: (@MainActor () -> Void)?
     private static let state = GetReadyOverlayState()
+    /// Dismissing the scrim hides this start sequence's overlay without
+    /// cancelling the timer or re-opening on the next one-second refresh.
+    private static var suppressedForStartSequence = false
 
     static func owns(_ candidate: NSWindow) -> Bool {
         window === candidate
     }
 
     static func show(seconds: Int, onCancel: @escaping @MainActor () -> Void) {
+        guard !suppressedForStartSequence else { return }
         CelebrationWindow.close(invokeDismiss: true)
         PopoverCoordinator.shared.close()
         state.seconds = max(1, seconds)
@@ -87,13 +92,13 @@ enum GetReadyWindow {
         }
         guard let screen = targetScreen() else { return }
 
-        let view = FullscreenOverlayContainer(onDismiss: { cancel() }) {
+        let view = FullscreenOverlayContainer(onDismiss: { dismissWithoutCancelling() }) {
             GetReadyCardView(state: state) {
                 cancel()
             }
         }
         let panel = makeFullscreenPanel(screen: screen, rootView: view) {
-            cancel()
+            dismissWithoutCancelling()
         }
         window = panel
         panel.makeKeyAndOrderFront(nil)
@@ -106,7 +111,16 @@ enum GetReadyWindow {
         handler?()
     }
 
-    static func close() {
+    /// Hide the overlay but leave the get-ready countdown running.
+    static func dismissWithoutCancelling() {
+        suppressedForStartSequence = true
+        close(resetSuppression: false)
+    }
+
+    static func close(resetSuppression: Bool = true) {
+        if resetSuppression {
+            suppressedForStartSequence = false
+        }
         cancelHandler = nil
         if let panel = window {
             window = nil

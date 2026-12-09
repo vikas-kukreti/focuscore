@@ -343,7 +343,7 @@ internal sealed class TaskRow : Control
         }
         if (Task.ReminderTimeMin is int reminderMin)
         {
-            parts.Add($"⏰ {reminderMin / 60:00}:{reminderMin % 60:00}");
+            parts.Add($"Reminder {reminderMin / 60:00}:{reminderMin % 60:00}");
         }
         if (Task.SnoozedUntilMs is long snoozeMs && snoozeMs > DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())
         {

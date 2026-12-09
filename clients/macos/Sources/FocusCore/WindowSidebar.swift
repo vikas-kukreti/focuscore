@@ -11,7 +11,7 @@ struct WindowSidebar: View {
     @FocusState private var searchFocused: Bool
     @State private var hoveredDestination: SidebarDestination? = nil
 
-    private var sidebarWidth: CGFloat { isCollapsed ? 68 : 244 }
+    private var sidebarWidth: CGFloat { isCollapsed ? 68 : 228 }
 
     private var todayCount: Int {
         FocusTaskQueries.todayOpenTasks(from: service).count
@@ -116,28 +116,18 @@ struct WindowSidebar: View {
         VStack(alignment: .leading, spacing: 14) {
             // Brand header
             HStack(spacing: 9) {
-                FocusMark(size: 24)
+                FocusMark(size: 25)
                 Text("FocusCore")
-                    .font(.system(size: 14.5, weight: .semibold))
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(FocusTheme.text)
-                Text("Personal")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(FocusTheme.textMuted)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(
-                        Capsule()
-                            .fill(FocusTheme.surfaceSubtle.opacity(0.8))
-                    )
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 14)
             .padding(.top, 2)
 
             // Search field
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 11, weight: .medium))
+            HStack(spacing: 7) {
+                FocusIcon(name: "magnifyingglass", size: 11.5)
                     .foregroundStyle(FocusTheme.textMuted)
 
                 TextField("Search tasks…", text: $nav.searchText)
@@ -165,14 +155,14 @@ struct WindowSidebar: View {
                     .accessibilityLabel("Clear search")
                 }
             }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 6)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
             .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(FocusTheme.contentCanvas.opacity(0.82))
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(FocusTheme.cardSurface)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .strokeBorder(contrast == .increased ? FocusTheme.outlineStrong : FocusTheme.outline, lineWidth: 1)
             )
             .padding(.horizontal, 12)
@@ -237,10 +227,12 @@ struct WindowSidebar: View {
             nav.selectDestination(item)
         } label: {
             HStack(spacing: 9) {
-                Image(systemName: isSelected ? item.activeSymbol : item.symbol)
-                    .font(.system(size: lowEmphasis ? 12 : 13, weight: isSelected ? .semibold : .medium))
-                    .foregroundStyle(isSelected ? FocusTheme.primary : FocusTheme.textMuted.opacity(lowEmphasis ? 0.8 : 1))
-                    .frame(width: 18)
+                FocusIcon(
+                    name: isSelected ? item.activeSymbol : item.symbol,
+                    size: lowEmphasis ? 12 : 13.5,
+                    weight: isSelected ? .semibold : .medium
+                )
+                .foregroundStyle(isSelected ? FocusTheme.primary : FocusTheme.textMuted.opacity(lowEmphasis ? 0.8 : 1))
 
                 Text(item.title)
                     .font(.system(size: lowEmphasis ? 11.5 : 12.5, weight: isSelected ? .semibold : (lowEmphasis ? .regular : .medium)))
@@ -258,21 +250,27 @@ struct WindowSidebar: View {
                     )
                 } else if let count, count > 0 {
                     Text("\(count)")
-                        .font(.system(size: lowEmphasis ? 10.5 : 11, weight: .medium, design: .monospaced))
+                        .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
                         .monospacedDigit()
-                        .foregroundStyle(isSelected
-                                         ? FocusTheme.primary
-                                         : FocusTheme.textMuted.opacity(lowEmphasis ? 0.8 : 1))
+                        .foregroundStyle(isSelected ? FocusTheme.onPrimaryContainer : FocusTheme.textMuted)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(
+                            Capsule()
+                                .fill(isSelected
+                                      ? FocusTheme.primary.opacity(0.16)
+                                      : FocusTheme.surfaceSubtle.opacity(0.85))
+                        )
                 }
             }
             .padding(.horizontal, 10)
-            .padding(.vertical, lowEmphasis ? 5.5 : 7)
+            .padding(.vertical, lowEmphasis ? 6 : 8)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill(isSelected
                           ? FocusTheme.primaryContainer
-                          : (isHovered ? FocusTheme.surfaceSubtle.opacity(0.6) : Color.clear))
+                          : (isHovered ? FocusTheme.surfaceSubtle.opacity(0.7) : Color.clear))
             )
             .contentShape(Rectangle())
         }
@@ -344,14 +342,14 @@ struct WindowSidebar: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
-            .padding(10)
+            .padding(11)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(FocusTheme.contentCanvas.opacity(0.85))
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(FocusTheme.cardSurface)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .strokeBorder(contrast == .increased ? FocusTheme.outlineStrong : FocusTheme.outline, lineWidth: 1)
             )
         }
@@ -398,16 +396,15 @@ struct WindowSidebar: View {
             Button {
                 nav.triggerSearch()
             } label: {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 13, weight: .medium))
+                FocusIcon(name: "magnifyingglass", size: 13)
                     .foregroundStyle(FocusTheme.textMuted)
                     .frame(width: 40, height: 34)
                     .background(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(FocusTheme.contentCanvas.opacity(0.65))
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(FocusTheme.cardSurface)
                     )
                     .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
                             .strokeBorder(FocusTheme.outline, lineWidth: 1)
                     )
             }
@@ -453,16 +450,19 @@ struct WindowSidebar: View {
             nav.selectDestination(item)
         } label: {
             ZStack(alignment: .topTrailing) {
-                Image(systemName: isSelected ? item.activeSymbol : item.symbol)
-                    .font(.system(size: lowEmphasis ? 13 : 14.5, weight: isSelected ? .semibold : .medium))
-                    .foregroundStyle(isSelected ? FocusTheme.primary : FocusTheme.textMuted.opacity(lowEmphasis ? 0.8 : 1))
-                    .frame(width: 40, height: lowEmphasis ? 32 : 36)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(isSelected
-                                  ? FocusTheme.primaryContainer
-                                  : (isHovered ? FocusTheme.surfaceSubtle.opacity(0.6) : Color.clear))
-                    )
+                FocusIcon(
+                    name: isSelected ? item.activeSymbol : item.symbol,
+                    size: lowEmphasis ? 13 : 14.5,
+                    weight: isSelected ? .semibold : .medium
+                )
+                .foregroundStyle(isSelected ? FocusTheme.primary : FocusTheme.textMuted.opacity(lowEmphasis ? 0.8 : 1))
+                .frame(width: 40, height: lowEmphasis ? 32 : 36)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(isSelected
+                              ? FocusTheme.primaryContainer
+                              : (isHovered ? FocusTheme.surfaceSubtle.opacity(0.7) : Color.clear))
+                )
 
                 if item == .pomodoro && service.timerState.kind != .idle {
                     BreathingDot(
@@ -506,11 +506,11 @@ struct WindowSidebar: View {
                 }
                 .frame(width: 44, height: 36)
                 .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(FocusTheme.contentCanvas.opacity(0.85))
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(FocusTheme.cardSurface)
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .strokeBorder(FocusTheme.outline, lineWidth: 1)
                 )
             }

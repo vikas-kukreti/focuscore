@@ -76,9 +76,9 @@ struct TaskListView: View {
     private func listColumn(canShowTrailingInspector: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             listHeader
-                .padding(.horizontal, 22)
-                .padding(.top, 18)
-                .padding(.bottom, 14)
+                .padding(.horizontal, 28)
+                .padding(.top, 20)
+                .padding(.bottom, 16)
 
             Rectangle()
                 .fill(FocusTheme.outline)
@@ -86,7 +86,7 @@ struct TaskListView: View {
 
             ScrollViewReader { proxy in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 16) {
                         if destination == .today || destination == .inbox {
                             QuickAddBar(
                                 placeholder: destination == .inbox
@@ -116,7 +116,10 @@ struct TaskListView: View {
                             )
                         }
                     }
-                    .padding(22)
+                    .frame(maxWidth: 840)
+                    .padding(.horizontal, 28)
+                    .padding(.vertical, 20)
+                    .frame(maxWidth: .infinity)
                 }
                 .scrollIndicators(.never)
                 .onChange(of: nav.focusQuickAddToken) { _ in
@@ -132,16 +135,21 @@ struct TaskListView: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 8) {
                     Text(destination.title)
-                        .font(.system(size: 18, weight: .semibold))
+                        .font(.system(size: 23, weight: .bold))
                         .foregroundStyle(FocusTheme.text)
 
                     if destination == .today {
                         Text(Date.now.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
-                            .font(.system(size: 12))
-                            .foregroundStyle(FocusTheme.textMuted)
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(FocusTheme.primary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(
+                                Capsule().fill(FocusTheme.primaryContainer)
+                            )
                     } else if destination == .inbox {
                         Text("Unscheduled")
-                            .font(.system(size: 12))
+                            .font(.system(size: 11.5, weight: .medium))
                             .foregroundStyle(FocusTheme.textMuted)
                     }
                 }
@@ -192,10 +200,12 @@ struct TaskListView: View {
             }
 
             VStack(alignment: .leading, spacing: 14) {
-                VStack(spacing: 8) {
+                VStack(spacing: 10) {
                     Image(systemName: "magnifyingglass")
-                        .font(.system(size: 22, weight: .regular))
-                        .foregroundStyle(FocusTheme.textMuted.opacity(0.75))
+                        .font(.system(size: 19, weight: .medium))
+                        .foregroundStyle(FocusTheme.primary)
+                        .frame(width: 46, height: 46)
+                        .background(Circle().fill(FocusTheme.primaryContainer))
 
                     Text("No matching tasks")
                         .font(.system(size: 13.5, weight: .semibold))
@@ -246,8 +256,8 @@ struct TaskListView: View {
                     .padding(.top, 4)
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 32)
-                .padding(.horizontal, 20)
+                .padding(.vertical, 28)
+                .padding(.horizontal, 24)
                 .focusCard()
 
                 if !allOpenMatches.isEmpty {
@@ -269,10 +279,12 @@ struct TaskListView: View {
                 }
             }
         } else {
-            VStack(spacing: 8) {
+            VStack(spacing: 10) {
                 Image(systemName: destination.symbol)
-                    .font(.system(size: 22, weight: .regular))
-                    .foregroundStyle(FocusTheme.textMuted.opacity(0.75))
+                    .font(.system(size: 19, weight: .medium))
+                    .foregroundStyle(FocusTheme.primary)
+                    .frame(width: 46, height: 46)
+                    .background(Circle().fill(FocusTheme.primaryContainer))
 
                 switch destination {
                 case .today:
@@ -323,8 +335,8 @@ struct TaskListView: View {
                 }
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 36)
-            .padding(.horizontal, 20)
+            .padding(.vertical, 30)
+            .padding(.horizontal, 24)
             .focusCard()
         }
     }

@@ -358,15 +358,15 @@ struct CompactTimerChip: View {
             .accessibilityLabel(isRunning ? "Pause timer" : (isPaused ? "Resume timer" : (isStarting ? "Cancel timer" : "Start focus")))
             .help(isRunning ? "Pause (Space)" : (isPaused ? "Resume (Space)" : (isStarting ? "Cancel" : "Start focus")))
         }
-        .padding(.leading, 9)
+        .padding(.leading, 10)
         .padding(.trailing, 4)
         .padding(.vertical, 4)
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(FocusTheme.surfaceSubtle.opacity(0.65))
+            Capsule()
+                .fill(FocusTheme.cardSurface)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            Capsule()
                 .strokeBorder(contrast == .increased ? FocusTheme.outlineStrong : FocusTheme.outline, lineWidth: 1)
         )
     }

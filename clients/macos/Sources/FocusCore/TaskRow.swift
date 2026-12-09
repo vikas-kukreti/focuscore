@@ -40,23 +40,22 @@ struct TaskRow: View {
                     .truncationMode(.middle)
                     .strikethrough(isDone)
                     .foregroundStyle(isDone ? FocusTheme.textMuted : FocusTheme.text)
-                let hasReminder = !isDone && TaskScheduleFormat.isReminderActive(for: task)
-                if detailText != nil || hasReminder {
-                    HStack(spacing: 4) {
-                        if hasReminder {
-                            let snoozeDate = TaskScheduleFormat.activeSnoozeDate(for: task)
-                            Image(systemName: snoozeDate != nil ? "bell.badge.fill" : "bell.fill")
-                                .font(.system(size: isCompact ? 9 : 9.5))
-                                .foregroundStyle(snoozeDate != nil ? FocusTheme.pauseAccent : FocusTheme.primary)
-                                .help(reminderHelpText(snoozeDate: snoozeDate))
-                        }
-                        if let detail = detailText {
-                            Text(detail)
-                                .font(.system(size: isCompact ? 10.5 : 11))
-                                .foregroundStyle(FocusTheme.textMuted)
-                                .lineLimit(1)
+
+                if !metaItems.isEmpty {
+                    HStack(spacing: 8) {
+                        ForEach(Array(metaItems.prefix(4))) { item in
+                            HStack(spacing: 3) {
+                                Image(systemName: item.icon)
+                                    .font(.system(size: isCompact ? 9 : 9.5, weight: .medium))
+                                Text(item.text)
+                                    .font(.system(size: isCompact ? 10.5 : 11, weight: .regular))
+                                    .monospacedDigit()
+                                    .lineLimit(1)
+                            }
+                            .foregroundStyle(item.color)
                         }
                     }
+                    .help(reminderHelpText(snoozeDate: TaskScheduleFormat.activeSnoozeDate(for: task)))
                 }
             }
             Spacer(minLength: 6)
@@ -74,14 +73,14 @@ struct TaskRow: View {
                     )
             }
 
-            HStack(spacing: 4) {
+            HStack(spacing: 6) {
                 if let onOpenDetail {
                     Button(action: onOpenDetail) {
                         Image(systemName: "ellipsis")
                             .font(.system(size: 9.5, weight: .semibold))
-                            .frame(width: 22, height: 22)
+                            .frame(width: 24, height: 24)
                             .background(
-                                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
                                     .fill(FocusTheme.surfaceSubtle)
                             )
                             .foregroundStyle(FocusTheme.textMuted)
@@ -95,9 +94,9 @@ struct TaskRow: View {
                     Button(action: onFocus) {
                         Image(systemName: "play.fill")
                             .font(.system(size: 8.5, weight: .bold))
-                            .frame(width: 22, height: 22)
+                            .frame(width: 24, height: 24)
                             .background(
-                                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
                                     .fill(FocusTheme.primaryContainer)
                             )
                             .foregroundStyle(FocusTheme.primary)
@@ -111,9 +110,9 @@ struct TaskRow: View {
             .allowsHitTesting(showActions)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: hovering)
         }
-        .padding(.leading, isCompact ? 9 : 12)
-        .padding(.trailing, isCompact ? 10 : 12)
-        .padding(.vertical, isCompact ? 5 : 7)
+        .padding(.leading, isCompact ? 9 : 14)
+        .padding(.trailing, isCompact ? 10 : 14)
+        .padding(.vertical, isCompact ? 5 : 9)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(isActive ? FocusTheme.primaryContainer : (isSelected ? FocusTheme.surfaceSubtle.opacity(0.65) : Color.clear))
         .overlay(alignment: .leading) {
@@ -159,28 +158,92 @@ struct TaskRow: View {
         }
     }
 
-    private var detailText: String? {
-        var parts: [String] = []
-        if showOverdueDate, !isDone,
+    private struct TaskMetaItem: Identifiable {
+        let icon: String
+        let text: String
+        let color: Color
+
+        var id: String { "\(icon)|\(text)" }
+    }
+
+    private var metaItems: [TaskMetaItem] {
+        guard !isDone else { return [] }
+        var items: [TaskMetaItem] = []
+
+        if TaskScheduleFormat.isReminderActive(for: task) {
+            let snoozeDate = TaskScheduleFormat.activeSnoozeDate(for: task)
+            if let snoozeDate {
+                items.append(TaskMetaItem(
+                    icon: "bell.badge.fill",
+                    text: TaskScheduleFormat.snoozeDisplayLabel(snoozeDate),
+                    color: FocusTheme.pauseAccent
+                ))
+            } else {
+                let time = TaskScheduleFormat.timeString(
+                    minutes: task.reminderTimeMin ?? TaskScheduleFormat.defaultReminderTimeMin
+                )
+                items.append(TaskMetaItem(
+                    icon: "bell.fill",
+                    text: time,
+                    color: FocusTheme.primary
+                ))
+            }
+        }
+
+        if showOverdueDate,
            let day = task.scheduledDate,
            FocusTaskQueries.isOverdue(task) {
-            parts.append("Overdue · \(day.formatted(.dateTime.month(.abbreviated).day()))")
+            items.append(TaskMetaItem(
+                icon: "exclamationmark.circle.fill",
+                text: "Overdue \(day.formatted(.dateTime.month(.abbreviated).day()))",
+                color: FocusTheme.errorAccent
+            ))
         }
-        if let timeDuration = TaskScheduleFormat.timeAndDuration(for: task) {
-            parts.append(timeDuration)
+
+        if let timeMin = task.scheduledTimeMin, timeMin >= 0 {
+            items.append(TaskMetaItem(
+                icon: "clock",
+                text: TaskScheduleFormat.timeString(minutes: timeMin),
+                color: FocusTheme.textMuted
+            ))
+        }
+        if let durationMin = task.durationMin, durationMin > 0 {
+            items.append(TaskMetaItem(
+                icon: "hourglass",
+                text: "\(durationMin)m",
+                color: FocusTheme.textMuted
+            ))
         }
         let repeatLabel = RepeatChip.label(for: task)
-        if !repeatLabel.isEmpty { parts.append(repeatLabel) }
+        if !repeatLabel.isEmpty {
+            items.append(TaskMetaItem(
+                icon: "repeat",
+                text: repeatLabel,
+                color: FocusTheme.textMuted
+            ))
+        }
         if let subtaskCounts, subtaskCounts.total > 0 {
-            parts.append("\(subtaskCounts.done)/\(subtaskCounts.total)")
+            items.append(TaskMetaItem(
+                icon: "checklist",
+                text: "\(subtaskCounts.done)/\(subtaskCounts.total)",
+                color: FocusTheme.textMuted
+            ))
         }
-        if !task.notes.isEmpty {
-            parts.append(task.notes.replacingOccurrences(of: "\n", with: " "))
+        if items.isEmpty, let day = task.scheduledDate {
+            items.append(TaskMetaItem(
+                icon: "calendar",
+                text: day.formatted(date: .abbreviated, time: .omitted),
+                color: FocusTheme.textMuted
+            ))
         }
-        if parts.isEmpty, let day = task.scheduledDate {
-            parts.append(day.formatted(date: .abbreviated, time: .omitted))
+        if items.isEmpty, !task.notes.isEmpty {
+            items.append(TaskMetaItem(
+                icon: "text.alignleft",
+                text: task.notes.replacingOccurrences(of: "\n", with: " "),
+                color: FocusTheme.textMuted
+            ))
         }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        return items
     }
 
     private func reminderHelpText(snoozeDate: Date?) -> String {

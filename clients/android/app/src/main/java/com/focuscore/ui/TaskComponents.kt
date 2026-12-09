@@ -56,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -104,12 +105,16 @@ fun rememberMotionEnabled(): Boolean {
 
 @Composable
 fun FocusMark(size: Dp) {
-    val primary = MaterialTheme.colorScheme.primary
     val paper = MaterialTheme.colorScheme.onPrimary
     Canvas(modifier = Modifier.size(size)) {
         val corner = this.size.minDimension * 0.28f
+        val tile = Brush.linearGradient(
+            colors = listOf(Color(0xFF6F6CF2), Color(0xFF403DB4)),
+            start = Offset.Zero,
+            end = Offset(this.size.width, this.size.height),
+        )
         drawRoundRect(
-            color = primary,
+            brush = tile,
             cornerRadius = CornerRadius(corner, corner),
         )
         val stroke = (this.size.minDimension * 0.085f).coerceAtLeast(1.5f)

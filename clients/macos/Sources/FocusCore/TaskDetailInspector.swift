@@ -293,8 +293,7 @@ struct TaskDetailPopoverView: View {
 
             if let snoozeDate = TaskScheduleFormat.activeSnoozeDate(for: task) {
                 HStack(spacing: 8) {
-                    Image(systemName: "bell.slash.fill")
-                        .font(.system(size: 11))
+                    FocusIcon(name: "bell.slash.fill", size: 11)
                         .foregroundStyle(FocusTheme.pauseAccent)
                     Text("Snoozed until \(TaskScheduleFormat.snoozeDisplayLabel(snoozeDate))")
                         .font(.system(size: 11.5, weight: .medium))
@@ -335,8 +334,7 @@ struct TaskDetailPopoverView: View {
     ) -> some View {
         HStack(spacing: 8) {
             HStack(spacing: 5) {
-                Image(systemName: icon)
-                    .font(.system(size: 11))
+                FocusIcon(name: icon, size: 11)
                     .foregroundStyle(FocusTheme.textMuted)
                     .frame(width: 14)
                 Text(label)
@@ -361,7 +359,7 @@ struct TaskDetailPopoverView: View {
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
                 .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .fill(isActive ? FocusTheme.primaryContainer : FocusTheme.surfaceSubtle)
                 )
         }

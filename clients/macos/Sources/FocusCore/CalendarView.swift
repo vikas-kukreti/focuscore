@@ -137,9 +137,9 @@ struct CalendarView: View {
     private func calendarColumn(canShowTrailingInspector: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             topHeader
-                .padding(.horizontal, 22)
-                .padding(.top, 18)
-                .padding(.bottom, 14)
+                .padding(.horizontal, 28)
+                .padding(.top, 20)
+                .padding(.bottom, 16)
 
             Rectangle()
                 .fill(FocusTheme.outline)
@@ -177,7 +177,10 @@ struct CalendarView: View {
                             )
                         }
                     }
-                    .padding(22)
+                    .frame(maxWidth: 840)
+                    .padding(.horizontal, 28)
+                    .padding(.vertical, 20)
+                    .frame(maxWidth: .infinity)
                 }
                 .scrollIndicators(.never)
                 .onChange(of: nav.focusQuickAddToken) { _ in
@@ -192,7 +195,7 @@ struct CalendarView: View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Calendar")
-                    .font(.system(size: 18, weight: .semibold))
+                    .font(.system(size: 23, weight: .bold))
                     .foregroundStyle(FocusTheme.text)
                 Text(activeMonthStart.formatted(.dateTime.year().month(.wide)))
                     .font(.system(size: 11.5))
