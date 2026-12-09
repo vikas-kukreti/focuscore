@@ -32,7 +32,7 @@ internal sealed class TaskRow : Control
     public bool IsOverdue { get; set; }
     public int SubtaskDone { get; set; }
     public int SubtaskTotal { get; set; }
-    public int PreferredRowHeight => S(52);
+    public int PreferredRowHeight => S(54);
 
     public event Action<TaskItem>? ToggleRequested;
     public event Action<TaskItem>? PlayRequested;
@@ -42,7 +42,7 @@ internal sealed class TaskRow : Control
 
     private int S(int px) => LogicalToDeviceUnits(px);
 
-    private Rectangle CheckRect => new(S(12), (Height - S(16)) / 2, S(16), S(16));
+    private Rectangle CheckRect => new(S(12), (Height - S(17)) / 2, S(17), S(17));
     private Rectangle EditRect => new(Width - S(70), (Height - S(24)) / 2, S(26), S(24));
     private Rectangle PlayRect => new(Width - S(40), (Height - S(24)) / 2, S(26), S(24));
 
@@ -50,7 +50,7 @@ internal sealed class TaskRow : Control
     {
         Task = task;
         _checkProgress = task.Done ? 1f : 0f;
-        Height = 52;
+        Height = 54;
         DoubleBuffered = true;
         SetStyle(
             ControlStyles.AllPaintingInWmPaint |
@@ -64,9 +64,9 @@ internal sealed class TaskRow : Control
         Cursor = Cursors.Default;
         AccessibleName = task.Title;
         AccessibleRole = AccessibleRole.ListItem;
-        _titleFont = FocusTheme.Ui(9.75f);
-        _titleDoneFont = FocusTheme.Ui(9.75f, FontStyle.Strikeout);
-        _metaFont = FocusTheme.Ui(8.25f);
+        _titleFont = FocusTheme.Ui(10.25f);
+        _titleDoneFont = FocusTheme.Ui(10.25f, FontStyle.Strikeout);
+        _metaFont = FocusTheme.Ui(8.5f);
         _tip.SetToolTip(this, "Double-click to start focus · Right-click for options");
 
         _anim.Tick += (_, _) => StepAnimation();
