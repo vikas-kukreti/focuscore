@@ -1,6 +1,6 @@
 # Task Scheduling, Duration, Reminders, Snooze, and Custom Repeat
 
-**Status:** planned for v0.3.15  
+**Status:** implemented in v0.3.15
 **Scope:** Rust core, Go sync server, Android, macOS, Windows
 
 This spec adds the scheduling fields shown in the supplied TickTick reference screenshots while keeping FocusCore local-first and backward compatible.

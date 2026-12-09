@@ -31,6 +31,18 @@ All clients use the same five primary destinations:
   you across Android, macOS, and Windows. Remaining time is derived from shared
   timestamps, so a break started on the laptop appears on the phone.
 
+### Task scheduling
+
+Each task can carry a local plan, synced across devices:
+
+- **Date and optional start time** (`YYYY-MM-DD` + `HH:MM`)
+- **Planned duration** in minutes; starting focus on the task uses it as the initial Pomodoro length
+- **Reminder time** (default 09:00) with offsets: on the day, 1/2/3 days early, or 1 week early
+- **Snooze** for 10 minutes or 1 hour from the reminder notification; snooze state syncs
+- **Repeat**: none, daily, weekly, monthly, yearly, every weekday, or custom (interval + day/week/month/year, with selected weekdays for weekly rules)
+
+Reminders are local notifications: Android uses AlarmManager, macOS uses `UNUserNotificationCenter`, and Windows shows a tray reminder popup. Each reminder offers **Snooze 10m**, **Snooze 1h**, and **Complete**. Rescheduling, completing, or changing the reminder clears an active snooze. If a platform cannot deliver a reminder while the app is not running (Windows tray app), it delivers it the next time the app is running.
+
 ```
 core/              Rust shared library (SQLite, timer engine, sync client)
 server/            Go single-binary REST sync server + SQLite
@@ -68,15 +80,15 @@ See `.github/workflows/`. Releases attach platform artifacts; download from the
 
 ## Download
 
-Latest release: **v0.3.14**
+Latest release: **v0.3.15**
 
 | Platform | Download |
 |---|---|
-| Android (7.0+) | [FocusCore-0.3.14-release.apk](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.14/FocusCore-0.3.14-release.apk) |
-| Windows x64 | [FocusCore-0.3.14-windows-x64.exe](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.14/FocusCore-0.3.14-windows-x64.exe) |
-| macOS 13+ (universal) | [FocusCore-0.3.14-macos.dmg](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.14/FocusCore-0.3.14-macos.dmg) |
+| Android (7.0+) | [FocusCore-0.3.15-release.apk](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.15/FocusCore-0.3.15-release.apk) |
+| Windows x64 | [FocusCore-0.3.15-windows-x64.exe](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.15/FocusCore-0.3.15-windows-x64.exe) |
+| macOS 13+ (universal) | [FocusCore-0.3.15-macos.dmg](https://github.com/vikas-kukreti/focuscore/releases/download/v0.3.15/FocusCore-0.3.15-macos.dmg) |
 
-Checksums are listed in the [release notes](https://github.com/vikas-kukreti/focuscore/releases/tag/v0.3.14).
+Checksums are listed in the [release notes](https://github.com/vikas-kukreti/focuscore/releases/tag/v0.3.15).
 
 ### Windows prerequisites
 

@@ -15,7 +15,7 @@ Do not configure login autostart (HKCU Run).
 Bind address to configure (default: 0.0.0.0:5123, or random free port if busy).
 
 .PARAMETER Version
-Install a specific release tag (e.g. v0.3.14).
+Install a specific release tag (e.g. v0.3.15).
 
 .PARAMETER Help
 Show help and exit.
