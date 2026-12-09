@@ -66,9 +66,17 @@ type taskRow struct {
 	ScheduledDate      *string `json:"scheduled_date,omitempty"`
 	TimeboxStartMin    *int    `json:"timebox_start_min,omitempty"`
 	TimeboxDurationMin *int    `json:"timebox_duration_min,omitempty"`
+	ScheduledTimeMin   *int    `json:"scheduled_time_min,omitempty"`
+	DurationMin        *int    `json:"duration_min,omitempty"`
 	ReminderEnabled    int     `json:"reminder_enabled"`
+	ReminderTimeMin    *int    `json:"reminder_time_min,omitempty"`
+	ReminderOffsetMin  int     `json:"reminder_offset_min"`
+	SnoozedUntilMs     *int64  `json:"snoozed_until_ms,omitempty"`
 	SortOrder          int     `json:"sort_order"`
 	RepeatRule         string  `json:"repeat_rule"`
+	RepeatInterval     int     `json:"repeat_interval"`
+	RepeatUnit         string  `json:"repeat_unit"`
+	RepeatWeekdays     string  `json:"repeat_weekdays"`
 	CreatedAt          int64   `json:"created_at"`
 	UpdatedAt          int64   `json:"updated_at"`
 	DeletedAt          *int64  `json:"deleted_at,omitempty"`
@@ -152,6 +160,14 @@ func scanNullInt64(ni sql.NullInt64) *int64 {
 	return &ni.Int64
 }
 
+func scanNullInt(ni sql.NullInt64) *int {
+	if !ni.Valid {
+		return nil
+	}
+	v := int(ni.Int64)
+	return &v
+}
+
 func authOK(r *http.Request, token string) bool {
 	if token == "" {
 		// No token configured: allowed only when bound to loopback.
@@ -180,6 +196,71 @@ func applySchema(db *sql.DB) error {
 	}
 	if _, err := db.Exec(embeddedSchema); err != nil {
 		return fmt.Errorf("apply schema: %w", err)
+	}
+	if err := migrateTasksSchema(db); err != nil {
+		return fmt.Errorf("migrate tasks schema: %w", err)
+	}
+	return nil
+}
+
+func migrateTasksSchema(db *sql.DB) error {
+	rows, err := db.Query(`PRAGMA table_info(tasks)`)
+	if err != nil {
+		return err
+	}
+	existing := make(map[string]bool)
+	for rows.Next() {
+		var cid int
+		var name, colType string
+		var notNull int
+		var dflt sql.NullString
+		var pk int
+		if err := rows.Scan(&cid, &name, &colType, &notNull, &dflt, &pk); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		existing[name] = true
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return err
+	}
+	_ = rows.Close()
+
+	columns := []struct {
+		name string
+		decl string
+	}{
+		{"parent_id", "TEXT NULL"},
+		{"notes", "TEXT NOT NULL DEFAULT ''"},
+		{"status", "TEXT NOT NULL DEFAULT 'todo'"},
+		{"scheduled_date", "TEXT NULL"},
+		{"timebox_start_min", "INTEGER NULL"},
+		{"timebox_duration_min", "INTEGER NULL"},
+		{"scheduled_time_min", "INTEGER NULL"},
+		{"duration_min", "INTEGER NULL"},
+		{"reminder_enabled", "INTEGER NOT NULL DEFAULT 1"},
+		{"reminder_time_min", "INTEGER NULL"},
+		{"reminder_offset_min", "INTEGER NOT NULL DEFAULT 0"},
+		{"snoozed_until_ms", "INTEGER NULL"},
+		{"sort_order", "INTEGER NOT NULL DEFAULT 0"},
+		{"repeat_rule", "TEXT NOT NULL DEFAULT 'none'"},
+		{"repeat_interval", "INTEGER NOT NULL DEFAULT 1"},
+		{"repeat_unit", "TEXT NOT NULL DEFAULT 'day'"},
+		{"repeat_weekdays", "TEXT NOT NULL DEFAULT ''"},
+		{"created_at", "INTEGER NOT NULL DEFAULT 0"},
+		{"updated_at", "INTEGER NOT NULL DEFAULT 0"},
+		{"deleted_at", "INTEGER NULL"},
+		{"is_dirty", "INTEGER NOT NULL DEFAULT 1"},
+	}
+	for _, col := range columns {
+		if existing[col.name] {
+			continue
+		}
+		stmt := fmt.Sprintf("ALTER TABLE tasks ADD COLUMN %s %s", col.name, col.decl)
+		if _, err := db.Exec(stmt); err != nil {
+			return fmt.Errorf("add column %s: %w", col.name, err)
+		}
 	}
 	return nil
 }
@@ -267,6 +348,21 @@ func (s *server) sync(w http.ResponseWriter, r *http.Request) {
 // pushTasks applies client dirty rows using Last-Write-Wins (updated_at ms).
 func pushTasks(tx *sql.Tx, rows []taskRow) error {
 	for _, row := range rows {
+		if row.RepeatRule == "" {
+			row.RepeatRule = "none"
+		}
+		if row.RepeatInterval < 1 {
+			row.RepeatInterval = 1
+		} else if row.RepeatInterval > 99 {
+			row.RepeatInterval = 99
+		}
+		if row.RepeatUnit == "" {
+			row.RepeatUnit = "day"
+		}
+		if row.ReminderOffsetMin < 0 {
+			row.ReminderOffsetMin = 0
+		}
+
 		var existing sql.NullInt64
 		err := tx.QueryRow(`SELECT updated_at FROM tasks WHERE id = ?`, row.ID).Scan(&existing)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -284,26 +380,36 @@ func pushTasks(tx *sql.Tx, rows []taskRow) error {
 				UPDATE tasks SET
 					parent_id = ?, title = ?, notes = ?, status = ?,
 					scheduled_date = ?, timebox_start_min = ?, timebox_duration_min = ?,
-					reminder_enabled = ?, sort_order = ?, repeat_rule = ?, created_at = ?,
-					updated_at = ?, deleted_at = ?, is_dirty = 0
+					scheduled_time_min = ?, duration_min = ?,
+					reminder_enabled = ?, reminder_time_min = ?, reminder_offset_min = ?,
+					snoozed_until_ms = ?, sort_order = ?, repeat_rule = ?,
+					repeat_interval = ?, repeat_unit = ?, repeat_weekdays = ?,
+					created_at = ?, updated_at = ?, deleted_at = ?, is_dirty = 0
 				WHERE id = ?`,
 				nullString(row.ParentID), row.Title, row.Notes, row.Status,
 				nullString(row.ScheduledDate), nullPtrInt(row.TimeboxStartMin), nullPtrInt(row.TimeboxDurationMin),
-				row.ReminderEnabled, row.SortOrder, row.RepeatRule, row.CreatedAt, row.UpdatedAt,
-				nullInt64(row.DeletedAt), row.ID); err != nil {
+				nullPtrInt(row.ScheduledTimeMin), nullPtrInt(row.DurationMin),
+				row.ReminderEnabled, nullPtrInt(row.ReminderTimeMin), row.ReminderOffsetMin,
+				nullInt64(row.SnoozedUntilMs), row.SortOrder, row.RepeatRule,
+				row.RepeatInterval, row.RepeatUnit, row.RepeatWeekdays,
+				row.CreatedAt, row.UpdatedAt, nullInt64(row.DeletedAt), row.ID); err != nil {
 				return err
 			}
 		} else {
 			if _, err := tx.Exec(`
 				INSERT INTO tasks
 				(id, parent_id, title, notes, status, scheduled_date, timebox_start_min,
-				 timebox_duration_min, reminder_enabled, sort_order, repeat_rule, created_at,
-				 updated_at, deleted_at, is_dirty)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+				 timebox_duration_min, scheduled_time_min, duration_min, reminder_enabled,
+				 reminder_time_min, reminder_offset_min, snoozed_until_ms, sort_order,
+				 repeat_rule, repeat_interval, repeat_unit, repeat_weekdays,
+				 created_at, updated_at, deleted_at, is_dirty)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
 				row.ID, nullString(row.ParentID), row.Title, row.Notes, row.Status,
 				nullString(row.ScheduledDate), nullPtrInt(row.TimeboxStartMin), nullPtrInt(row.TimeboxDurationMin),
-				row.ReminderEnabled, row.SortOrder, row.RepeatRule, row.CreatedAt, row.UpdatedAt,
-				nullInt64(row.DeletedAt)); err != nil {
+				nullPtrInt(row.ScheduledTimeMin), nullPtrInt(row.DurationMin), row.ReminderEnabled,
+				nullPtrInt(row.ReminderTimeMin), row.ReminderOffsetMin, nullInt64(row.SnoozedUntilMs),
+				row.SortOrder, row.RepeatRule, row.RepeatInterval, row.RepeatUnit, row.RepeatWeekdays,
+				row.CreatedAt, row.UpdatedAt, nullInt64(row.DeletedAt)); err != nil {
 				return err
 			}
 		}
@@ -351,8 +457,10 @@ func pushTimeEntries(tx *sql.Tx, rows []timeEntryRow) error {
 func pullTasks(db *sql.DB, lastSync int64) ([]taskRow, error) {
 	rows, err := db.Query(`
 		SELECT id, parent_id, title, notes, status, scheduled_date, timebox_start_min,
-			timebox_duration_min, reminder_enabled, sort_order, repeat_rule, created_at,
-			updated_at, deleted_at
+			timebox_duration_min, scheduled_time_min, duration_min, reminder_enabled,
+			reminder_time_min, reminder_offset_min, snoozed_until_ms, sort_order,
+			repeat_rule, repeat_interval, repeat_unit, repeat_weekdays,
+			created_at, updated_at, deleted_at
 		FROM tasks WHERE updated_at > ? ORDER BY updated_at`, lastSync)
 	if err != nil {
 		return nil, err
@@ -362,23 +470,21 @@ func pullTasks(db *sql.DB, lastSync int64) ([]taskRow, error) {
 	for rows.Next() {
 		var r taskRow
 		var pid, sd sql.NullString
-		var tsm, tdm sql.NullInt64
-		var da sql.NullInt64
+		var tsm, tdm, stm, dm, rtm, sum, da sql.NullInt64
 		if err := rows.Scan(&r.ID, &pid, &r.Title, &r.Notes, &r.Status, &sd,
-			&tsm, &tdm, &r.ReminderEnabled, &r.SortOrder, &r.RepeatRule,
-			&r.CreatedAt, &r.UpdatedAt, &da); err != nil {
+			&tsm, &tdm, &stm, &dm, &r.ReminderEnabled, &rtm, &r.ReminderOffsetMin,
+			&sum, &r.SortOrder, &r.RepeatRule, &r.RepeatInterval, &r.RepeatUnit,
+			&r.RepeatWeekdays, &r.CreatedAt, &r.UpdatedAt, &da); err != nil {
 			return nil, err
 		}
 		r.ParentID = scanNullString(pid)
 		r.ScheduledDate = scanNullString(sd)
-		if tsm.Valid {
-			v := int(tsm.Int64)
-			r.TimeboxStartMin = &v
-		}
-		if tdm.Valid {
-			v := int(tdm.Int64)
-			r.TimeboxDurationMin = &v
-		}
+		r.TimeboxStartMin = scanNullInt(tsm)
+		r.TimeboxDurationMin = scanNullInt(tdm)
+		r.ScheduledTimeMin = scanNullInt(stm)
+		r.DurationMin = scanNullInt(dm)
+		r.ReminderTimeMin = scanNullInt(rtm)
+		r.SnoozedUntilMs = scanNullInt64(sum)
 		r.DeletedAt = scanNullInt64(da)
 		out = append(out, r)
 	}

@@ -99,13 +99,13 @@ func TestSyncPushAndPullRoundTrip(t *testing.T) {
 
 	now := time.Now().UnixMilli()
 	task := taskRow{
-		ID:             "task-1",
-		Title:          "Write docs",
-		Notes:          "draft the PRD",
-		Status:         "todo",
-		SortOrder:      1,
-		CreatedAt:      now,
-		UpdatedAt:      now,
+		ID:              "task-1",
+		Title:           "Write docs",
+		Notes:           "draft the PRD",
+		Status:          "todo",
+		SortOrder:       1,
+		CreatedAt:       now,
+		UpdatedAt:       now,
 		ReminderEnabled: 1,
 	}
 
@@ -314,5 +314,191 @@ func TestSyncRepeatRuleAndTimeEntriesRoundTrip(t *testing.T) {
 	}
 	if len(sr.TimeEntries) != 1 || sr.TimeEntries[0].DurationSec != 1500 {
 		t.Fatalf("expected time entry with 1500s, got %+v", sr.TimeEntries)
+	}
+}
+
+func intPtr(v int) *int       { return &v }
+func int64Ptr(v int64) *int64 { return &v }
+func strPtr(v string) *string { return &v }
+
+func TestSyncSchedulingFieldsRoundTrip(t *testing.T) {
+	srv := newTestServer(t)
+	defer srv.Close()
+
+	now := time.Now().UnixMilli()
+	snooze := now + 600_000
+	task := taskRow{
+		ID:                "sched-1",
+		Title:             "Weekly planning",
+		Status:            "todo",
+		ScheduledDate:     strPtr("2026-12-09"),
+		ScheduledTimeMin:  intPtr(540),
+		DurationMin:       intPtr(45),
+		ReminderEnabled:   1,
+		ReminderTimeMin:   intPtr(540),
+		ReminderOffsetMin: 1440,
+		SnoozedUntilMs:    int64Ptr(snooze),
+		RepeatRule:        "custom",
+		RepeatInterval:    2,
+		RepeatUnit:        "week",
+		RepeatWeekdays:    "1,3,5",
+		CreatedAt:         now,
+		UpdatedAt:         now,
+	}
+
+	resp, out := postSync(t, srv, &syncRequest{LastSync: 0, Tasks: []taskRow{task}}, testToken)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("push sync = %d, want 200", resp.StatusCode)
+	}
+	sr := unmarshalSync(t, out)
+	if len(sr.Tasks) != 1 {
+		t.Fatalf("expected 1 task, got %d", len(sr.Tasks))
+	}
+	got := sr.Tasks[0]
+	if got.ScheduledTimeMin == nil || *got.ScheduledTimeMin != 540 {
+		t.Fatalf("scheduled_time_min = %v, want 540", got.ScheduledTimeMin)
+	}
+	if got.DurationMin == nil || *got.DurationMin != 45 {
+		t.Fatalf("duration_min = %v, want 45", got.DurationMin)
+	}
+	if got.ReminderTimeMin == nil || *got.ReminderTimeMin != 540 {
+		t.Fatalf("reminder_time_min = %v, want 540", got.ReminderTimeMin)
+	}
+	if got.ReminderOffsetMin != 1440 {
+		t.Fatalf("reminder_offset_min = %d, want 1440", got.ReminderOffsetMin)
+	}
+	if got.SnoozedUntilMs == nil || *got.SnoozedUntilMs != snooze {
+		t.Fatalf("snoozed_until_ms = %v, want %d", got.SnoozedUntilMs, snooze)
+	}
+	if got.RepeatRule != "custom" || got.RepeatInterval != 2 || got.RepeatUnit != "week" || got.RepeatWeekdays != "1,3,5" {
+		t.Fatalf("unexpected repeat fields: %+v", got)
+	}
+
+	// Update clearing nullable fields.
+	task.ScheduledTimeMin = nil
+	task.DurationMin = nil
+	task.ReminderTimeMin = nil
+	task.SnoozedUntilMs = nil
+	task.ReminderOffsetMin = 0
+	task.RepeatRule = "yearly"
+	task.RepeatInterval = 1
+	task.RepeatUnit = "year"
+	task.RepeatWeekdays = ""
+	task.UpdatedAt = now + 1000
+
+	resp2, out2 := postSync(t, srv, &syncRequest{LastSync: now, Tasks: []taskRow{task}}, testToken)
+	if resp2.StatusCode != http.StatusOK {
+		t.Fatalf("update sync = %d, want 200", resp2.StatusCode)
+	}
+	sr2 := unmarshalSync(t, out2)
+	if len(sr2.Tasks) != 1 {
+		t.Fatalf("expected 1 updated task, got %d", len(sr2.Tasks))
+	}
+	got2 := sr2.Tasks[0]
+	if got2.ScheduledTimeMin != nil || got2.DurationMin != nil || got2.ReminderTimeMin != nil || got2.SnoozedUntilMs != nil {
+		t.Fatalf("expected cleared nullable fields, got %+v", got2)
+	}
+	if got2.RepeatRule != "yearly" || got2.RepeatUnit != "year" {
+		t.Fatalf("unexpected updated repeat fields: %+v", got2)
+	}
+}
+
+func TestSyncOldPayloadDefaults(t *testing.T) {
+	srv := newTestServer(t)
+	defer srv.Close()
+
+	now := time.Now().UnixMilli()
+	raw := map[string]any{
+		"last_sync": 0,
+		"tasks": []map[string]any{
+			{
+				"id":               "legacy-payload-1",
+				"title":            "From old client",
+				"notes":            "",
+				"status":           "todo",
+				"reminder_enabled": 1,
+				"sort_order":       0,
+				"repeat_rule":      "daily",
+				"created_at":       now,
+				"updated_at":       now,
+				"is_dirty":         1,
+			},
+		},
+	}
+	resp, out := postSync(t, srv, raw, testToken)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("legacy payload sync = %d, want 200", resp.StatusCode)
+	}
+	sr := unmarshalSync(t, out)
+	if len(sr.Tasks) != 1 {
+		t.Fatalf("expected 1 task, got %d", len(sr.Tasks))
+	}
+	got := sr.Tasks[0]
+	if got.RepeatInterval != 1 || got.RepeatUnit != "day" || got.RepeatWeekdays != "" || got.ReminderOffsetMin != 0 {
+		t.Fatalf("unexpected defaults for legacy payload: %+v", got)
+	}
+	if got.ScheduledTimeMin != nil || got.DurationMin != nil || got.ReminderTimeMin != nil || got.SnoozedUntilMs != nil {
+		t.Fatalf("expected nil nullable fields for legacy payload, got %+v", got)
+	}
+}
+
+func TestLegacyDatabaseMigration(t *testing.T) {
+	dbPath := t.TempDir() + "/legacy-v0314.db"
+	rawDB, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("open legacy db: %v", err)
+	}
+	_, err = rawDB.Exec(`
+		CREATE TABLE tasks (
+			id TEXT PRIMARY KEY,
+			parent_id TEXT NULL,
+			title TEXT NOT NULL,
+			notes TEXT NOT NULL DEFAULT '',
+			status TEXT NOT NULL DEFAULT 'todo',
+			scheduled_date TEXT NULL,
+			timebox_start_min INTEGER NULL,
+			timebox_duration_min INTEGER NULL,
+			reminder_enabled INTEGER NOT NULL DEFAULT 1,
+			sort_order INTEGER NOT NULL DEFAULT 0,
+			repeat_rule TEXT NOT NULL DEFAULT 'none',
+			created_at INTEGER NOT NULL,
+			updated_at INTEGER NOT NULL,
+			deleted_at INTEGER NULL,
+			is_dirty INTEGER NOT NULL DEFAULT 1
+		);
+		INSERT INTO tasks (id, title, scheduled_date, repeat_rule, created_at, updated_at)
+		VALUES ('pre-1', 'Existing server task', '2026-12-09', 'weekly', 1000, 2000);
+	`)
+	if err != nil {
+		t.Fatalf("seed legacy db: %v", err)
+	}
+	_ = rawDB.Close()
+
+	db, err := openDatabase(dbPath)
+	if err != nil {
+		t.Fatalf("openDatabase upgrade: %v", err)
+	}
+	defer db.Close()
+
+	srv := httptest.NewServer((&server{db: db, token: testToken}).routes())
+	defer srv.Close()
+
+	resp, out := postSync(t, srv, &syncRequest{LastSync: 0}, testToken)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("pull after migration = %d, want 200", resp.StatusCode)
+	}
+	sr := unmarshalSync(t, out)
+	if len(sr.Tasks) != 1 || sr.Tasks[0].ID != "pre-1" {
+		t.Fatalf("expected existing row preserved, got %+v", sr.Tasks)
+	}
+	got := sr.Tasks[0]
+	if got.Title != "Existing server task" || got.RepeatRule != "weekly" {
+		t.Fatalf("existing row mutated: %+v", got)
+	}
+	if got.RepeatInterval != 1 || got.RepeatUnit != "day" || got.RepeatWeekdays != "" || got.ReminderOffsetMin != 0 {
+		t.Fatalf("unexpected migrated column defaults: %+v", got)
+	}
+	if got.ScheduledTimeMin != nil || got.DurationMin != nil || got.ReminderTimeMin != nil || got.SnoozedUntilMs != nil {
+		t.Fatalf("expected nil migrated nullable columns, got %+v", got)
 	}
 }

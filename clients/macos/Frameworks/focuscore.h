@@ -24,7 +24,7 @@ void focuscore_close(void);
 char* focuscore_quick_add(const char* title, const char* scheduled_date);
 
 // Quick-adds a task with an explicit recurrence rule
-// ("none" | "daily" | "weekdays" | "weekly" | "monthly").
+// ("none" | "daily" | "weekdays" | "weekly" | "monthly" | "yearly" | "custom").
 char* focuscore_quick_add_with_repeat(const char* title,
                                       const char* scheduled_date,
                                       const char* repeat_rule);
@@ -43,6 +43,39 @@ int32_t focuscore_set_task_timebox(const char* task_id,
                                    int32_t start_min,
                                    int32_t duration_min,
                                    const char* scheduled_date);
+
+// Sets or clears a task's scheduled date, start time, and duration.
+// `scheduled_date` may be NULL or "" to clear. `scheduled_time_min < 0` clears
+// start time (0..1439); `duration_min <= 0` clears duration (1..1440).
+// Changing schedule clears any active snooze. Returns 0 on success.
+int32_t focuscore_set_task_schedule(const char* task_id,
+                                    const char* scheduled_date,
+                                    int32_t scheduled_time_min,
+                                    int32_t duration_min);
+
+// Sets or clears a task's reminder configuration. `enabled` is 0 or 1;
+// `reminder_time_min < 0` clears reminder time (0..1439); `reminder_offset_min`
+// is minutes early (>= 0). Changing reminder clears any active snooze.
+// Returns 0 on success.
+int32_t focuscore_set_task_reminder(const char* task_id,
+                                    int32_t enabled,
+                                    int32_t reminder_time_min,
+                                    int32_t reminder_offset_min);
+
+// Sets a task's repeat rule ("none" | "daily" | "weekdays" | "weekly" |
+// "monthly" | "yearly" | "custom") and custom parameters (`repeat_interval`
+// clamped to 1..99, `repeat_unit` "day"|"week"|"month"|"year", `repeat_weekdays`
+// CSV of ISO weekdays 1..7). Changing repeat clears any active snooze.
+// Returns 0 on success.
+int32_t focuscore_set_task_repeat(const char* task_id,
+                                  const char* repeat_rule,
+                                  int32_t repeat_interval,
+                                  const char* repeat_unit,
+                                  const char* repeat_weekdays);
+
+// Snoozes a task's reminder until `snoozed_until_ms` (Unix epoch ms UTC),
+// or clears snooze when `snoozed_until_ms <= 0`. Returns 0 on success.
+int32_t focuscore_snooze_task(const char* task_id, int64_t snoozed_until_ms);
 
 // Lists time entries as JSON (`task_id` may be NULL or "" for all entries).
 char* focuscore_list_time_entries(const char* task_id);

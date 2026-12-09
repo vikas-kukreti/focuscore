@@ -10,6 +10,39 @@ use crate::time_now_ms;
 /// Schema is the shared `server/schema.sql` — single source of truth.
 const SCHEMA: &str = include_str!("../../server/schema.sql");
 
+const TASK_COLUMNS: &str = "id, parent_id, title, notes, status, scheduled_date, \
+    timebox_start_min, timebox_duration_min, scheduled_time_min, duration_min, \
+    reminder_enabled, reminder_time_min, reminder_offset_min, snoozed_until_ms, \
+    sort_order, repeat_rule, repeat_interval, repeat_unit, repeat_weekdays, \
+    created_at, updated_at, deleted_at";
+
+fn task_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Task> {
+    Ok(Task {
+        id: r.get(0)?,
+        parent_id: r.get(1)?,
+        title: r.get(2)?,
+        notes: r.get(3)?,
+        status: r.get(4)?,
+        scheduled_date: r.get(5)?,
+        timebox_start_min: r.get(6)?,
+        timebox_duration_min: r.get(7)?,
+        scheduled_time_min: r.get(8)?,
+        duration_min: r.get(9)?,
+        reminder_enabled: r.get::<_, i32>(10)? != 0,
+        reminder_time_min: r.get(11)?,
+        reminder_offset_min: r.get(12)?,
+        snoozed_until_ms: r.get(13)?,
+        sort_order: r.get(14)?,
+        repeat_rule: r.get(15)?,
+        repeat_interval: r.get(16)?,
+        repeat_unit: r.get(17)?,
+        repeat_weekdays: r.get(18)?,
+        created_at: r.get(19)?,
+        updated_at: r.get(20)?,
+        deleted_at: r.get(21)?,
+    })
+}
+
 pub struct Store {
     conn: Mutex<Connection>,
 }
@@ -43,9 +76,17 @@ impl Store {
             ("scheduled_date", "TEXT NULL"),
             ("timebox_start_min", "INTEGER NULL"),
             ("timebox_duration_min", "INTEGER NULL"),
+            ("scheduled_time_min", "INTEGER NULL"),
+            ("duration_min", "INTEGER NULL"),
             ("reminder_enabled", "INTEGER NOT NULL DEFAULT 1"),
+            ("reminder_time_min", "INTEGER NULL"),
+            ("reminder_offset_min", "INTEGER NOT NULL DEFAULT 0"),
+            ("snoozed_until_ms", "INTEGER NULL"),
             ("sort_order", "INTEGER NOT NULL DEFAULT 0"),
             ("repeat_rule", "TEXT NOT NULL DEFAULT 'none'"),
+            ("repeat_interval", "INTEGER NOT NULL DEFAULT 1"),
+            ("repeat_unit", "TEXT NOT NULL DEFAULT 'day'"),
+            ("repeat_weekdays", "TEXT NOT NULL DEFAULT ''"),
             ("created_at", "INTEGER NOT NULL DEFAULT 0"),
             ("updated_at", "INTEGER NOT NULL DEFAULT 0"),
             ("deleted_at", "INTEGER NULL"),
@@ -70,9 +111,11 @@ impl Store {
     pub fn insert_task(&self, task: &Task) -> rusqlite::Result<String> {
         self.conn().execute(
             "INSERT INTO tasks (id, parent_id, title, notes, status, scheduled_date, \
-             timebox_start_min, timebox_duration_min, reminder_enabled, sort_order, \
-             repeat_rule, created_at, updated_at, deleted_at, is_dirty)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,NULL,1)",
+             timebox_start_min, timebox_duration_min, scheduled_time_min, duration_min, \
+             reminder_enabled, reminder_time_min, reminder_offset_min, snoozed_until_ms, \
+             sort_order, repeat_rule, repeat_interval, repeat_unit, repeat_weekdays, \
+             created_at, updated_at, deleted_at, is_dirty)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,NULL,1)",
             params![
                 task.id,
                 task.parent_id,
@@ -82,9 +125,17 @@ impl Store {
                 task.scheduled_date,
                 task.timebox_start_min,
                 task.timebox_duration_min,
+                task.scheduled_time_min,
+                task.duration_min,
                 task.reminder_enabled as i32,
+                task.reminder_time_min,
+                task.reminder_offset_min,
+                task.snoozed_until_ms,
                 task.sort_order,
                 task.repeat_rule,
+                task.repeat_interval,
+                task.repeat_unit,
+                task.repeat_weekdays,
                 task.created_at,
                 task.updated_at,
             ],
@@ -96,39 +147,24 @@ impl Store {
         let conn = self.conn();
         let (sql, params) = match scheduled_date {
             Some(d) => (
-                "SELECT id, parent_id, title, notes, status, scheduled_date, timebox_start_min, \
-                 timebox_duration_min, reminder_enabled, sort_order, repeat_rule, created_at, \
-                 updated_at, deleted_at FROM tasks WHERE scheduled_date = ?1 AND (deleted_at IS NULL) \
-                 ORDER BY sort_order, created_at",
+                format!(
+                    "SELECT {TASK_COLUMNS} FROM tasks \
+                     WHERE scheduled_date = ?1 AND (deleted_at IS NULL) \
+                     ORDER BY sort_order, created_at"
+                ),
                 vec![d.to_string()],
             ),
             None => (
-                "SELECT id, parent_id, title, notes, status, scheduled_date, timebox_start_min, \
-                 timebox_duration_min, reminder_enabled, sort_order, repeat_rule, created_at, \
-                 updated_at, deleted_at FROM tasks WHERE (deleted_at IS NULL) \
-                 ORDER BY sort_order, created_at",
+                format!(
+                    "SELECT {TASK_COLUMNS} FROM tasks \
+                     WHERE (deleted_at IS NULL) \
+                     ORDER BY sort_order, created_at"
+                ),
                 vec![],
             ),
         };
-        let mut stmt = conn.prepare(sql)?;
-        let rows = stmt.query_map(rusqlite::params_from_iter(params), |r| {
-            Ok(Task {
-                id: r.get(0)?,
-                parent_id: r.get(1)?,
-                title: r.get(2)?,
-                notes: r.get(3)?,
-                status: r.get(4)?,
-                scheduled_date: r.get(5)?,
-                timebox_start_min: r.get(6)?,
-                timebox_duration_min: r.get(7)?,
-                reminder_enabled: r.get::<_, i32>(8)? != 0,
-                sort_order: r.get(9)?,
-                repeat_rule: r.get(10)?,
-                created_at: r.get(11)?,
-                updated_at: r.get(12)?,
-                deleted_at: r.get(13)?,
-            })
-        })?;
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(params), task_from_row)?;
         let mut out = Vec::new();
         for row in rows {
             out.push(row?);
@@ -138,30 +174,9 @@ impl Store {
 
     pub fn get_task(&self, id: &str) -> rusqlite::Result<Option<Task>> {
         let conn = self.conn();
-        let result: Result<Task, rusqlite::Error> = conn.query_row(
-            "SELECT id, parent_id, title, notes, status, scheduled_date, timebox_start_min, \
-             timebox_duration_min, reminder_enabled, sort_order, repeat_rule, created_at, \
-             updated_at, deleted_at FROM tasks WHERE id = ?1",
-            params![id],
-            |r| {
-                Ok(Task {
-                    id: r.get(0)?,
-                    parent_id: r.get(1)?,
-                    title: r.get(2)?,
-                    notes: r.get(3)?,
-                    status: r.get(4)?,
-                    scheduled_date: r.get(5)?,
-                    timebox_start_min: r.get(6)?,
-                    timebox_duration_min: r.get(7)?,
-                    reminder_enabled: r.get::<_, i32>(8)? != 0,
-                    sort_order: r.get(9)?,
-                    repeat_rule: r.get(10)?,
-                    created_at: r.get(11)?,
-                    updated_at: r.get(12)?,
-                    deleted_at: r.get(13)?,
-                })
-            },
-        );
+        let sql = format!("SELECT {TASK_COLUMNS} FROM tasks WHERE id = ?1");
+        let result: Result<Task, rusqlite::Error> =
+            conn.query_row(&sql, params![id], task_from_row);
         match result {
             Ok(t) => Ok(Some(t)),
             Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
@@ -173,9 +188,12 @@ impl Store {
         let now = time_now_ms();
         self.conn().execute(
             "UPDATE tasks SET title = ?2, notes = ?3, status = ?4, scheduled_date = ?5, \
-             timebox_start_min = ?6, timebox_duration_min = ?7, reminder_enabled = ?8, \
-             sort_order = ?9, repeat_rule = ?10, updated_at = ?11, deleted_at = ?12, \
-             is_dirty = 1 WHERE id = ?1",
+             timebox_start_min = ?6, timebox_duration_min = ?7, scheduled_time_min = ?8, \
+             duration_min = ?9, reminder_enabled = ?10, reminder_time_min = ?11, \
+             reminder_offset_min = ?12, snoozed_until_ms = ?13, sort_order = ?14, \
+             repeat_rule = ?15, repeat_interval = ?16, repeat_unit = ?17, \
+             repeat_weekdays = ?18, updated_at = ?19, deleted_at = ?20, is_dirty = 1 \
+             WHERE id = ?1",
             params![
                 task.id,
                 task.title,
@@ -184,9 +202,17 @@ impl Store {
                 task.scheduled_date,
                 task.timebox_start_min,
                 task.timebox_duration_min,
+                task.scheduled_time_min,
+                task.duration_min,
                 task.reminder_enabled as i32,
+                task.reminder_time_min,
+                task.reminder_offset_min,
+                task.snoozed_until_ms,
                 task.sort_order,
                 task.repeat_rule,
+                task.repeat_interval,
+                task.repeat_unit,
+                task.repeat_weekdays,
                 now,
                 task.deleted_at,
             ],
@@ -195,10 +221,10 @@ impl Store {
 
     pub fn delete_task(&self, id: &str) -> rusqlite::Result<usize> {
         let now = time_now_ms();
-        // Soft delete the task and any single-level children, bumping
-        // updated_at so incremental sync propagates the deletion.
+        // Soft delete the task and any single-level children, clearing any
+        // pending snooze and bumping updated_at so incremental sync propagates.
         self.conn().execute(
-            "UPDATE tasks SET deleted_at = ?2, updated_at = ?2, is_dirty = 1 \
+            "UPDATE tasks SET deleted_at = ?2, snoozed_until_ms = NULL, updated_at = ?2, is_dirty = 1 \
              WHERE id = ?1 OR parent_id = ?1",
             params![id, now],
         )
@@ -207,9 +233,11 @@ impl Store {
     pub fn upsert_synced_task(&self, task: &Task) -> rusqlite::Result<usize> {
         self.conn().execute(
             "INSERT INTO tasks (id, parent_id, title, notes, status, scheduled_date, \
-             timebox_start_min, timebox_duration_min, reminder_enabled, sort_order, \
-             repeat_rule, created_at, updated_at, deleted_at, is_dirty)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,0)
+             timebox_start_min, timebox_duration_min, scheduled_time_min, duration_min, \
+             reminder_enabled, reminder_time_min, reminder_offset_min, snoozed_until_ms, \
+             sort_order, repeat_rule, repeat_interval, repeat_unit, repeat_weekdays, \
+             created_at, updated_at, deleted_at, is_dirty)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,0)
              ON CONFLICT(id) DO UPDATE SET
                parent_id = excluded.parent_id,
                title = excluded.title,
@@ -218,9 +246,17 @@ impl Store {
                scheduled_date = excluded.scheduled_date,
                timebox_start_min = excluded.timebox_start_min,
                timebox_duration_min = excluded.timebox_duration_min,
+               scheduled_time_min = excluded.scheduled_time_min,
+               duration_min = excluded.duration_min,
                reminder_enabled = excluded.reminder_enabled,
+               reminder_time_min = excluded.reminder_time_min,
+               reminder_offset_min = excluded.reminder_offset_min,
+               snoozed_until_ms = excluded.snoozed_until_ms,
                sort_order = excluded.sort_order,
                repeat_rule = excluded.repeat_rule,
+               repeat_interval = excluded.repeat_interval,
+               repeat_unit = excluded.repeat_unit,
+               repeat_weekdays = excluded.repeat_weekdays,
                created_at = excluded.created_at,
                updated_at = excluded.updated_at,
                deleted_at = excluded.deleted_at,
@@ -235,9 +271,17 @@ impl Store {
                 task.scheduled_date,
                 task.timebox_start_min,
                 task.timebox_duration_min,
+                task.scheduled_time_min,
+                task.duration_min,
                 task.reminder_enabled as i32,
+                task.reminder_time_min,
+                task.reminder_offset_min,
+                task.snoozed_until_ms,
                 task.sort_order,
                 task.repeat_rule,
+                task.repeat_interval,
+                task.repeat_unit,
+                task.repeat_weekdays,
                 task.created_at,
                 task.updated_at,
                 task.deleted_at,
@@ -395,29 +439,10 @@ impl Store {
 
     fn list_dirty(&self) -> rusqlite::Result<Vec<Task>> {
         let conn = self.conn();
-        let mut stmt = conn.prepare(
-            "SELECT id, parent_id, title, notes, status, scheduled_date, timebox_start_min, \
-             timebox_duration_min, reminder_enabled, sort_order, repeat_rule, created_at, \
-             updated_at, deleted_at FROM tasks WHERE is_dirty = 1 ORDER BY updated_at",
-        )?;
-        let rows = stmt.query_map([], |r| {
-            Ok(Task {
-                id: r.get(0)?,
-                parent_id: r.get(1)?,
-                title: r.get(2)?,
-                notes: r.get(3)?,
-                status: r.get(4)?,
-                scheduled_date: r.get(5)?,
-                timebox_start_min: r.get(6)?,
-                timebox_duration_min: r.get(7)?,
-                reminder_enabled: r.get::<_, i32>(8)? != 0,
-                sort_order: r.get(9)?,
-                repeat_rule: r.get(10)?,
-                created_at: r.get(11)?,
-                updated_at: r.get(12)?,
-                deleted_at: r.get(13)?,
-            })
-        })?;
+        let sql =
+            format!("SELECT {TASK_COLUMNS} FROM tasks WHERE is_dirty = 1 ORDER BY updated_at");
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt.query_map([], task_from_row)?;
         let mut out = Vec::new();
         for row in rows {
             out.push(row?);

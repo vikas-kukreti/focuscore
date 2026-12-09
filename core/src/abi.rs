@@ -366,44 +366,14 @@ pub extern "C" fn focuscore_quick_add(
     title: *const c_char,
     scheduled_date: *const c_char,
 ) -> *const c_char {
-    let title = unsafe {
-        std::ffi::CStr::from_ptr(title)
-            .to_string_lossy()
-            .into_owned()
-    };
+    let title = cstr_to_string(title);
     let date = if scheduled_date.is_null() {
         None
     } else {
-        Some(unsafe {
-            std::ffi::CStr::from_ptr(scheduled_date)
-                .to_string_lossy()
-                .into_owned()
-        })
+        Some(cstr_to_string(scheduled_date))
     };
-    let now = time_now_ms();
-    let id = uuid::Uuid::now_v7().to_string();
-    let task = crate::models::Task {
-        id: id.clone(),
-        parent_id: None,
-        title,
-        notes: String::new(),
-        status: "todo".into(),
-        scheduled_date: date,
-        timebox_start_min: None,
-        timebox_duration_min: None,
-        reminder_enabled: true,
-        sort_order: 0,
-        repeat_rule: "none".into(),
-        created_at: now,
-        updated_at: now,
-        deleted_at: None,
-    };
-    let res = with_core(|core| core.store.insert_task(&task));
-    match res {
-        Ok(_) => {
-            let cstr = to_c_string(id);
-            cstr.into_raw() as *const c_char
-        }
+    match crate::focuscore_quick_add(title, date) {
+        Ok(id) => to_c_string(id).into_raw() as *const c_char,
         Err(_) => std::ptr::null::<c_char>(),
     }
 }
@@ -486,6 +456,98 @@ pub extern "C" fn focuscore_set_task_timebox(
     }
 }
 
+/// Sets or clears a task's scheduled date, start time, and duration.
+/// `scheduled_date` may be NULL or "" to clear. `scheduled_time_min < 0` clears
+/// start time; `duration_min <= 0` clears duration.
+#[no_mangle]
+pub extern "C" fn focuscore_set_task_schedule(
+    task_id: *const c_char,
+    scheduled_date: *const c_char,
+    scheduled_time_min: c_int,
+    duration_min: c_int,
+) -> c_int {
+    let id = cstr_to_string(task_id);
+    let date = if scheduled_date.is_null() {
+        None
+    } else {
+        let s = cstr_to_string(scheduled_date);
+        if s.is_empty() {
+            None
+        } else {
+            Some(s)
+        }
+    };
+    let time_min = if scheduled_time_min < 0 {
+        None
+    } else {
+        Some(scheduled_time_min)
+    };
+    let dur_min = if duration_min <= 0 {
+        None
+    } else {
+        Some(duration_min)
+    };
+    match crate::focuscore_set_task_schedule(id, date, time_min, dur_min) {
+        Ok(_) => 0,
+        Err(_) => 1,
+    }
+}
+
+/// Sets or clears a task's reminder configuration. `enabled` is 0 or 1;
+/// `reminder_time_min < 0` clears the reminder time.
+#[no_mangle]
+pub extern "C" fn focuscore_set_task_reminder(
+    task_id: *const c_char,
+    enabled: c_int,
+    reminder_time_min: c_int,
+    reminder_offset_min: c_int,
+) -> c_int {
+    let id = cstr_to_string(task_id);
+    let time_min = if reminder_time_min < 0 {
+        None
+    } else {
+        Some(reminder_time_min)
+    };
+    match crate::focuscore_set_task_reminder(id, enabled != 0, time_min, reminder_offset_min) {
+        Ok(_) => 0,
+        Err(_) => 1,
+    }
+}
+
+/// Sets a task's repeat rule and custom recurrence fields.
+#[no_mangle]
+pub extern "C" fn focuscore_set_task_repeat(
+    task_id: *const c_char,
+    repeat_rule: *const c_char,
+    repeat_interval: c_int,
+    repeat_unit: *const c_char,
+    repeat_weekdays: *const c_char,
+) -> c_int {
+    let id = cstr_to_string(task_id);
+    let rule = cstr_to_string(repeat_rule);
+    let unit = cstr_to_string(repeat_unit);
+    let weekdays = cstr_to_string(repeat_weekdays);
+    match crate::focuscore_set_task_repeat(id, rule, repeat_interval, unit, weekdays) {
+        Ok(_) => 0,
+        Err(_) => 1,
+    }
+}
+
+/// Snoozes a task until `snoozed_until_ms` (epoch ms UTC), or clears snooze when `<= 0`.
+#[no_mangle]
+pub extern "C" fn focuscore_snooze_task(task_id: *const c_char, snoozed_until_ms: i64) -> c_int {
+    let id = cstr_to_string(task_id);
+    let until = if snoozed_until_ms <= 0 {
+        None
+    } else {
+        Some(snoozed_until_ms)
+    };
+    match crate::focuscore_snooze_task(id, until) {
+        Ok(_) => 0,
+        Err(_) => 1,
+    }
+}
+
 /// Soft-deletes a task. Returns 0 on success, non-zero when the id is unknown
 /// or the write fails.
 #[no_mangle]
@@ -517,6 +579,9 @@ pub extern "C" fn focuscore_set_task_status(
     let new_status = cstr_to_string(status);
     with_core(|core| match core.store.get_task(&id) {
         Ok(Some(mut task)) => {
+            if new_status == "done" {
+                task.snoozed_until_ms = None;
+            }
             task.status = new_status;
             task.updated_at = time_now_ms();
             core.store.update_task(&task).map(|_| 0).unwrap_or(1)

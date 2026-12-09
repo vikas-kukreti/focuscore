@@ -27,10 +27,26 @@ struct TaskPayload {
     scheduled_date: Option<String>,
     timebox_start_min: Option<i32>,
     timebox_duration_min: Option<i32>,
+    #[serde(default)]
+    scheduled_time_min: Option<i32>,
+    #[serde(default)]
+    duration_min: Option<i32>,
     reminder_enabled: i32,
+    #[serde(default)]
+    reminder_time_min: Option<i32>,
+    #[serde(default)]
+    reminder_offset_min: i32,
+    #[serde(default)]
+    snoozed_until_ms: Option<i64>,
     sort_order: i32,
     #[serde(default)]
     repeat_rule: String,
+    #[serde(default = "crate::models::default_repeat_interval")]
+    repeat_interval: i32,
+    #[serde(default = "crate::models::default_repeat_unit")]
+    repeat_unit: String,
+    #[serde(default)]
+    repeat_weekdays: String,
     created_at: i64,
     updated_at: i64,
     deleted_at: Option<i64>,
@@ -148,13 +164,25 @@ impl SyncClient {
                     scheduled_date: t.scheduled_date.clone(),
                     timebox_start_min: t.timebox_start_min,
                     timebox_duration_min: t.timebox_duration_min,
+                    scheduled_time_min: t.scheduled_time_min,
+                    duration_min: t.duration_min,
                     reminder_enabled: t.reminder_enabled != 0,
+                    reminder_time_min: t.reminder_time_min,
+                    reminder_offset_min: t.reminder_offset_min.max(0),
+                    snoozed_until_ms: t.snoozed_until_ms,
                     sort_order: t.sort_order,
                     repeat_rule: if t.repeat_rule.is_empty() {
                         "none".into()
                     } else {
                         t.repeat_rule.clone()
                     },
+                    repeat_interval: t.repeat_interval.clamp(1, 99),
+                    repeat_unit: if t.repeat_unit.is_empty() {
+                        "day".into()
+                    } else {
+                        t.repeat_unit.clone()
+                    },
+                    repeat_weekdays: t.repeat_weekdays.clone(),
                     created_at: t.created_at,
                     updated_at: t.updated_at,
                     deleted_at: t.deleted_at,
@@ -225,9 +253,17 @@ fn task_to_payload(t: &Task) -> TaskPayload {
         scheduled_date: t.scheduled_date.clone(),
         timebox_start_min: t.timebox_start_min,
         timebox_duration_min: t.timebox_duration_min,
+        scheduled_time_min: t.scheduled_time_min,
+        duration_min: t.duration_min,
         reminder_enabled: t.reminder_enabled as i32,
+        reminder_time_min: t.reminder_time_min,
+        reminder_offset_min: t.reminder_offset_min,
+        snoozed_until_ms: t.snoozed_until_ms,
         sort_order: t.sort_order,
         repeat_rule: t.repeat_rule.clone(),
+        repeat_interval: t.repeat_interval,
+        repeat_unit: t.repeat_unit.clone(),
+        repeat_weekdays: t.repeat_weekdays.clone(),
         created_at: t.created_at,
         updated_at: t.updated_at,
         deleted_at: t.deleted_at,
@@ -276,4 +312,78 @@ pub fn sync_timer(
         .map_err(|e| format!("timer sync response parse failed: {}", e))?;
     timer.apply_snapshot(&remote);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn old_sync_payload_deserializes_with_defaults() {
+        let old_json = r#"{
+            "id": "t1",
+            "parent_id": null,
+            "title": "Old sync task",
+            "notes": "",
+            "status": "todo",
+            "scheduled_date": "2026-12-09",
+            "timebox_start_min": null,
+            "timebox_duration_min": null,
+            "reminder_enabled": 1,
+            "sort_order": 0,
+            "repeat_rule": "daily",
+            "created_at": 1000,
+            "updated_at": 2000,
+            "deleted_at": null,
+            "is_dirty": 0
+        }"#;
+        let payload: TaskPayload = serde_json::from_str(old_json).unwrap();
+        assert_eq!(payload.scheduled_time_min, None);
+        assert_eq!(payload.duration_min, None);
+        assert_eq!(payload.reminder_time_min, None);
+        assert_eq!(payload.reminder_offset_min, 0);
+        assert_eq!(payload.snoozed_until_ms, None);
+        assert_eq!(payload.repeat_interval, 1);
+        assert_eq!(payload.repeat_unit, "day");
+        assert_eq!(payload.repeat_weekdays, "");
+    }
+
+    #[test]
+    fn task_payload_round_trips_new_fields() {
+        let task = Task {
+            id: "t2".into(),
+            parent_id: None,
+            title: "Custom repeat".into(),
+            notes: "notes".into(),
+            status: "todo".into(),
+            scheduled_date: Some("2026-12-09".into()),
+            timebox_start_min: None,
+            timebox_duration_min: None,
+            scheduled_time_min: Some(540),
+            duration_min: Some(45),
+            reminder_enabled: true,
+            reminder_time_min: Some(540),
+            reminder_offset_min: 1440,
+            snoozed_until_ms: Some(1_700_000_000_000),
+            sort_order: 2,
+            repeat_rule: "custom".into(),
+            repeat_interval: 2,
+            repeat_unit: "week".into(),
+            repeat_weekdays: "1,3,5".into(),
+            created_at: 1000,
+            updated_at: 2000,
+            deleted_at: None,
+        };
+        let json = serde_json::to_string(&task_to_payload(&task)).unwrap();
+        let decoded: TaskPayload = serde_json::from_str(&json).unwrap();
+        assert_eq!(decoded.scheduled_time_min, Some(540));
+        assert_eq!(decoded.duration_min, Some(45));
+        assert_eq!(decoded.reminder_time_min, Some(540));
+        assert_eq!(decoded.reminder_offset_min, 1440);
+        assert_eq!(decoded.snoozed_until_ms, Some(1_700_000_000_000));
+        assert_eq!(decoded.repeat_rule, "custom");
+        assert_eq!(decoded.repeat_interval, 2);
+        assert_eq!(decoded.repeat_unit, "week");
+        assert_eq!(decoded.repeat_weekdays, "1,3,5");
+    }
 }

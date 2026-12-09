@@ -6,6 +6,14 @@ pub fn default_repeat_rule() -> String {
     "none".to_string()
 }
 
+pub fn default_repeat_interval() -> i32 {
+    1
+}
+
+pub fn default_repeat_unit() -> String {
+    "day".to_string()
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Task {
     pub id: String,
@@ -16,11 +24,27 @@ pub struct Task {
     pub scheduled_date: Option<String>, // 'YYYY-MM-DD'
     pub timebox_start_min: Option<i32>,
     pub timebox_duration_min: Option<i32>,
+    #[serde(default)]
+    pub scheduled_time_min: Option<i32>,
+    #[serde(default)]
+    pub duration_min: Option<i32>,
     pub reminder_enabled: bool,
+    #[serde(default)]
+    pub reminder_time_min: Option<i32>,
+    #[serde(default)]
+    pub reminder_offset_min: i32,
+    #[serde(default)]
+    pub snoozed_until_ms: Option<i64>,
     pub sort_order: i32,
-    /// `none` | `daily` | `weekdays` | `weekly` | `monthly`
+    /// `none` | `daily` | `weekdays` | `weekly` | `monthly` | `yearly` | `custom`
     #[serde(default = "default_repeat_rule")]
     pub repeat_rule: String,
+    #[serde(default = "default_repeat_interval")]
+    pub repeat_interval: i32,
+    #[serde(default = "default_repeat_unit")]
+    pub repeat_unit: String,
+    #[serde(default)]
+    pub repeat_weekdays: String,
     pub created_at: i64,
     pub updated_at: i64,
     pub deleted_at: Option<i64>,

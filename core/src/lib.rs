@@ -25,7 +25,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 
 use crate::models::{SyncResult, Task, TimeEntry, TimerMode, TimerState, TimerStateKind};
-use crate::recurrence::next_date;
+use crate::recurrence::{next_date_for_task, normalize_weekdays, parse_day};
 use crate::store::Store;
 use crate::sync::SyncClient;
 use crate::timer::{TimerEngine, TimerPhase};
@@ -174,7 +174,7 @@ pub fn focuscore_quick_add(
 }
 
 /// Quick-add with an explicit recurrence rule
-/// (`none` | `daily` | `weekdays` | `weekly` | `monthly`).
+/// (`none` | `daily` | `weekdays` | `weekly` | `monthly` | `yearly` | `custom`).
 pub fn focuscore_quick_add_with_repeat(
     title: String,
     scheduled_date: Option<String>,
@@ -191,9 +191,17 @@ pub fn focuscore_quick_add_with_repeat(
         scheduled_date,
         timebox_start_min: None,
         timebox_duration_min: None,
+        scheduled_time_min: None,
+        duration_min: None,
         reminder_enabled: true,
+        reminder_time_min: None,
+        reminder_offset_min: 0,
+        snoozed_until_ms: None,
         sort_order: 0,
         repeat_rule,
+        repeat_interval: 1,
+        repeat_unit: "day".into(),
+        repeat_weekdays: String::new(),
         created_at: now,
         updated_at: now,
         deleted_at: None,
@@ -214,9 +222,17 @@ pub fn focuscore_quick_add_subtask(parent_id: String, title: String) -> Result<S
         scheduled_date: None,
         timebox_start_min: None,
         timebox_duration_min: None,
+        scheduled_time_min: None,
+        duration_min: None,
         reminder_enabled: false,
+        reminder_time_min: None,
+        reminder_offset_min: 0,
+        snoozed_until_ms: None,
         sort_order: 0,
         repeat_rule: "none".into(),
+        repeat_interval: 1,
+        repeat_unit: "day".into(),
+        repeat_weekdays: String::new(),
         created_at: now,
         updated_at: now,
         deleted_at: None,
@@ -243,9 +259,121 @@ pub fn focuscore_update_task_fields(
         }
         task.notes = notes;
         task.repeat_rule = match repeat_rule.as_str() {
-            "daily" | "weekdays" | "weekly" | "monthly" => repeat_rule,
+            "daily" | "weekdays" | "weekly" | "monthly" | "yearly" | "custom" => repeat_rule,
             _ => "none".into(),
         };
+        core.store
+            .update_task(&task)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    })
+}
+
+pub fn focuscore_set_task_schedule(
+    id: String,
+    scheduled_date: Option<String>,
+    scheduled_time_min: Option<i32>,
+    duration_min: Option<i32>,
+) -> Result<(), String> {
+    let normalized_date = match scheduled_date {
+        Some(d) => {
+            let trimmed = d.trim();
+            if trimmed.is_empty() {
+                None
+            } else {
+                parse_day(trimmed).ok_or_else(|| format!("invalid scheduled_date: {trimmed}"))?;
+                Some(trimmed.to_string())
+            }
+        }
+        None => None,
+    };
+    with_core(|core| {
+        let mut task = core
+            .store
+            .get_task(&id)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| "task not found".to_string())?;
+        task.scheduled_date = normalized_date;
+        task.scheduled_time_min = scheduled_time_min
+            .filter(|&m| m >= 0)
+            .map(|m| m.clamp(0, 1439));
+        task.duration_min = duration_min.filter(|&d| d > 0).map(|d| d.clamp(1, 1440));
+        task.snoozed_until_ms = None;
+        task.updated_at = time_now_ms();
+        core.store
+            .update_task(&task)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    })
+}
+
+pub fn focuscore_set_task_reminder(
+    id: String,
+    enabled: bool,
+    reminder_time_min: Option<i32>,
+    reminder_offset_min: i32,
+) -> Result<(), String> {
+    with_core(|core| {
+        let mut task = core
+            .store
+            .get_task(&id)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| "task not found".to_string())?;
+        task.reminder_enabled = enabled;
+        task.reminder_time_min = reminder_time_min
+            .filter(|&m| m >= 0)
+            .map(|m| m.clamp(0, 1439));
+        task.reminder_offset_min = reminder_offset_min.clamp(0, 10080);
+        task.snoozed_until_ms = None;
+        task.updated_at = time_now_ms();
+        core.store
+            .update_task(&task)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    })
+}
+
+pub fn focuscore_set_task_repeat(
+    id: String,
+    repeat_rule: String,
+    repeat_interval: i32,
+    repeat_unit: String,
+    repeat_weekdays: String,
+) -> Result<(), String> {
+    with_core(|core| {
+        let mut task = core
+            .store
+            .get_task(&id)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| "task not found".to_string())?;
+        task.repeat_rule = match repeat_rule.as_str() {
+            "daily" | "weekdays" | "weekly" | "monthly" | "yearly" | "custom" => repeat_rule,
+            _ => "none".into(),
+        };
+        task.repeat_interval = repeat_interval.clamp(1, 99);
+        task.repeat_unit = match repeat_unit.as_str() {
+            "day" | "week" | "month" | "year" => repeat_unit,
+            _ => "day".into(),
+        };
+        task.repeat_weekdays = normalize_weekdays(&repeat_weekdays);
+        task.snoozed_until_ms = None;
+        task.updated_at = time_now_ms();
+        core.store
+            .update_task(&task)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    })
+}
+
+pub fn focuscore_snooze_task(id: String, snoozed_until_ms: Option<i64>) -> Result<(), String> {
+    with_core(|core| {
+        let mut task = core
+            .store
+            .get_task(&id)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| "task not found".to_string())?;
+        task.snoozed_until_ms = snoozed_until_ms.filter(|&ms| ms > 0);
+        task.updated_at = time_now_ms();
         core.store
             .update_task(&task)
             .map(|_| ())
@@ -334,13 +462,14 @@ pub fn focuscore_complete_task(id: String, today: String) -> Result<(), String> 
                 .clone()
                 .filter(|d| d.as_str() >= today.as_str())
                 .unwrap_or_else(|| today.clone());
-            let next = next_date(&task.repeat_rule, &anchor)
+            let next = next_date_for_task(&task, &anchor)
                 .ok_or_else(|| format!("unknown repeat rule: {}", task.repeat_rule))?;
             task.scheduled_date = Some(next);
             task.status = "todo".into();
         } else {
             task.status = "done".into();
         }
+        task.snoozed_until_ms = None;
         task.updated_at = time_now_ms();
         core.store
             .update_task(&task)
@@ -734,5 +863,217 @@ mod tests {
         let entries = focuscore_list_time_entries(task_id);
         assert_eq!(entries.len(), 1);
         assert!(entries[0].duration_sec >= 44);
+    }
+
+    #[test]
+    fn legacy_v0314_database_upgrades_preserving_existing_rows() {
+        let _guard = TEST_DB_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        focuscore_close();
+
+        let nano = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("focuscore-v0314-test-{}.db", nano));
+        {
+            let conn = rusqlite::Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE tasks (
+                    id TEXT PRIMARY KEY,
+                    parent_id TEXT NULL,
+                    title TEXT NOT NULL,
+                    notes TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'todo',
+                    scheduled_date TEXT NULL,
+                    timebox_start_min INTEGER NULL,
+                    timebox_duration_min INTEGER NULL,
+                    reminder_enabled INTEGER NOT NULL DEFAULT 1,
+                    sort_order INTEGER NOT NULL DEFAULT 0,
+                    repeat_rule TEXT NOT NULL DEFAULT 'none',
+                    created_at INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL,
+                    deleted_at INTEGER NULL,
+                    is_dirty INTEGER NOT NULL DEFAULT 1
+                );
+                INSERT INTO tasks (id, title, scheduled_date, repeat_rule, created_at, updated_at)
+                VALUES ('old-1', 'Existing v0.3.14 task', '2026-12-09', 'weekly', 1000, 2000);",
+            )
+            .unwrap();
+        }
+
+        focuscore_open(Some(path.to_string_lossy().to_string())).unwrap();
+        let existing = focuscore_get_task("old-1".into()).expect("existing row must survive");
+        assert_eq!(existing.title, "Existing v0.3.14 task");
+        assert_eq!(existing.repeat_rule, "weekly");
+        assert_eq!(existing.scheduled_time_min, None);
+        assert_eq!(existing.duration_min, None);
+        assert_eq!(existing.reminder_time_min, None);
+        assert_eq!(existing.reminder_offset_min, 0);
+        assert_eq!(existing.snoozed_until_ms, None);
+        assert_eq!(existing.repeat_interval, 1);
+        assert_eq!(existing.repeat_unit, "day");
+        assert_eq!(existing.repeat_weekdays, "");
+
+        focuscore_set_task_schedule(
+            "old-1".into(),
+            Some("2026-12-10".into()),
+            Some(540),
+            Some(45),
+        )
+        .unwrap();
+        let updated = focuscore_get_task("old-1".into()).unwrap();
+        assert_eq!(updated.scheduled_time_min, Some(540));
+        assert_eq!(updated.duration_min, Some(45));
+
+        focuscore_close();
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn old_task_json_deserializes_with_defaults() {
+        let legacy_json = r#"{
+            "id": "t1",
+            "parent_id": null,
+            "title": "Legacy JSON",
+            "notes": "",
+            "status": "todo",
+            "scheduled_date": "2026-12-09",
+            "timebox_start_min": null,
+            "timebox_duration_min": null,
+            "reminder_enabled": true,
+            "sort_order": 0,
+            "created_at": 1000,
+            "updated_at": 1000,
+            "deleted_at": null
+        }"#;
+        let task: Task = serde_json::from_str(legacy_json).unwrap();
+        assert_eq!(task.repeat_rule, "none");
+        assert_eq!(task.scheduled_time_min, None);
+        assert_eq!(task.duration_min, None);
+        assert_eq!(task.reminder_time_min, None);
+        assert_eq!(task.reminder_offset_min, 0);
+        assert_eq!(task.snoozed_until_ms, None);
+        assert_eq!(task.repeat_interval, 1);
+        assert_eq!(task.repeat_unit, "day");
+        assert_eq!(task.repeat_weekdays, "");
+    }
+
+    #[test]
+    fn abi_scheduling_reminder_repeat_and_snooze_round_trip() {
+        let _db = open_test_db();
+        let title = std::ffi::CString::new("Scheduled task").unwrap();
+        let id_ptr = crate::abi::focuscore_quick_add(title.as_ptr(), std::ptr::null());
+        assert!(!id_ptr.is_null());
+        let id_str = unsafe { std::ffi::CStr::from_ptr(id_ptr) }
+            .to_str()
+            .unwrap()
+            .to_owned();
+        crate::abi::focuscore_string_free(id_ptr as *mut std::os::raw::c_void);
+        let id_c = std::ffi::CString::new(id_str.clone()).unwrap();
+
+        // Set schedule (clamping out-of-range values).
+        let date_c = std::ffi::CString::new("2026-12-07").unwrap();
+        assert_eq!(
+            crate::abi::focuscore_set_task_schedule(id_c.as_ptr(), date_c.as_ptr(), 1500, 2000),
+            0
+        );
+        let t = focuscore_get_task(id_str.clone()).unwrap();
+        assert_eq!(t.scheduled_date.as_deref(), Some("2026-12-07"));
+        assert_eq!(t.scheduled_time_min, Some(1439));
+        assert_eq!(t.duration_min, Some(1440));
+
+        // Snooze, then verify changing reminder clears snooze.
+        assert_eq!(
+            crate::abi::focuscore_snooze_task(id_c.as_ptr(), 9_999_999),
+            0
+        );
+        assert_eq!(
+            focuscore_get_task(id_str.clone()).unwrap().snoozed_until_ms,
+            Some(9_999_999)
+        );
+        assert_eq!(
+            crate::abi::focuscore_set_task_reminder(id_c.as_ptr(), 1, 540, 1440),
+            0
+        );
+        let t = focuscore_get_task(id_str.clone()).unwrap();
+        assert!(t.reminder_enabled);
+        assert_eq!(t.reminder_time_min, Some(540));
+        assert_eq!(t.reminder_offset_min, 1440);
+        assert_eq!(t.snoozed_until_ms, None);
+
+        // Snooze again, then verify changing repeat clears snooze.
+        assert_eq!(
+            crate::abi::focuscore_snooze_task(id_c.as_ptr(), 8_888_888),
+            0
+        );
+        let rule_c = std::ffi::CString::new("custom").unwrap();
+        let unit_c = std::ffi::CString::new("week").unwrap();
+        let weekdays_c = std::ffi::CString::new("5, 1, 3, 9, 1").unwrap();
+        assert_eq!(
+            crate::abi::focuscore_set_task_repeat(
+                id_c.as_ptr(),
+                rule_c.as_ptr(),
+                2,
+                unit_c.as_ptr(),
+                weekdays_c.as_ptr(),
+            ),
+            0
+        );
+        let t = focuscore_get_task(id_str.clone()).unwrap();
+        assert_eq!(t.repeat_rule, "custom");
+        assert_eq!(t.repeat_interval, 2);
+        assert_eq!(t.repeat_unit, "week");
+        assert_eq!(t.repeat_weekdays, "1,3,5");
+        assert_eq!(t.snoozed_until_ms, None);
+
+        // Snooze, then complete repeating task -> advances to Wed 2026-12-09 and clears snooze.
+        assert_eq!(
+            crate::abi::focuscore_snooze_task(id_c.as_ptr(), 7_777_777),
+            0
+        );
+        let today_c = std::ffi::CString::new("2026-12-07").unwrap();
+        assert_eq!(
+            crate::abi::focuscore_complete_task(id_c.as_ptr(), today_c.as_ptr()),
+            0
+        );
+        let t = focuscore_get_task(id_str.clone()).unwrap();
+        assert_eq!(t.status, "todo");
+        assert_eq!(t.scheduled_date.as_deref(), Some("2026-12-09"));
+        assert_eq!(t.snoozed_until_ms, None);
+
+        // Snooze, then clear snooze via <= 0, then snooze and clear via schedule change.
+        assert_eq!(
+            crate::abi::focuscore_snooze_task(id_c.as_ptr(), 6_666_666),
+            0
+        );
+        assert_eq!(crate::abi::focuscore_snooze_task(id_c.as_ptr(), 0), 0);
+        assert_eq!(
+            focuscore_get_task(id_str.clone()).unwrap().snoozed_until_ms,
+            None
+        );
+
+        assert_eq!(
+            crate::abi::focuscore_snooze_task(id_c.as_ptr(), 5_555_555),
+            0
+        );
+        assert_eq!(
+            crate::abi::focuscore_set_task_schedule(id_c.as_ptr(), std::ptr::null(), -1, -1),
+            0
+        );
+        let t = focuscore_get_task(id_str.clone()).unwrap();
+        assert_eq!(t.scheduled_date, None);
+        assert_eq!(t.scheduled_time_min, None);
+        assert_eq!(t.duration_min, None);
+        assert_eq!(t.snoozed_until_ms, None);
+
+        // Snooze, then soft-delete -> clears snooze.
+        assert_eq!(
+            crate::abi::focuscore_snooze_task(id_c.as_ptr(), 4_444_444),
+            0
+        );
+        assert_eq!(crate::abi::focuscore_delete_task(id_c.as_ptr()), 0);
+        let t = focuscore_get_task(id_str).unwrap();
+        assert!(t.deleted_at.is_some());
+        assert_eq!(t.snoozed_until_ms, None);
     }
 }
