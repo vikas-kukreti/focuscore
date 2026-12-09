@@ -160,7 +160,7 @@ internal static class FocusTheme
     }
 
     public static Color MarkTile =>
-        IsHighContrast ? SystemColors.Highlight : Hex(0x5B5BD6);
+        IsHighContrast ? SystemColors.Highlight : Hex(0x6F6CF2);
 
     public static Color MarkTileEnd =>
         IsHighContrast ? SystemColors.Highlight : Hex(0x403DB4);

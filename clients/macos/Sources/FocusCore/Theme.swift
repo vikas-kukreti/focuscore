@@ -44,7 +44,7 @@ enum FocusTheme {
     static let onAccent = token(light: 0xFFFFFF, dark: 0x0C0F17)
 
     /// Brand mark. Mirrors assets/icon.svg and the Android launcher icon.
-    static let markTile = token(light: 0x5B5BD6, dark: 0x5B5BD6)
+    static let markTile = token(light: 0x6F6CF2, dark: 0x6F6CF2)
     static let markTileEnd = token(light: 0x403DB4, dark: 0x403DB4)
     static let markPaper = Color(red: 0xF6 / 255.0, green: 0xF5 / 255.0, blue: 0xF2 / 255.0)
 

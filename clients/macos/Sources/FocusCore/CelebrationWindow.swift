@@ -353,11 +353,10 @@ private struct GetReadyCardView: View {
                     .fixedSize(horizontal: false, vertical: true)
 
                 HStack(spacing: 10) {
-                    Button("Cancel", action: cancel)
+                    Button("Cancel timer", action: cancel)
                         .buttonStyle(.bordered)
-                        .keyboardShortcut(.cancelAction)
 
-                    Text("Esc cancels")
+                    Text("Esc or click outside to hide")
                         .font(.system(size: 10.5))
                         .foregroundStyle(FocusTheme.textMuted)
                 }
