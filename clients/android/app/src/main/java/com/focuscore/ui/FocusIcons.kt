@@ -482,4 +482,53 @@ object FocusIcons {
             }
         }.build()
     }
+
+    val Bell: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "Bell",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 1.9f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(18f, 8f)
+                arcTo(6f, 6f, 0f, false, false, 6f, 8f)
+                curveTo(6f, 15f, 3f, 17f, 3f, 17f)
+                lineTo(21f, 17f)
+                curveTo(21f, 17f, 18f, 15f, 18f, 8f)
+                moveTo(13.73f, 21f)
+                arcTo(2f, 2f, 0f, false, true, 10.27f, 21f)
+            }
+        }.build()
+    }
+
+    val Clock: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "Clock",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 1.9f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(12f, 3.5f)
+                arcTo(8.5f, 8.5f, 0f, true, false, 12f, 20.5f)
+                arcTo(8.5f, 8.5f, 0f, true, false, 12f, 3.5f)
+                moveTo(12f, 7.5f)
+                lineTo(12f, 12f)
+                lineTo(15.5f, 14f)
+            }
+        }.build()
+    }
 }

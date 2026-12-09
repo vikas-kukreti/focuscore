@@ -17,6 +17,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -535,6 +537,7 @@ fun groupedRowShape(index: Int, count: Int): Shape = when {
     else -> RoundedCornerShape(0.dp)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TaskRow(
     modifier: Modifier = Modifier,
@@ -565,10 +568,21 @@ fun TaskRow(
         showScheduledDate -> "Inbox"
         else -> null
     }
+    val timeDurationMeta = remember(task.scheduledTimeMin, task.durationMin) {
+        val timePart = task.scheduledTimeMin?.let { formatTimeMin(it) }
+        val durationPart = task.durationMin?.let { "${it}m" }
+        listOfNotNull(timePart, durationPart).joinToString(" · ").takeIf { it.isNotEmpty() }
+    }
+    val hasReminder = task.scheduledDate != null && task.reminderEnabled && task.reminderTimeMin != null
     val hasSubtasks = subtaskCounts != null && subtaskCounts.second > 0
     val hasRepeat = task.repeatRule != RepeatRules.NONE
     val notesSnippet = task.notes.replace('\n', ' ').trim()
-    val hasMetadata = dateMeta != null || hasRepeat || hasSubtasks || notesSnippet.isNotEmpty()
+    val hasMetadata = dateMeta != null ||
+        timeDurationMeta != null ||
+        hasReminder ||
+        hasRepeat ||
+        hasSubtasks ||
+        notesSnippet.isNotEmpty()
 
     val bgColor = when {
         isFocusing -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
@@ -637,9 +651,9 @@ fun TaskRow(
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (hasMetadata) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
+                        FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             if (dateMeta != null) {
                                 Text(
@@ -653,6 +667,40 @@ fun TaskRow(
                                     maxLines = 1,
                                 )
                             }
+                            if (timeDurationMeta != null) {
+                                Text(
+                                    text = timeDurationMeta,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                    ),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                )
+                            }
+                            if (hasReminder) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = FocusIcons.Bell,
+                                        contentDescription = "Reminder set",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(12.dp),
+                                    )
+                                    val remLabel = task.reminderTimeMin?.let { formatTimeMin(it) }
+                                    if (remLabel != null) {
+                                        Text(
+                                            text = remLabel,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = FontFamily.Monospace,
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
                             if (hasRepeat) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -665,10 +713,11 @@ fun TaskRow(
                                         modifier = Modifier.size(12.dp),
                                     )
                                     Text(
-                                        text = RepeatRules.label(task.repeatRule),
+                                        text = RepeatRules.summary(task),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                             }

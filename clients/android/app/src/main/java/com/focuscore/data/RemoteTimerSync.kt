@@ -2,8 +2,10 @@ package com.focuscore.data
 
 import android.content.Context
 import androidx.core.content.edit
+import com.focuscore.model.Recurrence
 import com.focuscore.model.Task
 import com.focuscore.model.TimeEntry
+import com.focuscore.reminder.ReminderScheduler
 import com.focuscore.widget.WidgetUpdater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -175,6 +177,38 @@ object RemoteTimerSync {
             val parentLocal = parentSync?.let { syncIdToLocalId[it] }
             val schedStr = if (obj.isNull("scheduled_date")) null else obj.optString("scheduled_date").takeIf { it.isNotBlank() }
             val schedDate = schedStr?.let { TaskStore.parseDayPublic(it) }
+            val scheduledTimeMin = if (!obj.has("scheduled_time_min") || obj.isNull("scheduled_time_min")) {
+                null
+            } else {
+                obj.optInt("scheduled_time_min").takeIf { it in 0..1439 }
+            }
+            val durationMin = if (!obj.has("duration_min") || obj.isNull("duration_min")) {
+                null
+            } else {
+                obj.optInt("duration_min").takeIf { it in 1..1440 }
+            }
+            val reminderEnabled = if (obj.has("reminder_enabled") && !obj.isNull("reminder_enabled")) {
+                val raw = obj.opt("reminder_enabled")
+                if (raw is Number) raw.toInt() != 0 else obj.optBoolean("reminder_enabled", true)
+            } else {
+                true
+            }
+            val reminderTimeMin = if (!obj.has("reminder_time_min") || obj.isNull("reminder_time_min")) {
+                null
+            } else {
+                obj.optInt("reminder_time_min").takeIf { it in 0..1439 }
+            }
+            val reminderOffsetMin = obj.optInt("reminder_offset_min", 0).coerceIn(0, 10080)
+            val snoozedUntilMs = if (!obj.has("snoozed_until_ms") || obj.isNull("snoozed_until_ms")) {
+                null
+            } else {
+                obj.optLong("snoozed_until_ms").takeIf { it > 0L }
+            }
+            val repeatRule = Recurrence.normalizeRule(obj.optString("repeat_rule", "none"))
+            val repeatInterval = Recurrence.clampInterval(obj.optInt("repeat_interval", 1))
+            val repeatUnit = Recurrence.normalizeUnit(obj.optString("repeat_unit", "day"))
+            val repeatWeekdays = Recurrence.normalizeWeekdays(obj.optString("repeat_weekdays", ""))
+            val pomodoroSec = durationMin?.times(60) ?: (existing?.pomodoroTotalSeconds ?: 25 * 60)
 
             val merged = Task(
                 id = localId,
@@ -183,8 +217,17 @@ object RemoteTimerSync {
                 done = obj.optString("status", "todo") == "done",
                 createdAt = obj.optLong("created_at", existing?.createdAt ?: remoteUpdated),
                 scheduledDate = schedDate,
-                pomodoroTotalSeconds = existing?.pomodoroTotalSeconds ?: 25 * 60,
-                repeatRule = obj.optString("repeat_rule", "none").ifBlank { "none" },
+                scheduledTimeMin = scheduledTimeMin,
+                durationMin = durationMin,
+                pomodoroTotalSeconds = pomodoroSec,
+                reminderEnabled = reminderEnabled,
+                reminderTimeMin = reminderTimeMin,
+                reminderOffsetMin = reminderOffsetMin,
+                snoozedUntilMs = snoozedUntilMs,
+                repeatRule = repeatRule,
+                repeatInterval = repeatInterval,
+                repeatUnit = repeatUnit,
+                repeatWeekdays = repeatWeekdays,
                 syncId = syncId,
                 parentId = parentLocal,
                 sortOrder = obj.optInt("sort_order", 0),
@@ -230,9 +273,10 @@ object RemoteTimerSync {
             if (idx >= 0) entries[idx] = merged else entries.add(merged)
         }
         TaskStore.saveRawTimeEntries(context, entries)
+        ReminderScheduler.rescheduleAll(context)
     }
 
-    private fun taskToRow(task: Task, idToSyncId: Map<Long, String>): JSONObject {
+    internal fun taskToRow(task: Task, idToSyncId: Map<Long, String>): JSONObject {
         val parentSync = task.parentId?.let { idToSyncId[it] }
         val schedDateStr = task.scheduledDate?.let { TaskStore.dayStringPublic(it) }
         return JSONObject().apply {
@@ -244,9 +288,17 @@ object RemoteTimerSync {
             put("scheduled_date", schedDateStr ?: JSONObject.NULL)
             put("timebox_start_min", JSONObject.NULL)
             put("timebox_duration_min", JSONObject.NULL)
-            put("reminder_enabled", 1)
+            put("scheduled_time_min", task.scheduledTimeMin ?: JSONObject.NULL)
+            put("duration_min", task.durationMin ?: JSONObject.NULL)
+            put("reminder_enabled", if (task.reminderEnabled) 1 else 0)
+            put("reminder_time_min", task.reminderTimeMin ?: JSONObject.NULL)
+            put("reminder_offset_min", task.reminderOffsetMin)
+            put("snoozed_until_ms", task.snoozedUntilMs ?: JSONObject.NULL)
             put("sort_order", task.sortOrder)
-            put("repeat_rule", task.repeatRule)
+            put("repeat_rule", Recurrence.normalizeRule(task.repeatRule))
+            put("repeat_interval", Recurrence.clampInterval(task.repeatInterval))
+            put("repeat_unit", Recurrence.normalizeUnit(task.repeatUnit))
+            put("repeat_weekdays", Recurrence.normalizeWeekdays(task.repeatWeekdays))
             put("created_at", task.createdAt)
             put("updated_at", task.updatedAt)
             put("deleted_at", task.deletedAt ?: JSONObject.NULL)

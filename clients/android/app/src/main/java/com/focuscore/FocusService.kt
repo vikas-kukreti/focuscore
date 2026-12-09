@@ -41,6 +41,7 @@ class FocusService : Service() {
         const val CELEBRATION_ID = 2
         const val CHANNEL_FOREGROUND = "focuscore_foreground"
         const val CHANNEL_CELEBRATION = "focuscore_celebration"
+        const val CHANNEL_TASK_REMINDERS = "task_reminders"
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -287,6 +288,15 @@ object NotificationChannels {
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
                 description = "Break and focus-session celebrations."
+            }
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(
+                FocusService.CHANNEL_TASK_REMINDERS,
+                "Task reminders",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Scheduled reminders and snoozes for tasks."
             }
         )
     }

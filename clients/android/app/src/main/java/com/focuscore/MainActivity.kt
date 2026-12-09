@@ -94,6 +94,8 @@ import com.focuscore.data.PairingParseResult
 import com.focuscore.data.PairingUriParser
 import com.focuscore.model.TaskQueries
 import com.focuscore.model.TimerUiState
+import com.focuscore.reminder.ReminderScheduler
+import com.focuscore.reminder.TaskReminderReceiver
 import com.focuscore.ui.CalendarScreen
 import com.focuscore.ui.CompletedScreen
 import com.focuscore.ui.FocusAppShell
@@ -137,6 +139,7 @@ class MainActivity : ComponentActivity() {
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     private var pendingCelebration by mutableStateOf<String?>(null)
     internal var pendingPairingEvent by mutableStateOf<PairingUiEvent?>(null)
+    private var pendingOpenTaskId by mutableStateOf<Long?>(null)
     private var pairingEventSeq = 0
 
     private fun extractPairingUri(intent: Intent?): String? {
@@ -187,6 +190,9 @@ class MainActivity : ComponentActivity() {
         intent.getStringExtra(FocusService.EXTRA_CELEBRATION)?.let {
             pendingCelebration = it
         }
+        intent.getLongExtra(TaskReminderReceiver.EXTRA_OPEN_TASK_ID, -1L)
+            .takeIf { it > 0L }
+            ?.let { pendingOpenTaskId = it }
         handlePairingIntent(intent, pomodoroViewModel())
     }
 
@@ -194,9 +200,13 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         com.focuscore.core.FocusCoreClient.init()
+        NotificationChannels.ensureCreated(this)
+        ReminderScheduler.rescheduleAll(this)
         val pomodoroViewModel = pomodoroViewModel()
         if (savedInstanceState == null) {
             pendingCelebration = intent.getStringExtra(FocusService.EXTRA_CELEBRATION)
+            pendingOpenTaskId = intent.getLongExtra(TaskReminderReceiver.EXTRA_OPEN_TASK_ID, -1L)
+                .takeIf { it > 0L }
             handlePairingIntent(intent, pomodoroViewModel)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -220,6 +230,8 @@ class MainActivity : ComponentActivity() {
                 onConsumeInitialCelebration = { pendingCelebration = null },
                 pendingPairingEvent = pendingPairingEvent,
                 onConsumePairingEvent = { pendingPairingEvent = null },
+                pendingOpenTaskId = pendingOpenTaskId,
+                onConsumeOpenTaskId = { pendingOpenTaskId = null },
             )
         }
     }
@@ -237,6 +249,8 @@ fun FocusCoreApp(
     onConsumeInitialCelebration: () -> Unit = {},
     pendingPairingEvent: PairingUiEvent? = null,
     onConsumePairingEvent: () -> Unit = {},
+    pendingOpenTaskId: Long? = null,
+    onConsumeOpenTaskId: () -> Unit = {},
 ) {
     val navController = rememberNavController()
     val todayViewModel: TodayViewModel = viewModel()
@@ -346,7 +360,7 @@ fun FocusCoreApp(
                 val target = tasks.firstOrNull { it.id == selectedTaskId && !it.done }
                     ?: TaskQueries.pomodoroCandidates(tasks).firstOrNull()
                 if (target != null) {
-                    val dur = if (selectedMode == "stopwatch") 0 else selectedDurationSec
+                    val dur = if (selectedMode == "stopwatch") 0 else (target.durationMin?.times(60) ?: selectedDurationSec)
                     pomodoroViewModel.start(target, dur, selectedMode)
                 } else {
                     pomodoroViewModel.startAdHoc(selectedDurationSec, selectedMode)
@@ -372,6 +386,17 @@ fun FocusCoreApp(
         if (initialCelebration != null) {
             pomodoroViewModel.showCelebration(initialCelebration)
             onConsumeInitialCelebration()
+        }
+    }
+
+    LaunchedEffect(pendingOpenTaskId, tasks) {
+        val openId = pendingOpenTaskId ?: return@LaunchedEffect
+        onConsumeOpenTaskId()
+        if (tasks.any { it.id == openId }) {
+            selectedTaskId = openId
+            navController.navigate("$ROUTE_TASK_DETAIL/$openId") {
+                launchSingleTop = true
+            }
         }
     }
 

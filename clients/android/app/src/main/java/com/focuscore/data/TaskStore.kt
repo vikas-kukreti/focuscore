@@ -2,11 +2,13 @@ package com.focuscore.data
 
 import android.content.Context
 import androidx.core.content.edit
+import com.focuscore.model.Recurrence
 import com.focuscore.model.Task
+import com.focuscore.model.TaskQueries
 import com.focuscore.model.TimeEntry
+import com.focuscore.reminder.ReminderScheduler
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
@@ -50,6 +52,7 @@ object TaskStore {
         val array = JSONArray()
         tasks.forEach { task ->
             val syncId = task.syncId.ifBlank { UUID.randomUUID().toString() }
+            val pomodoroSec = ((task.durationMin ?: (task.pomodoroTotalSeconds / 60)).coerceAtLeast(1)) * 60
             array.put(JSONObject().apply {
                 put("id", task.id)
                 put("sync_id", syncId)
@@ -67,11 +70,37 @@ object TaskStore {
                 } else {
                     put("scheduled_date", task.scheduledDate.time)
                 }
-                put("pomodoroTotalSeconds", task.pomodoroTotalSeconds)
-                put("repeat_rule", task.repeatRule)
+                if (task.scheduledTimeMin == null) {
+                    put("scheduled_time_min", JSONObject.NULL)
+                } else {
+                    put("scheduled_time_min", task.scheduledTimeMin)
+                }
+                if (task.durationMin == null) {
+                    put("duration_min", JSONObject.NULL)
+                } else {
+                    put("duration_min", task.durationMin)
+                }
+                put("pomodoroTotalSeconds", pomodoroSec)
+                put("reminder_enabled", task.reminderEnabled)
+                if (task.reminderTimeMin == null) {
+                    put("reminder_time_min", JSONObject.NULL)
+                } else {
+                    put("reminder_time_min", task.reminderTimeMin)
+                }
+                put("reminder_offset_min", task.reminderOffsetMin)
+                if (task.snoozedUntilMs == null) {
+                    put("snoozed_until_ms", JSONObject.NULL)
+                } else {
+                    put("snoozed_until_ms", task.snoozedUntilMs)
+                }
+                put("repeat_rule", Recurrence.normalizeRule(task.repeatRule))
+                put("repeat_interval", Recurrence.clampInterval(task.repeatInterval))
+                put("repeat_unit", Recurrence.normalizeUnit(task.repeatUnit))
+                put("repeat_weekdays", Recurrence.normalizeWeekdays(task.repeatWeekdays))
             })
         }
         prefs(context).edit { putString(KEY_TASKS, array.toString()) }
+        ReminderScheduler.rescheduleAll(context)
     }
 
     fun find(context: Context, taskId: Long): Task? =
@@ -83,27 +112,137 @@ object TaskStore {
     fun markDone(context: Context, taskId: Long) {
         val now = System.currentTimeMillis()
         save(context, load(context).map {
-            if (it.id == taskId) it.copy(done = true, updatedAt = now, isDirty = true) else it
-        })
-    }
-
-    /** Updates a task's scheduled local day (null moves it to Inbox) and marks it dirty for sync. */
-    fun reschedule(context: Context, taskId: Long, scheduledDate: Date?) {
-        val now = System.currentTimeMillis()
-        val normalized = scheduledDate?.let { com.focuscore.model.TaskQueries.startOfDay(it) }
-        save(context, load(context).map {
             if (it.id == taskId) {
-                it.copy(scheduledDate = normalized, updatedAt = now, isDirty = true)
+                it.copy(done = true, snoozedUntilMs = null, updatedAt = now, isDirty = true)
             } else {
                 it
             }
         })
     }
 
+    /** Updates a task's scheduled local day (null moves it to Inbox), clears snooze, and marks dirty. */
+    fun reschedule(context: Context, taskId: Long, scheduledDate: Date?) {
+        val now = System.currentTimeMillis()
+        val normalized = scheduledDate?.let { TaskQueries.startOfDay(it) }
+        save(context, load(context).map {
+            if (it.id == taskId) {
+                it.copy(
+                    scheduledDate = normalized,
+                    snoozedUntilMs = null,
+                    updatedAt = now,
+                    isDirty = true,
+                )
+            } else {
+                it
+            }
+        })
+    }
+
+    fun setSchedule(
+        context: Context,
+        taskId: Long,
+        scheduledDate: Date?,
+        scheduledTimeMin: Int?,
+        durationMin: Int?,
+    ) {
+        val now = System.currentTimeMillis()
+        val normalizedDate = scheduledDate?.let { TaskQueries.startOfDay(it) }
+        val clampedTime = scheduledTimeMin?.takeIf { it >= 0 }?.coerceIn(0, 1439)
+        val clampedDuration = durationMin?.takeIf { it > 0 }?.coerceIn(1, 1440)
+        save(context, load(context).map { task ->
+            if (task.id == taskId) {
+                val pomodoroSec = ((clampedDuration ?: (task.pomodoroTotalSeconds / 60)).coerceAtLeast(1)) * 60
+                task.copy(
+                    scheduledDate = normalizedDate,
+                    scheduledTimeMin = clampedTime,
+                    durationMin = clampedDuration,
+                    pomodoroTotalSeconds = pomodoroSec,
+                    snoozedUntilMs = null,
+                    updatedAt = now,
+                    isDirty = true,
+                )
+            } else {
+                task
+            }
+        })
+    }
+
+    fun setReminder(
+        context: Context,
+        taskId: Long,
+        enabled: Boolean,
+        reminderTimeMin: Int?,
+        reminderOffsetMin: Int,
+    ) {
+        val now = System.currentTimeMillis()
+        val clampedTime = reminderTimeMin?.takeIf { it >= 0 }?.coerceIn(0, 1439)
+        val clampedOffset = reminderOffsetMin.coerceIn(0, 10080)
+        save(context, load(context).map { task ->
+            if (task.id == taskId) {
+                task.copy(
+                    reminderEnabled = enabled,
+                    reminderTimeMin = clampedTime,
+                    reminderOffsetMin = clampedOffset,
+                    snoozedUntilMs = null,
+                    updatedAt = now,
+                    isDirty = true,
+                )
+            } else {
+                task
+            }
+        })
+    }
+
+    fun setRepeat(
+        context: Context,
+        taskId: Long,
+        rule: String,
+        interval: Int = 1,
+        unit: String = "day",
+        weekdays: String = "",
+    ) {
+        val now = System.currentTimeMillis()
+        val normalizedRule = Recurrence.normalizeRule(rule)
+        val clampedInterval = Recurrence.clampInterval(interval)
+        val normalizedUnit = Recurrence.normalizeUnit(unit)
+        val normalizedWeekdays = Recurrence.normalizeWeekdays(weekdays)
+        save(context, load(context).map { task ->
+            if (task.id == taskId) {
+                task.copy(
+                    repeatRule = normalizedRule,
+                    repeatInterval = clampedInterval,
+                    repeatUnit = normalizedUnit,
+                    repeatWeekdays = normalizedWeekdays,
+                    snoozedUntilMs = null,
+                    updatedAt = now,
+                    isDirty = true,
+                )
+            } else {
+                task
+            }
+        })
+    }
+
+    fun snooze(context: Context, taskId: Long, untilMs: Long?) {
+        val now = System.currentTimeMillis()
+        val effectiveUntil = untilMs?.takeIf { it > 0L }
+        save(context, load(context).map { task ->
+            if (task.id == taskId) {
+                task.copy(
+                    snoozedUntilMs = effectiveUntil,
+                    updatedAt = now,
+                    isDirty = true,
+                )
+            } else {
+                task
+            }
+        })
+    }
+
     /**
-     * Completes a task. Repeating tasks advance to their next occurrence and
-     * stay open; one-off tasks are marked done. `today` is the local
-     * YYYY-MM-DD so the rollover matches the rest of the app.
+     * Completes a task. Repeating tasks advance to their next occurrence (simple
+     * or custom) and stay open; one-off tasks are marked done. Clears snooze.
+     * `today` is the local YYYY-MM-DD so the rollover matches the rest of the app.
      */
     fun complete(context: Context, taskId: Long, today: String = todayString()) {
         val now = System.currentTimeMillis()
@@ -115,19 +254,20 @@ object TaskStore {
                     ?.let { dayString(it) }
                     ?.takeIf { it >= today }
                     ?: today
-                val next = nextRepeatDate(task.repeatRule, anchor)
+                val next = Recurrence.nextDateForTask(task, anchor)
                 if (next == null) {
-                    task.copy(done = true, updatedAt = now, isDirty = true)
+                    task.copy(done = true, snoozedUntilMs = null, updatedAt = now, isDirty = true)
                 } else {
                     task.copy(
                         done = false,
                         scheduledDate = parseDay(next),
+                        snoozedUntilMs = null,
                         updatedAt = now,
                         isDirty = true,
                     )
                 }
             } else {
-                task.copy(done = true, updatedAt = now, isDirty = true)
+                task.copy(done = true, snoozedUntilMs = null, updatedAt = now, isDirty = true)
             }
         })
     }
@@ -136,7 +276,7 @@ object TaskStore {
         val now = System.currentTimeMillis()
         val updated = loadAllIncludingDeleted(context).map { task ->
             if (task.id == taskId || task.parentId == taskId) {
-                task.copy(deletedAt = now, updatedAt = now, isDirty = true)
+                task.copy(deletedAt = now, snoozedUntilMs = null, updatedAt = now, isDirty = true)
             } else {
                 task
             }
@@ -244,25 +384,12 @@ object TaskStore {
                 .parse(day)
         }.getOrNull()
 
-    /** Mirrors `core/src/recurrence.rs`; Calendar.add clamps short months. */
-    fun nextRepeatDate(rule: String, fromDay: String): String? {
-        val cal = Calendar.getInstance()
-        cal.time = parseDay(fromDay) ?: return null
-        when (rule) {
-            "daily" -> cal.add(Calendar.DAY_OF_YEAR, 1)
-            "weekdays" -> {
-                do {
-                    cal.add(Calendar.DAY_OF_YEAR, 1)
-                } while (cal.get(Calendar.DAY_OF_WEEK) == Calendar.SATURDAY ||
-                    cal.get(Calendar.DAY_OF_WEEK) == Calendar.SUNDAY
-                )
-            }
-            "weekly" -> cal.add(Calendar.DAY_OF_YEAR, 7)
-            "monthly" -> cal.add(Calendar.MONTH, 1)
-            else -> return null
-        }
-        return dayString(cal.time)
-    }
+    /** Mirrors `core/src/recurrence.rs`. */
+    fun nextRepeatDate(rule: String, fromDay: String): String? =
+        Recurrence.nextDate(rule, fromDay)
+
+    fun nextRepeatDate(task: Task, fromDay: String): String? =
+        Recurrence.nextDateForTask(task, fromDay)
 
     private fun parseTasks(json: String): List<Task> {
         val array = JSONArray(json)
@@ -270,6 +397,22 @@ object TaskStore {
         for (index in 0 until array.length()) {
             val obj = array.getJSONObject(index)
             val createdAt = obj.optLong("createdAt", System.currentTimeMillis())
+            val rawPomodoroSec = obj.optInt("pomodoroTotalSeconds", 25 * 60)
+            val durationMin = if (obj.has("duration_min")) {
+                if (obj.isNull("duration_min")) null
+                else obj.optInt("duration_min").takeIf { it > 0 }?.coerceIn(1, 1440)
+            } else if (obj.has("pomodoroTotalSeconds") && rawPomodoroSec > 0) {
+                (rawPomodoroSec / 60).takeIf { it > 0 }?.coerceIn(1, 1440)
+            } else {
+                null
+            }
+            val effectivePomodoroSec = durationMin?.times(60) ?: rawPomodoroSec
+            val reminderEnabled = if (obj.has("reminder_enabled") && !obj.isNull("reminder_enabled")) {
+                val raw = obj.opt("reminder_enabled")
+                if (raw is Number) raw.toInt() != 0 else obj.optBoolean("reminder_enabled", true)
+            } else {
+                true
+            }
             result.add(
                 Task(
                     id = obj.optLong("id"),
@@ -279,8 +422,20 @@ object TaskStore {
                     createdAt = createdAt,
                     scheduledDate = if (obj.isNull("scheduled_date")) null
                         else Date(obj.optLong("scheduled_date")),
-                    pomodoroTotalSeconds = obj.optInt("pomodoroTotalSeconds", 25 * 60),
-                    repeatRule = obj.optString("repeat_rule", "none"),
+                    scheduledTimeMin = if (!obj.has("scheduled_time_min") || obj.isNull("scheduled_time_min")) null
+                        else obj.optInt("scheduled_time_min").takeIf { it in 0..1439 },
+                    durationMin = durationMin,
+                    pomodoroTotalSeconds = effectivePomodoroSec,
+                    reminderEnabled = reminderEnabled,
+                    reminderTimeMin = if (!obj.has("reminder_time_min") || obj.isNull("reminder_time_min")) null
+                        else obj.optInt("reminder_time_min").takeIf { it in 0..1439 },
+                    reminderOffsetMin = obj.optInt("reminder_offset_min", 0).coerceIn(0, 10080),
+                    snoozedUntilMs = if (!obj.has("snoozed_until_ms") || obj.isNull("snoozed_until_ms")) null
+                        else obj.optLong("snoozed_until_ms").takeIf { it > 0L },
+                    repeatRule = Recurrence.normalizeRule(obj.optString("repeat_rule", "none")),
+                    repeatInterval = Recurrence.clampInterval(obj.optInt("repeat_interval", 1)),
+                    repeatUnit = Recurrence.normalizeUnit(obj.optString("repeat_unit", "day")),
+                    repeatWeekdays = Recurrence.normalizeWeekdays(obj.optString("repeat_weekdays", "")),
                     syncId = obj.optString("sync_id", "").ifBlank { UUID.randomUUID().toString() },
                     parentId = if (obj.isNull("parent_id")) null else obj.optLong("parent_id"),
                     sortOrder = obj.optInt("sort_order", 0),

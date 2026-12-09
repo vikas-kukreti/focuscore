@@ -291,7 +291,11 @@ private fun TaskQueueScreen(
                                 },
                                 onStartFocus = {
                                     onSelectTask(task.id)
-                                    val dur = if (selectedMode == "stopwatch") 0 else task.pomodoroTotalSeconds
+                                    val dur = if (selectedMode == "stopwatch") {
+                                        0
+                                    } else {
+                                        task.durationMin?.times(60) ?: task.pomodoroTotalSeconds
+                                    }
                                     pomodoro.start(task, dur, selectedMode)
                                 },
                                 onSchedule = { schedulingTask = task },
@@ -361,12 +365,20 @@ private fun TaskQueueScreen(
         TaskComposerSheet(
             initialDate = if (isTodayScreen) Date() else null,
             onDismiss = { showComposer = false },
-            onSave = { title, notes, date, repeat ->
+            onSave = { title, notes, date, timeMin, durationMin, remEnabled, remTimeMin, remOffsetMin, repeat, interval, unit, weekdays ->
                 val added = viewModel.addTask(
                     title = title,
                     notes = notes,
                     repeatRule = repeat,
+                    repeatInterval = interval,
+                    repeatUnit = unit,
+                    repeatWeekdays = weekdays,
                     scheduledDate = date,
+                    scheduledTimeMin = timeMin,
+                    durationMin = durationMin,
+                    reminderEnabled = remEnabled,
+                    reminderTimeMin = remTimeMin,
+                    reminderOffsetMin = remOffsetMin,
                 )
                 if (added != null) {
                     onSelectTask(added.id)
@@ -395,10 +407,13 @@ private fun TaskQueueScreen(
         RepeatPickerSheet(
             selectedRule = target.repeatRule,
             anchorDate = target.scheduledDate ?: Date(),
+            repeatInterval = target.repeatInterval,
+            repeatUnit = target.repeatUnit,
+            repeatWeekdays = target.repeatWeekdays,
             onDismiss = { repeatingTask = null },
-            onSelectRule = { picked ->
-                viewModel.setRepeatRule(target.id, picked)
-                onShowToast("Repeat: ${RepeatRules.label(picked)}")
+            onSelectRepeat = { rule, interval, unit, weekdays ->
+                viewModel.setRepeat(target.id, rule, interval, unit, weekdays)
+                onShowToast("Repeat: ${RepeatRules.summary(rule, interval, unit, weekdays)}")
                 repeatingTask = null
             },
         )
@@ -513,7 +528,8 @@ fun CompletedScreen(
                             navController.navigate("$ROUTE_TASK_DETAIL/${task.id}")
                         },
                         onStartFocus = {
-                            pomodoro.start(task, task.pomodoroTotalSeconds, "pomodoro")
+                            val dur = task.durationMin?.times(60) ?: task.pomodoroTotalSeconds
+                            pomodoro.start(task, dur, "pomodoro")
                         },
                         onSchedule = { schedulingTask = task },
                         onDelete = {

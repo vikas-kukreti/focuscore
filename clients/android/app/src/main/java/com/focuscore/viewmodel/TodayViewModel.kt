@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.AndroidViewModel
 import com.focuscore.core.FocusCoreClient
 import com.focuscore.data.TaskStore
+import com.focuscore.model.Recurrence
 import com.focuscore.model.RepeatRules
 import com.focuscore.model.Task
 import com.focuscore.model.TaskQueries
@@ -72,18 +73,43 @@ class TodayViewModel(application: Application) : AndroidViewModel(application) {
         title: String,
         notes: String = "",
         repeatRule: String = RepeatRules.NONE,
+        repeatInterval: Int = 1,
+        repeatUnit: String = "day",
+        repeatWeekdays: String = "",
         scheduledDate: Date? = Date(),
+        scheduledTimeMin: Int? = null,
+        durationMin: Int? = null,
+        reminderEnabled: Boolean = true,
+        reminderTimeMin: Int? = null,
+        reminderOffsetMin: Int = 0,
     ): Task? {
         val trimmed = title.trim()
         if (trimmed.isEmpty()) return null
         val now = System.currentTimeMillis()
         val normalizedDate = scheduledDate?.let { TaskQueries.startOfDay(it) }
+        val clampedTime = scheduledTimeMin?.takeIf { it >= 0 }?.coerceIn(0, 1439)
+        val clampedDuration = durationMin?.takeIf { it > 0 }?.coerceIn(1, 1440)
+        val pomodoroSec = (clampedDuration ?: 25) * 60
+        val clampedRemTime = if (normalizedDate != null) {
+            reminderTimeMin?.takeIf { it >= 0 }?.coerceIn(0, 1439)
+        } else {
+            null
+        }
         val task = Task(
             id = nextId(),
             title = trimmed,
             notes = notes.trim(),
             scheduledDate = normalizedDate,
-            repeatRule = repeatRule,
+            scheduledTimeMin = clampedTime,
+            durationMin = clampedDuration,
+            pomodoroTotalSeconds = pomodoroSec,
+            reminderEnabled = if (clampedRemTime != null) reminderEnabled else false,
+            reminderTimeMin = clampedRemTime,
+            reminderOffsetMin = reminderOffsetMin.coerceIn(0, 10080),
+            repeatRule = Recurrence.normalizeRule(repeatRule),
+            repeatInterval = Recurrence.clampInterval(repeatInterval),
+            repeatUnit = Recurrence.normalizeUnit(repeatUnit),
+            repeatWeekdays = Recurrence.normalizeWeekdays(repeatWeekdays),
             syncId = UUID.randomUUID().toString(),
             createdAt = now,
             updatedAt = now,
@@ -159,16 +185,48 @@ class TodayViewModel(application: Application) : AndroidViewModel(application) {
         WidgetUpdater.refresh(getApplication())
     }
 
+    fun setSchedule(
+        taskId: Long,
+        scheduledDate: Date?,
+        scheduledTimeMin: Int?,
+        durationMin: Int?,
+    ) {
+        TaskStore.setSchedule(getApplication(), taskId, scheduledDate, scheduledTimeMin, durationMin)
+        _tasks.value = TaskStore.load(getApplication())
+        WidgetUpdater.refresh(getApplication())
+    }
+
+    fun setReminder(
+        taskId: Long,
+        enabled: Boolean,
+        reminderTimeMin: Int?,
+        reminderOffsetMin: Int,
+    ) {
+        TaskStore.setReminder(getApplication(), taskId, enabled, reminderTimeMin, reminderOffsetMin)
+        _tasks.value = TaskStore.load(getApplication())
+        WidgetUpdater.refresh(getApplication())
+    }
+
+    fun setRepeat(
+        taskId: Long,
+        rule: String,
+        interval: Int = 1,
+        unit: String = "day",
+        weekdays: String = "",
+    ) {
+        TaskStore.setRepeat(getApplication(), taskId, rule, interval, unit, weekdays)
+        _tasks.value = TaskStore.load(getApplication())
+        WidgetUpdater.refresh(getApplication())
+    }
+
     fun setRepeatRule(taskId: Long, repeatRule: String) {
-        val now = System.currentTimeMillis()
-        _tasks.value = _tasks.value.map {
-            if (it.id == taskId) {
-                it.copy(repeatRule = repeatRule, updatedAt = now, isDirty = true)
-            } else {
-                it
-            }
-        }
-        save()
+        setRepeat(taskId, repeatRule)
+    }
+
+    fun snoozeTask(taskId: Long, untilMs: Long?) {
+        TaskStore.snooze(getApplication(), taskId, untilMs)
+        _tasks.value = TaskStore.load(getApplication())
+        WidgetUpdater.refresh(getApplication())
     }
 
     fun updateTask(
@@ -177,15 +235,28 @@ class TodayViewModel(application: Application) : AndroidViewModel(application) {
         notes: String,
         repeatRule: String,
         pomodoroTotalSeconds: Int? = null,
+        durationMin: Int? = null,
+        clearDuration: Boolean = false,
     ) {
         val now = System.currentTimeMillis()
         _tasks.value = _tasks.value.map {
             if (it.id == taskId) {
+                val nextDurationMin = when {
+                    clearDuration -> null
+                    durationMin != null -> durationMin.coerceIn(1, 1440)
+                    else -> it.durationMin
+                }
+                val nextPomoSec = when {
+                    nextDurationMin != null -> nextDurationMin * 60
+                    pomodoroTotalSeconds != null -> pomodoroTotalSeconds
+                    else -> it.pomodoroTotalSeconds
+                }
                 it.copy(
                     title = title.trim().ifBlank { it.title },
                     notes = notes,
-                    repeatRule = repeatRule,
-                    pomodoroTotalSeconds = pomodoroTotalSeconds ?: it.pomodoroTotalSeconds,
+                    repeatRule = Recurrence.normalizeRule(repeatRule),
+                    durationMin = nextDurationMin,
+                    pomodoroTotalSeconds = nextPomoSec,
                     updatedAt = now,
                     isDirty = true,
                 )

@@ -138,7 +138,11 @@ fun PomodoroScreen(
     val startFocus = {
         val target = selectedTask
         if (target != null) {
-            val dur = if (selectedMode == "stopwatch") 0 else selectedDurationSec
+            val dur = if (selectedMode == "stopwatch") {
+                0
+            } else {
+                target.durationMin?.times(60) ?: selectedDurationSec
+            }
             pomodoro.start(target, dur, selectedMode)
         } else {
             pomodoro.startAdHoc(selectedDurationSec, selectedMode)
@@ -591,12 +595,20 @@ fun PomodoroScreen(
         TaskComposerSheet(
             initialDate = Date(),
             onDismiss = { showTaskComposer = false },
-            onSave = { title, notes, date, repeat ->
+            onSave = { title, notes, date, timeMin, durationMin, remEnabled, remTimeMin, remOffsetMin, repeat, interval, unit, weekdays ->
                 val added = viewModel.addTask(
                     title = title,
                     notes = notes,
                     repeatRule = repeat,
+                    repeatInterval = interval,
+                    repeatUnit = unit,
+                    repeatWeekdays = weekdays,
                     scheduledDate = date,
+                    scheduledTimeMin = timeMin,
+                    durationMin = durationMin,
+                    reminderEnabled = remEnabled,
+                    reminderTimeMin = remTimeMin,
+                    reminderOffsetMin = remOffsetMin,
                 )
                 if (added != null) {
                     onSelectTask(added.id)

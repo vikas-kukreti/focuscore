@@ -181,13 +181,11 @@ class TaskQueriesTest {
     }
 
     @Test
-    fun repeatSheetOptionsAreRestrictedToSupportedRulesWithFormattedHints() {
+    fun repeatSheetOptionsIncludeYearlyAndCustomWithFormattedHints() {
         assertEquals(
-            listOf("none", "daily", "weekly", "monthly", "weekdays"),
+            listOf("none", "daily", "weekly", "monthly", "yearly", "weekdays", "custom"),
             RepeatRules.sheetOptions,
         )
-        assertFalse(RepeatRules.sheetOptions.contains("yearly"))
-        assertFalse(RepeatRules.sheetOptions.contains("custom"))
 
         val usCal = Calendar.getInstance(Locale.US)
         val wedDec9 = calAt(2026, Calendar.DECEMBER, 9)
@@ -195,12 +193,16 @@ class TaskQueriesTest {
         assertEquals("Daily", RepeatRules.sheetTitle("daily"))
         assertEquals("Weekly", RepeatRules.sheetTitle("weekly"))
         assertEquals("Monthly", RepeatRules.sheetTitle("monthly"))
+        assertEquals("Yearly", RepeatRules.sheetTitle("yearly"))
         assertEquals("Every Weekday", RepeatRules.sheetTitle("weekdays"))
+        assertEquals("Custom", RepeatRules.sheetTitle("custom"))
 
         assertNull(RepeatRules.sheetSubtitle("none", wedDec9, usCal, Locale.US))
         assertNull(RepeatRules.sheetSubtitle("daily", wedDec9, usCal, Locale.US))
         assertEquals("(Wed)", RepeatRules.sheetSubtitle("weekly", wedDec9, usCal, Locale.US))
         assertEquals("(Day 9)", RepeatRules.sheetSubtitle("monthly", wedDec9, usCal, Locale.US))
+        assertEquals("(Dec 9)", RepeatRules.sheetSubtitle("yearly", wedDec9, usCal, Locale.US))
         assertEquals("(Mon - Fri)", RepeatRules.sheetSubtitle("weekdays", wedDec9, usCal, Locale.US))
+        assertNull(RepeatRules.sheetSubtitle("custom", wedDec9, usCal, Locale.US))
     }
 }

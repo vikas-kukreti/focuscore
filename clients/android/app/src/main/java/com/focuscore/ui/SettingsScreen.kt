@@ -3,8 +3,10 @@ package com.focuscore.ui
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings as AndroidSettings
+import com.focuscore.reminder.ReminderScheduler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -84,6 +86,9 @@ fun SettingsScreen(
     var notificationsEnabled by remember {
         mutableStateOf(areAppNotificationsEnabled(context))
     }
+    var exactAlarmsAllowed by remember {
+        mutableStateOf(ReminderScheduler.canScheduleExact(context))
+    }
 
     val appVersion = remember(context) {
         runCatching {
@@ -96,6 +101,7 @@ fun SettingsScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 notificationsEnabled = areAppNotificationsEnabled(context)
+                exactAlarmsAllowed = ReminderScheduler.canScheduleExact(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -301,6 +307,25 @@ fun SettingsScreen(
                                 runCatching { context.startActivity(intent) }
                             },
                         )
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            HorizontalDivider(
+                                thickness = 0.5.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant,
+                                modifier = Modifier.padding(start = 56.dp),
+                            )
+                            SettingsActionRow(
+                                icon = FocusIcons.Bell,
+                                title = "Exact reminders",
+                                value = if (exactAlarmsAllowed) "Allowed" else "Inexact fallback",
+                                onClick = {
+                                    val intent = Intent(
+                                        AndroidSettings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                                        Uri.parse("package:${context.packageName}"),
+                                    )
+                                    runCatching { context.startActivity(intent) }
+                                },
+                            )
+                        }
                         HorizontalDivider(
                             thickness = 0.5.dp,
                             color = MaterialTheme.colorScheme.outlineVariant,

@@ -48,4 +48,27 @@ class WidgetActionTest {
         assertEquals("Widget task", state.taskTitle)
         assertEquals(25 * 60, state.remainingSeconds)
     }
+
+    @Test
+    fun playActionUsesDurationMinWhenSet() {
+        TaskStore.save(
+            context,
+            listOf(
+                Task(id = 23L, title = "Long deep work", durationMin = 45),
+            )
+        )
+
+        runBlocking {
+            StartFocusAction().onAction(
+                context,
+                AppWidgetId(1),
+                actionParametersOf(WidgetKeys.TaskId to 23L),
+            )
+        }
+
+        val state = TimerStore.current(context)
+        assertTrue(state.isRunning)
+        assertEquals(23L, state.taskId)
+        assertEquals(45 * 60L, state.totalSeconds)
+    }
 }

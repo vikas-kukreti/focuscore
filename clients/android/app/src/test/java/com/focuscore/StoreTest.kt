@@ -293,4 +293,170 @@ class StoreTest {
         assertEquals("2026-12-12", TaskStore.dayStringPublic(reloaded.scheduledDate!!))
         assertTrue(reloaded.isDirty)
     }
+
+    @Test
+    fun scheduleReminderRepeatAndSnoozePersistAndClearSnoozeOnMutation() {
+        val baseDate = TaskStore.parseDayPublic("2026-12-07")!!
+        TaskStore.saveRawTasks(
+            context,
+            listOf(
+                Task(id = 101L, title = "Plan sprint", syncId = "sync-101", scheduledDate = baseDate, isDirty = false)
+            ),
+        )
+
+        TaskStore.setSchedule(context, 101L, baseDate, scheduledTimeMin = 9 * 60 + 30, durationMin = 45)
+        var t = TaskStore.find(context, 101L)!!
+        assertEquals(570, t.scheduledTimeMin)
+        assertEquals(45, t.durationMin)
+        assertEquals(45 * 60, t.pomodoroTotalSeconds)
+        assertTrue(t.isDirty)
+
+        TaskStore.snooze(context, 101L, 9_999_999L)
+        assertEquals(9_999_999L, TaskStore.find(context, 101L)!!.snoozedUntilMs)
+
+        // Changing reminder clears snooze.
+        TaskStore.setReminder(context, 101L, enabled = true, reminderTimeMin = 540, reminderOffsetMin = 1440)
+        t = TaskStore.find(context, 101L)!!
+        assertTrue(t.reminderEnabled)
+        assertEquals(540, t.reminderTimeMin)
+        assertEquals(1440, t.reminderOffsetMin)
+        assertNull(t.snoozedUntilMs)
+
+        // Snooze again, then custom repeat clears snooze and normalizes weekdays.
+        TaskStore.snooze(context, 101L, 8_888_888L)
+        TaskStore.setRepeat(context, 101L, rule = "custom", interval = 2, unit = "week", weekdays = "5, 1, 3, 9, 1")
+        t = TaskStore.find(context, 101L)!!
+        assertEquals("custom", t.repeatRule)
+        assertEquals(2, t.repeatInterval)
+        assertEquals("week", t.repeatUnit)
+        assertEquals("1,3,5", t.repeatWeekdays)
+        assertNull(t.snoozedUntilMs)
+
+        // Snooze again, then completing custom repeating task advances to Wed 2026-12-09 and clears snooze.
+        TaskStore.snooze(context, 101L, 7_777_777L)
+        TaskStore.complete(context, 101L, today = "2026-12-07")
+        t = TaskStore.find(context, 101L)!!
+        assertFalse(t.done)
+        assertEquals("2026-12-09", TaskStore.dayStringPublic(t.scheduledDate!!))
+        assertNull(t.snoozedUntilMs)
+
+        // Snooze again, then soft delete clears snooze.
+        TaskStore.snooze(context, 101L, 6_666_666L)
+        TaskStore.softDelete(context, 101L)
+        val deleted = TaskStore.loadAllIncludingDeleted(context).first { it.id == 101L }
+        assertTrue(deleted.deletedAt != null)
+        assertNull(deleted.snoozedUntilMs)
+    }
+
+    @Test
+    fun legacyTaskJsonMigratesDurationMinWithoutMutatingExplicitNull() {
+        val legacyArray = JSONArray().apply {
+            put(JSONObject().apply {
+                put("id", 201L)
+                put("sync_id", "legacy-201")
+                put("title", "Legacy 45m task")
+                put("notes", "")
+                put("done", false)
+                put("createdAt", 1000L)
+                put("updated_at", 1000L)
+                put("scheduled_date", JSONObject.NULL)
+                put("pomodoroTotalSeconds", 45 * 60)
+                put("repeat_rule", "none")
+            })
+        }
+        TaskStore.prefs(context).edit { putString("tasks_json", legacyArray.toString()) }
+
+        val migrated = TaskStore.find(context, 201L)!!
+        assertEquals(45, migrated.durationMin)
+        assertEquals(45 * 60, migrated.pomodoroTotalSeconds)
+
+        // Explicit null duration_min must remain null across save/load.
+        TaskStore.saveRawTasks(
+            context,
+            listOf(Task(id = 202L, title = "No planned duration", durationMin = null, pomodoroTotalSeconds = 25 * 60)),
+        )
+        val reloaded = TaskStore.find(context, 202L)!!
+        assertNull(reloaded.durationMin)
+        assertEquals(25 * 60, reloaded.pomodoroTotalSeconds)
+    }
+
+    @Test
+    fun syncRowMappingRoundTripsNewFieldsAndDefaultsOldServerPayloads() {
+        TaskStore.saveRawTasks(context, emptyList())
+        val task = Task(
+            id = 301L,
+            syncId = "sync-301",
+            title = "Full task",
+            scheduledDate = TaskStore.parseDayPublic("2026-12-10"),
+            scheduledTimeMin = 14 * 60 + 15,
+            durationMin = 50,
+            reminderEnabled = true,
+            reminderTimeMin = 9 * 60,
+            reminderOffsetMin = 1440,
+            snoozedUntilMs = 1_800_000_000_000L,
+            repeatRule = "custom",
+            repeatInterval = 3,
+            repeatUnit = "week",
+            repeatWeekdays = "1,4",
+        )
+        val row = RemoteTimerSync.taskToRow(task, emptyMap())
+        assertEquals(855, row.getInt("scheduled_time_min"))
+        assertEquals(50, row.getInt("duration_min"))
+        assertEquals(1, row.getInt("reminder_enabled"))
+        assertEquals(540, row.getInt("reminder_time_min"))
+        assertEquals(1440, row.getInt("reminder_offset_min"))
+        assertEquals(1_800_000_000_000L, row.getLong("snoozed_until_ms"))
+        assertEquals("custom", row.getString("repeat_rule"))
+        assertEquals(3, row.getInt("repeat_interval"))
+        assertEquals("week", row.getString("repeat_unit"))
+        assertEquals("1,4", row.getString("repeat_weekdays"))
+
+        // Old server payload without new columns defaults safely.
+        val now = System.currentTimeMillis()
+        val oldServerResp = JSONObject().apply {
+            put("tasks", JSONArray().apply {
+                put(JSONObject().apply {
+                    put("id", "old-server-task")
+                    put("parent_id", JSONObject.NULL)
+                    put("title", "Legacy server row")
+                    put("notes", "")
+                    put("status", "todo")
+                    put("scheduled_date", "2026-12-11")
+                    put("sort_order", 0)
+                    put("repeat_rule", "weekly")
+                    put("created_at", now)
+                    put("updated_at", now)
+                    put("deleted_at", JSONObject.NULL)
+                })
+                put(row.apply { put("updated_at", now) })
+            })
+            put("time_entries", JSONArray())
+        }
+
+        RemoteTimerSync.mergeSyncResponse(context, oldServerResp, emptySet(), emptySet())
+
+        val legacyMerged = TaskStore.findBySyncId(context, "old-server-task")!!
+        assertNull(legacyMerged.scheduledTimeMin)
+        assertNull(legacyMerged.durationMin)
+        assertTrue(legacyMerged.reminderEnabled)
+        assertNull(legacyMerged.reminderTimeMin)
+        assertEquals(0, legacyMerged.reminderOffsetMin)
+        assertNull(legacyMerged.snoozedUntilMs)
+        assertEquals("weekly", legacyMerged.repeatRule)
+        assertEquals(1, legacyMerged.repeatInterval)
+        assertEquals("day", legacyMerged.repeatUnit)
+        assertEquals("", legacyMerged.repeatWeekdays)
+
+        val fullMerged = TaskStore.findBySyncId(context, "sync-301")!!
+        assertEquals(855, fullMerged.scheduledTimeMin)
+        assertEquals(50, fullMerged.durationMin)
+        assertEquals(50 * 60, fullMerged.pomodoroTotalSeconds)
+        assertEquals(540, fullMerged.reminderTimeMin)
+        assertEquals(1440, fullMerged.reminderOffsetMin)
+        assertEquals(1_800_000_000_000L, fullMerged.snoozedUntilMs)
+        assertEquals("custom", fullMerged.repeatRule)
+        assertEquals(3, fullMerged.repeatInterval)
+        assertEquals("week", fullMerged.repeatUnit)
+        assertEquals("1,4", fullMerged.repeatWeekdays)
+    }
 }

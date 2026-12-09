@@ -116,7 +116,7 @@ object TimerStore {
     fun start(
         context: Context,
         task: Task,
-        totalSeconds: Int = task.pomodoroTotalSeconds,
+        totalSeconds: Int = task.durationMin?.times(60) ?: task.pomodoroTotalSeconds,
         mode: String = "pomodoro",
     ) {
         val now = System.currentTimeMillis()

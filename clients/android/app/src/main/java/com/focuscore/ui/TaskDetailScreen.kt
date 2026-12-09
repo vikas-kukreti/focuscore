@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -70,7 +72,7 @@ import com.focuscore.viewmodel.PomodoroViewModel
 import com.focuscore.viewmodel.TodayViewModel
 import java.util.Date
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun TaskDetailScreen(
     taskId: Long,
@@ -102,11 +104,15 @@ fun TaskDetailScreen(
 
     var title by remember(task.id) { mutableStateOf(task.title) }
     var notes by remember(task.id) { mutableStateOf(task.notes) }
-    var totalSeconds by remember(task.id) { mutableIntStateOf(task.pomodoroTotalSeconds) }
-    var repeatRule by remember(task.id, task.repeatRule) { mutableStateOf(task.repeatRule) }
+    var totalSeconds by remember(task.id, task.durationMin, task.pomodoroTotalSeconds) {
+        mutableIntStateOf(task.durationMin?.times(60) ?: task.pomodoroTotalSeconds)
+    }
     var newSubtaskTitle by remember { mutableStateOf("") }
     var confirmDelete by remember { mutableStateOf(false) }
     var showDateSheet by remember { mutableStateOf(false) }
+    var showTimeSheet by remember { mutableStateOf(false) }
+    var showDurationSheet by remember { mutableStateOf(false) }
+    var showReminderSheet by remember { mutableStateOf(false) }
     var showRepeatSheet by remember { mutableStateOf(false) }
 
     val active = uiState.taskId == task.id
@@ -134,9 +140,7 @@ fun TaskDetailScreen(
 
     val hasUnsavedTextEdits =
         title.trim().ifBlank { task.title } != task.title ||
-            notes != task.notes ||
-            repeatRule != task.repeatRule ||
-            totalSeconds != task.pomodoroTotalSeconds
+            notes != task.notes
 
     val saveDetails = {
         if (hasUnsavedTextEdits) {
@@ -144,13 +148,19 @@ fun TaskDetailScreen(
                 taskId = task.id,
                 title = title,
                 notes = notes,
-                repeatRule = repeatRule,
-                pomodoroTotalSeconds = totalSeconds,
+                repeatRule = task.repeatRule,
             )
         }
     }
 
-    BackHandler(enabled = !showDateSheet && !showRepeatSheet && !confirmDelete) {
+    BackHandler(
+        enabled = !showDateSheet &&
+            !showTimeSheet &&
+            !showDurationSheet &&
+            !showReminderSheet &&
+            !showRepeatSheet &&
+            !confirmDelete
+    ) {
         saveDetails()
         navController.popBackStack()
     }
@@ -274,77 +284,55 @@ fun TaskDetailScreen(
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        // Metadata row: Schedule & Repeat chips
-                        Row(
+                        // Metadata pills: Date, Time, Duration, Reminder, Repeat
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Surface(
+                            DetailMetadataPill(
+                                icon = Icons.Filled.DateRange,
+                                label = scheduleBadge,
+                                active = task.scheduledDate != null,
+                                isOverdue = TaskQueries.isOverdue(task) && !task.done,
+                                contentDescription = "Date",
                                 onClick = { showDateSheet = true },
-                                shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                modifier = Modifier.heightIn(min = 36.dp),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.DateRange,
-                                        contentDescription = "Schedule",
-                                        tint = if (task.scheduledDate != null) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                        modifier = Modifier.size(14.dp),
-                                    )
-                                    Text(
-                                        text = scheduleBadge,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = if (task.scheduledDate != null) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                    )
-                                }
-                            }
-
-                            Surface(
+                            )
+                            DetailMetadataPill(
+                                icon = FocusIcons.Clock,
+                                label = task.scheduledTimeMin?.let { formatTimeMin(it) } ?: "Time",
+                                active = task.scheduledTimeMin != null,
+                                contentDescription = "Time",
+                                onClick = { showTimeSheet = true },
+                            )
+                            DetailMetadataPill(
+                                icon = FocusIcons.Timer,
+                                label = task.durationMin?.let { "${it}m" } ?: "Duration",
+                                active = task.durationMin != null,
+                                contentDescription = "Duration",
+                                onClick = { showDurationSheet = true },
+                            )
+                            val hasReminder = task.scheduledDate != null &&
+                                task.reminderEnabled &&
+                                task.reminderTimeMin != null
+                            DetailMetadataPill(
+                                icon = FocusIcons.Bell,
+                                label = if (hasReminder) {
+                                    reminderSummaryLabel(true, task.reminderTimeMin, task.reminderOffsetMin)
+                                } else {
+                                    "Reminder"
+                                },
+                                active = hasReminder,
+                                contentDescription = "Reminder",
+                                onClick = { showReminderSheet = true },
+                            )
+                            DetailMetadataPill(
+                                icon = FocusIcons.Repeat,
+                                label = RepeatRules.summary(task),
+                                active = task.repeatRule != RepeatRules.NONE,
+                                contentDescription = "Repeat",
                                 onClick = { showRepeatSheet = true },
-                                shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                modifier = Modifier.heightIn(min = 36.dp),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = FocusIcons.Repeat,
-                                        contentDescription = "Repeat",
-                                        tint = if (repeatRule != RepeatRules.NONE) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                        modifier = Modifier.size(14.dp),
-                                    )
-                                    Text(
-                                        text = RepeatRules.label(repeatRule),
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = if (repeatRule != RepeatRules.NONE) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                    )
-                                }
-                            }
+                            )
                         }
 
                         HorizontalDivider(
@@ -471,8 +459,9 @@ fun TaskDetailScreen(
                                             taskId = task.id,
                                             title = title,
                                             notes = notes,
-                                            repeatRule = repeatRule,
+                                            repeatRule = task.repeatRule,
                                             pomodoroTotalSeconds = seconds,
+                                            durationMin = seconds / 60,
                                         )
                                         if (active && !running) pomodoro.reset()
                                     },
@@ -720,15 +709,80 @@ fun TaskDetailScreen(
         )
     }
 
+    if (showTimeSheet) {
+        TimePickerSheet(
+            initialTimeMin = task.scheduledTimeMin,
+            onDismiss = { showTimeSheet = false },
+            onSelectTime = { picked ->
+                viewModel.setSchedule(
+                    taskId = task.id,
+                    scheduledDate = task.scheduledDate,
+                    scheduledTimeMin = picked,
+                    durationMin = task.durationMin,
+                )
+                onShowToast(
+                    if (picked == null) "Start time cleared"
+                    else "Time set to ${formatTimeMin(picked)}"
+                )
+                showTimeSheet = false
+            },
+        )
+    }
+
+    if (showDurationSheet) {
+        DurationPickerSheet(
+            initialDurationMin = task.durationMin,
+            onDismiss = { showDurationSheet = false },
+            onSelectDuration = { picked ->
+                viewModel.setSchedule(
+                    taskId = task.id,
+                    scheduledDate = task.scheduledDate,
+                    scheduledTimeMin = task.scheduledTimeMin,
+                    durationMin = picked,
+                )
+                if (active && !running) pomodoro.reset()
+                onShowToast(
+                    if (picked == null) "Duration cleared"
+                    else "Duration set to ${picked}m"
+                )
+                showDurationSheet = false
+            },
+        )
+    }
+
+    if (showReminderSheet) {
+        ReminderPickerSheet(
+            hasScheduledDate = task.scheduledDate != null,
+            initialEnabled = task.reminderEnabled,
+            initialTimeMin = task.reminderTimeMin,
+            initialOffsetMin = task.reminderOffsetMin,
+            onDismiss = { showReminderSheet = false },
+            onAddDate = {
+                showReminderSheet = false
+                showDateSheet = true
+            },
+            onSave = { enabled, timeMin, offsetMin ->
+                viewModel.setReminder(task.id, enabled, timeMin, offsetMin)
+                onShowToast(
+                    if (!enabled || timeMin == null) "Reminder cleared"
+                    else "Reminder: ${reminderSummaryLabel(true, timeMin, offsetMin)}"
+                )
+                showReminderSheet = false
+            },
+        )
+    }
+
     if (showRepeatSheet) {
         RepeatPickerSheet(
-            selectedRule = repeatRule,
+            selectedRule = task.repeatRule,
             anchorDate = task.scheduledDate ?: Date(),
+            repeatInterval = task.repeatInterval,
+            repeatUnit = task.repeatUnit,
+            repeatWeekdays = task.repeatWeekdays,
             onDismiss = { showRepeatSheet = false },
-            onSelectRule = { picked ->
-                repeatRule = picked
-                viewModel.setRepeatRule(task.id, picked)
-                onShowToast("Repeat: ${RepeatRules.label(picked)}")
+            onSelectRepeat = { rule, interval, unit, weekdays ->
+                viewModel.setRepeat(task.id, rule, interval, unit, weekdays)
+                onShowToast("Repeat: ${RepeatRules.summary(rule, interval, unit, weekdays)}")
                 showRepeatSheet = false
             },
         )
@@ -751,5 +805,47 @@ fun TaskDetailScreen(
                 TextButton(onClick = { confirmDelete = false }) { Text("Cancel") }
             },
         )
+    }
+}
+
+@Composable
+private fun DetailMetadataPill(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    active: Boolean,
+    isOverdue: Boolean = false,
+    contentDescription: String,
+    onClick: () -> Unit,
+) {
+    val tint = when {
+        isOverdue -> FocusColors.errorAccent()
+        active -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.heightIn(min = 36.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = tint,
+                modifier = Modifier.size(14.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = tint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
