@@ -1,5 +1,6 @@
 package com.focuscore
 
+import android.app.Application
 import android.content.Context
 import androidx.core.content.edit
 import androidx.test.core.app.ApplicationProvider
@@ -8,10 +9,12 @@ import com.focuscore.data.TaskStore
 import com.focuscore.data.TimerStore
 import com.focuscore.model.RepeatRules
 import com.focuscore.model.Task
+import com.focuscore.viewmodel.TodayViewModel
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -239,5 +242,55 @@ class StoreTest {
         assertEquals("Advanced to Tomorrow", RepeatRules.advanceLabel(tomorrow, base))
         assertTrue(RepeatRules.advanceLabel(nextWeek, base).startsWith("Advanced to "))
         assertFalse(RepeatRules.advanceLabel(nextWeek, base) == "Advanced to Tomorrow")
+    }
+
+    @Test
+    fun reschedulingTaskPersistsLocallyAndMarksDirtyForSync() {
+        val original = Task(
+            id = 88L,
+            title = "Refactor sheets",
+            scheduledDate = null,
+            updatedAt = 1000L,
+            isDirty = false,
+            syncId = "sync-88",
+        )
+        TaskStore.saveRawTasks(context, listOf(original))
+
+        val targetDate = TaskStore.parseDayPublic("2026-12-15")!!
+        TaskStore.reschedule(context, 88L, targetDate)
+
+        val scheduled = TaskStore.find(context, 88L)!!
+        assertEquals("2026-12-15", TaskStore.dayStringPublic(scheduled.scheduledDate!!))
+        assertTrue(scheduled.isDirty)
+        assertTrue(scheduled.updatedAt > 1000L)
+
+        // ViewModel reschedule to null moves it back to Inbox and persists.
+        val vm = TodayViewModel(ApplicationProvider.getApplicationContext<Application>())
+        vm.rescheduleTask(88L, null)
+        val cleared = TaskStore.find(context, 88L)!!
+        assertNull(cleared.scheduledDate)
+        assertTrue(cleared.isDirty)
+        assertNull(vm.tasks.value.first { it.id == 88L }.scheduledDate)
+    }
+
+    @Test
+    fun composerAddTaskPersistsTitleNotesDateAndRepeat() {
+        TaskStore.saveRawTasks(context, emptyList())
+        val vm = TodayViewModel(ApplicationProvider.getApplicationContext<Application>())
+        val targetDate = TaskStore.parseDayPublic("2026-12-12")!!
+
+        val created = vm.addTask(
+            title = "  Deep focus block  ",
+            notes = "  Review PRs  ",
+            repeatRule = "weekdays",
+            scheduledDate = targetDate,
+        )!!
+
+        val reloaded = TaskStore.find(context, created.id)!!
+        assertEquals("Deep focus block", reloaded.title)
+        assertEquals("Review PRs", reloaded.notes)
+        assertEquals("weekdays", reloaded.repeatRule)
+        assertEquals("2026-12-12", TaskStore.dayStringPublic(reloaded.scheduledDate!!))
+        assertTrue(reloaded.isDirty)
     }
 }

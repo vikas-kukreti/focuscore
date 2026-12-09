@@ -9,7 +9,10 @@ import com.focuscore.core.FocusCoreClient
 import com.focuscore.data.TaskStore
 import com.focuscore.model.RepeatRules
 import com.focuscore.model.Task
+import com.focuscore.model.TaskQueries
+import com.focuscore.model.TimeEntry
 import com.focuscore.widget.WidgetUpdater
+import java.util.Date
 import java.util.UUID
 
 class TodayViewModel(application: Application) : AndroidViewModel(application) {
@@ -28,6 +31,10 @@ class TodayViewModel(application: Application) : AndroidViewModel(application) {
     val todaySessionCount: State<Int>
         get() = _todaySessionCount
 
+    private val _todayPomoCount = mutableIntStateOf(0)
+    val todayPomoCount: State<Int>
+        get() = _todayPomoCount
+
     init {
         loadTasks()
     }
@@ -40,34 +47,42 @@ class TodayViewModel(application: Application) : AndroidViewModel(application) {
         _tasks.value = TaskStore.load(getApplication())
         _todayLoggedSeconds.intValue = TaskStore.todayLoggedSeconds(getApplication())
         _todaySessionCount.intValue = TaskStore.todaySessionCount(getApplication())
+        _todayPomoCount.intValue = TaskStore.todayPomoCount(getApplication())
         nextTaskId = maxOf(System.currentTimeMillis(), _tasks.value.maxOfOrNull { it.id } ?: 0L)
     }
 
     fun refreshStats() {
         _todayLoggedSeconds.intValue = TaskStore.todayLoggedSeconds(getApplication())
         _todaySessionCount.intValue = TaskStore.todaySessionCount(getApplication())
+        _todayPomoCount.intValue = TaskStore.todayPomoCount(getApplication())
     }
 
     fun taskLoggedSeconds(taskId: Long): Int =
         TaskStore.taskLoggedSeconds(getApplication(), taskId)
+
+    fun loadTimeEntries(): List<TimeEntry> =
+        TaskStore.loadTimeEntries(getApplication())
 
     private fun nextId(): Long {
         nextTaskId += 1
         return nextTaskId
     }
 
-    fun quickAdd(
+    fun addTask(
         title: String,
+        notes: String = "",
         repeatRule: String = RepeatRules.NONE,
-        scheduledDate: java.util.Date? = java.util.Date(),
+        scheduledDate: Date? = Date(),
     ): Task? {
         val trimmed = title.trim()
         if (trimmed.isEmpty()) return null
         val now = System.currentTimeMillis()
+        val normalizedDate = scheduledDate?.let { TaskQueries.startOfDay(it) }
         val task = Task(
             id = nextId(),
             title = trimmed,
-            scheduledDate = scheduledDate,
+            notes = notes.trim(),
+            scheduledDate = normalizedDate,
             repeatRule = repeatRule,
             syncId = UUID.randomUUID().toString(),
             createdAt = now,
@@ -79,6 +94,17 @@ class TodayViewModel(application: Application) : AndroidViewModel(application) {
         save()
         return task
     }
+
+    fun quickAdd(
+        title: String,
+        repeatRule: String = RepeatRules.NONE,
+        scheduledDate: Date? = Date(),
+    ): Task? = addTask(
+        title = title,
+        notes = "",
+        repeatRule = repeatRule,
+        scheduledDate = scheduledDate,
+    )
 
     fun addSubtask(parentId: Long, title: String) {
         val trimmed = title.trim()
@@ -125,6 +151,24 @@ class TodayViewModel(application: Application) : AndroidViewModel(application) {
         TaskStore.softDelete(getApplication(), taskId)
         _tasks.value = TaskStore.load(getApplication())
         WidgetUpdater.refresh(getApplication())
+    }
+
+    fun rescheduleTask(taskId: Long, scheduledDate: Date?) {
+        TaskStore.reschedule(getApplication(), taskId, scheduledDate)
+        _tasks.value = TaskStore.load(getApplication())
+        WidgetUpdater.refresh(getApplication())
+    }
+
+    fun setRepeatRule(taskId: Long, repeatRule: String) {
+        val now = System.currentTimeMillis()
+        _tasks.value = _tasks.value.map {
+            if (it.id == taskId) {
+                it.copy(repeatRule = repeatRule, updatedAt = now, isDirty = true)
+            } else {
+                it
+            }
+        }
+        save()
     }
 
     fun updateTask(

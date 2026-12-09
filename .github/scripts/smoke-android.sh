@@ -68,8 +68,9 @@ restart_app() {
 assert_app_ui() {
   local xml="$1"
   # Assert on stable text that only renders when Compose has drawn the real
-  # shell: the drawer menu affordance, the Today top bar, and the empty state.
-  for needle in "Open navigation menu" "Today" "No tasks scheduled today"; do
+  # shell: the drawer menu affordance, the Today top bar, the empty state,
+  # and the phone bottom navigation bar.
+  for needle in "Open navigation menu" "Today" "No tasks scheduled today" "Tasks" "Calendar" "Pomodoro" "Settings"; do
     if ! grep -q "\"$needle\"" "$xml"; then
       echo "::error::$needle missing from $xml (app UI did not render)"
       head -c 2000 "$xml" || true
@@ -80,8 +81,8 @@ assert_app_ui() {
 
 assert_drawer_ui() {
   local xml="$1"
-  # The drawer is the primary navigation on phone widths.
-  for needle in "FocusCore" "Today" "Inbox" "Calendar" "Pomodoro" "Settings"; do
+  # The drawer provides Today, Inbox, Completed, search, and timer/sync status.
+  for needle in "FocusCore" "Today" "Inbox" "Completed"; do
     if ! grep -q "\"$needle\"" "$xml"; then
       echo "::error::$needle missing from $xml (navigation drawer did not render)"
       head -c 2000 "$xml" || true

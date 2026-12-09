@@ -95,11 +95,15 @@ import com.focuscore.data.PairingUriParser
 import com.focuscore.model.TaskQueries
 import com.focuscore.model.TimerUiState
 import com.focuscore.ui.CalendarScreen
+import com.focuscore.ui.CompletedScreen
 import com.focuscore.ui.FocusAppShell
+import com.focuscore.ui.FocusStatsScreen
 import com.focuscore.ui.InboxScreen
 import com.focuscore.ui.PomodoroScreen
 import com.focuscore.ui.QrScannerScreen
 import com.focuscore.ui.ROUTE_CALENDAR
+import com.focuscore.ui.ROUTE_COMPLETED
+import com.focuscore.ui.ROUTE_FOCUS_STATS
 import com.focuscore.ui.ROUTE_INBOX
 import com.focuscore.ui.ROUTE_POMODORO
 import com.focuscore.ui.ROUTE_QR_SCANNER
@@ -262,7 +266,10 @@ fun FocusCoreApp(
     }
 
     val navigateToDestination: (String) -> Unit = { destRoute ->
-        if (route?.startsWith(ROUTE_TASK_DETAIL) == true || route == ROUTE_QR_SCANNER) {
+        if (route?.startsWith(ROUTE_TASK_DETAIL) == true ||
+            route == ROUTE_QR_SCANNER ||
+            route == ROUTE_FOCUS_STATS
+        ) {
             navController.popBackStack()
         }
         if (navController.currentBackStackEntry?.destination?.route != destRoute) {
@@ -294,13 +301,17 @@ fun FocusCoreApp(
     val inboxOpenCount = remember(tasks) {
         TaskQueries.inboxTasks(tasks, includeCompleted = false).size
     }
+    val completedCount = remember(tasks) {
+        TaskQueries.completedTasks(tasks).size
+    }
 
     val activeDestinationRoute = remember(route, backStackEntry) {
         when {
             route == ROUTE_QR_SCANNER -> ROUTE_SETTINGS
+            route == ROUTE_FOCUS_STATS -> ROUTE_POMODORO
             route?.startsWith(ROUTE_TASK_DETAIL) == true -> {
                 val prev = navController.previousBackStackEntry?.destination?.route
-                if (prev in listOf(ROUTE_TODAY, ROUTE_INBOX, ROUTE_CALENDAR)) prev!! else ROUTE_TODAY
+                if (prev in listOf(ROUTE_TODAY, ROUTE_INBOX, ROUTE_COMPLETED, ROUTE_CALENDAR)) prev!! else ROUTE_TODAY
             }
             else -> route ?: ROUTE_TODAY
         }
@@ -314,6 +325,7 @@ fun FocusCoreApp(
                 if (mins > 0) "$date · ${mins}m focused" else date
             }
             ROUTE_INBOX -> "Unscheduled"
+            ROUTE_COMPLETED -> "Finished tasks"
             ROUTE_CALENDAR -> SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(calendarDisplayedMonth)
             ROUTE_POMODORO -> "One thing at a time."
             ROUTE_SETTINGS -> "Local-first · Sync optional"
@@ -403,6 +415,7 @@ fun FocusCoreApp(
                 headerSubtitle = headerSubtitle,
                 todayOpenCount = todayOpenCount,
                 inboxOpenCount = inboxOpenCount,
+                completedCount = completedCount,
                 timerState = timerState,
                 selectedMode = selectedMode,
                 selectedDurationSec = selectedDurationSec,
@@ -412,7 +425,7 @@ fun FocusCoreApp(
                 motionEnabled = motionEnabled,
                 onSelectDestination = navigateToDestination,
                 onToggleQuickTimer = onToggleQuickTimer,
-            ) {
+            ) { isCompactShell ->
                 NavHost(
                     navController = navController,
                     startDestination = ROUTE_TODAY,
@@ -420,7 +433,7 @@ fun FocusCoreApp(
                         if (motionEnabled) fadeIn(tween(180)) else fadeIn(tween(0))
                     },
                     exitTransition = {
-                        if (motionEnabled) fadeOut(tween(140)) else fadeOut(tween(0))
+                        if (motionEnabled) fadeOut(tween(150)) else fadeOut(tween(0))
                     },
                     modifier = Modifier.fillMaxSize(),
                 ) {
@@ -454,6 +467,20 @@ fun FocusCoreApp(
                             onShowToast = showToast,
                         )
                     }
+                    composable(ROUTE_COMPLETED) {
+                        CompletedScreen(
+                            navController = navController,
+                            viewModel = todayViewModel,
+                            pomodoro = pomodoroViewModel,
+                            timerState = timerState,
+                            selectedTaskId = selectedTaskId,
+                            onSelectTask = { selectedTaskId = it },
+                            searchQuery = searchQuery,
+                            onClearSearch = { searchQuery = "" },
+                            onNavigateDestination = navigateToDestination,
+                            onShowToast = showToast,
+                        )
+                    }
                     composable(ROUTE_CALENDAR) {
                         CalendarScreen(
                             navController = navController,
@@ -461,12 +488,14 @@ fun FocusCoreApp(
                             pomodoro = pomodoroViewModel,
                             timerState = timerState,
                             selectedMode = selectedMode,
+                            isCompactShell = isCompactShell,
                             selectedDate = selectedCalendarDate,
                             onSelectDate = { selectedCalendarDate = it },
                             onDisplayedMonthChange = { calendarDisplayedMonth = it },
                             selectedTaskId = selectedTaskId,
                             onSelectTask = { selectedTaskId = it },
                             searchQuery = searchQuery,
+                            onSearchQueryChange = { searchQuery = it },
                             onClearSearch = { searchQuery = "" },
                             onShowToast = showToast,
                         )
@@ -480,13 +509,27 @@ fun FocusCoreApp(
                             selectedDurationSec = selectedDurationSec,
                             selectedTaskId = selectedTaskId,
                             onSelectTask = { selectedTaskId = it },
+                            onOpenStats = {
+                                if (navController.currentBackStackEntry?.destination?.route != ROUTE_FOCUS_STATS) {
+                                    navController.navigate(ROUTE_FOCUS_STATS) { launchSingleTop = true }
+                                }
+                            },
                             onShowToast = showToast,
+                        )
+                    }
+                    composable(ROUTE_FOCUS_STATS) {
+                        FocusStatsScreen(
+                            viewModel = todayViewModel,
+                            dataRevision = dataRevision,
+                            onClose = { navController.popBackStack() },
                         )
                     }
                     composable(ROUTE_SETTINGS) {
                         SettingsScreen(
                             pomodoro = pomodoroViewModel,
                             syncUi = syncUi,
+                            isCompactShell = isCompactShell,
+                            breakLengthSeconds = timerState.breakLengthSeconds,
                             pairingFeedback = pairingFeedback,
                             onClearPairingFeedback = { pairingFeedback = null },
                             onOpenScanner = {
@@ -536,6 +579,19 @@ fun FocusCoreApp(
                 )
             }
 
+            val toastBottomPadding = if (route in listOf(
+                    ROUTE_TODAY,
+                    ROUTE_INBOX,
+                    ROUTE_COMPLETED,
+                    ROUTE_CALENDAR,
+                    ROUTE_POMODORO,
+                    ROUTE_SETTINGS,
+                )
+            ) {
+                78.dp
+            } else {
+                28.dp
+            }
             AnimatedVisibility(
                 visible = toastMessage != null,
                 enter = if (motionEnabled) {
@@ -550,7 +606,7 @@ fun FocusCoreApp(
                 },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(horizontal = 20.dp, vertical = 28.dp),
+                    .padding(horizontal = 20.dp, vertical = toastBottomPadding),
             ) {
                 toastMessage?.let { msg ->
                     Surface(

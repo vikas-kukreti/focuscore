@@ -1,5 +1,11 @@
 package com.focuscore.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,14 +24,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -55,6 +61,7 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import com.focuscore.model.DayTaskCount
 import com.focuscore.model.RepeatRules
+import com.focuscore.model.Task
 import com.focuscore.model.TaskQueries
 import com.focuscore.model.TimerUiState
 import com.focuscore.viewmodel.PomodoroViewModel
@@ -71,12 +78,14 @@ fun CalendarScreen(
     pomodoro: PomodoroViewModel,
     timerState: TimerUiState,
     selectedMode: String,
+    isCompactShell: Boolean,
     selectedDate: Date,
     onSelectDate: (Date) -> Unit,
     onDisplayedMonthChange: (Date) -> Unit,
     selectedTaskId: Long?,
     onSelectTask: (Long?) -> Unit,
     searchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
     onClearSearch: () -> Unit,
     onShowToast: (String) -> Unit,
 ) {
@@ -87,6 +96,10 @@ fun CalendarScreen(
     var displayedMonth by remember { mutableStateOf(TaskQueries.startOfMonth(selectedDate)) }
     var quickAddTitle by remember { mutableStateOf("") }
     var quickAddRepeat by remember { mutableStateOf(RepeatRules.NONE) }
+    var calendarSearchOpen by remember { mutableStateOf(false) }
+    var showComposer by remember { mutableStateOf(false) }
+    var schedulingTask by remember { mutableStateOf<Task?>(null) }
+    var repeatingTask by remember { mutableStateOf<Task?>(null) }
 
     LaunchedEffect(selectedDate) {
         if (!TaskQueries.isSameMonth(selectedDate, displayedMonth)) {
@@ -109,16 +122,15 @@ fun CalendarScreen(
     }
     val gridDates = remember(displayedMonth) { TaskQueries.monthGridDates(displayedMonth) }
     val weekdayLabels = remember { TaskQueries.orderedWeekdayLabels() }
-    val monthTitle = remember(displayedMonth) {
-        SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(displayedMonth)
+    val monthTitle = remember(displayedMonth, today) {
+        val calDisp = Calendar.getInstance().apply { time = displayedMonth }
+        val calNow = Calendar.getInstance().apply { time = today }
+        val pattern = if (calDisp.get(Calendar.YEAR) == calNow.get(Calendar.YEAR)) "MMMM" else "MMMM yyyy"
+        SimpleDateFormat(pattern, Locale.getDefault()).format(displayedMonth)
     }
     val selectedDayShort = remember(selectedDate) { shortDateLabel(selectedDate) }
-    val selectedDayFull = remember(selectedDate) {
-        SimpleDateFormat("EEEE, MMM d, yyyy", Locale.getDefault()).format(selectedDate)
-    }
     val isSelectedToday = TaskQueries.isSameDay(selectedDate, today, calendar)
-    val openCount = selectedDayTasks.count { !it.done }
-    val doneCount = selectedDayTasks.count { it.done }
+    val selectedCardHeading = if (isSelectedToday) "Today" else selectedDayShort
 
     val submitQuickAdd = {
         val title = quickAddTitle.trim()
@@ -138,257 +150,387 @@ fun CalendarScreen(
         }
     }
 
-    Column(
-        modifier = Modifier.fillMaxSize(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 820.dp),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 44.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            item {
-                MonthCalendarCard(
-                    monthTitle = monthTitle,
-                    displayedMonth = displayedMonth,
-                    selectedDate = selectedDate,
-                    today = today,
-                    weekdayLabels = weekdayLabels,
-                    gridDates = gridDates,
-                    dayCounts = dayCounts,
-                    onPreviousMonth = {
-                        displayedMonth = TaskQueries.shiftMonth(displayedMonth, -1)
-                    },
-                    onToday = {
-                        val now = TaskQueries.startOfDay(Date())
-                        displayedMonth = TaskQueries.startOfMonth(now)
-                        onSelectDate(now)
-                    },
-                    onNextMonth = {
-                        displayedMonth = TaskQueries.shiftMonth(displayedMonth, 1)
-                    },
-                    onSelectDay = { day ->
-                        val normalized = TaskQueries.startOfDay(day)
-                        onSelectDate(normalized)
-                        if (!TaskQueries.isSameMonth(normalized, displayedMonth)) {
-                            displayedMonth = TaskQueries.startOfMonth(normalized)
-                        }
-                    },
-                )
-            }
+    val jumpToToday = {
+        val now = TaskQueries.startOfDay(Date())
+        displayedMonth = TaskQueries.startOfMonth(now)
+        onSelectDate(now)
+    }
 
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = selectedDayFull,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    if (isSelectedToday) {
-                        Spacer(Modifier.width(8.dp))
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 820.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item(key = "month_header") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = monthTitle,
+                            style = if (isCompactShell) {
+                                MaterialTheme.typography.headlineMedium.copy(fontSize = 24.sp)
+                            } else {
+                                MaterialTheme.typography.titleLarge
+                            },
+                            color = MaterialTheme.colorScheme.onBackground,
+                            modifier = Modifier.weight(1f),
+                        )
+
+                        IconButton(
+                            onClick = { displayedMonth = TaskQueries.shiftMonth(displayedMonth, -1) },
+                            modifier = Modifier.size(44.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                contentDescription = "Previous month",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+
                         Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer,
+                            onClick = jumpToToday,
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         ) {
                             Text(
                                 text = "Today",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            )
+                        }
+
+                        IconButton(
+                            onClick = { displayedMonth = TaskQueries.shiftMonth(displayedMonth, 1) },
+                            modifier = Modifier.size(44.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = "Next month",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+
+                        if (isCompactShell) {
+                            val searchVisible = calendarSearchOpen || searchQuery.isNotEmpty()
+                            IconButton(
+                                onClick = {
+                                    if (searchVisible) {
+                                        onClearSearch()
+                                        calendarSearchOpen = false
+                                    } else {
+                                        calendarSearchOpen = true
+                                    }
+                                },
+                                modifier = Modifier.size(44.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (searchVisible) Icons.Filled.Close else Icons.Filled.Search,
+                                    contentDescription = if (searchVisible) "Close search" else "Search tasks",
+                                    tint = if (searchVisible) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (isCompactShell) {
+                    item(key = "calendar_search") {
+                        AnimatedVisibility(
+                            visible = calendarSearchOpen || searchQuery.isNotEmpty(),
+                            enter = if (motionEnabled) {
+                                fadeIn(tween(180)) + expandVertically(tween(180))
+                            } else {
+                                fadeIn(tween(0))
+                            },
+                            exit = if (motionEnabled) {
+                                fadeOut(tween(150)) + shrinkVertically(tween(150))
+                            } else {
+                                fadeOut(tween(0))
+                            },
+                        ) {
+                            SidebarSearchField(
+                                value = searchQuery,
+                                onValueChange = onSearchQueryChange,
+                                onClearOrClose = {
+                                    if (searchQuery.isNotEmpty()) {
+                                        onClearSearch()
+                                    } else {
+                                        calendarSearchOpen = false
+                                    }
+                                },
                             )
                         }
                     }
-                    Spacer(Modifier.weight(1f))
-                    val countSummary = buildList {
-                        if (openCount > 0) add("$openCount open")
-                        if (doneCount > 0) add("$doneCount completed")
-                    }.joinToString(" · ").ifEmpty { "No tasks" }
-                    Text(
-                        text = countSummary,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
-            }
 
-            item {
-                InlineQuickAdd(
-                    value = quickAddTitle,
-                    onValueChange = { quickAddTitle = it },
-                    repeatRule = quickAddRepeat,
-                    onCycleRepeat = {
-                        val index = RepeatRules.options.indexOf(quickAddRepeat)
-                        quickAddRepeat = RepeatRules.options[(index + 1) % RepeatRules.options.size]
-                    },
-                    onSubmit = submitQuickAdd,
-                    placeholder = "Add a task for $selectedDayShort…",
-                )
-            }
-
-            if (selectedDayTasks.isEmpty()) {
-                item {
-                    CalendarEmptyDayCard(
-                        selectedDayShort = selectedDayShort,
-                        searchQuery = searchQuery.trim(),
-                        onClearSearch = onClearSearch,
-                    )
-                }
-            } else {
-                items(selectedDayTasks, key = { it.id }) { task ->
-                    TaskRow(
-                        modifier = if (motionEnabled) Modifier.animateItem() else Modifier,
-                        task = task,
-                        subtaskCounts = subtaskCounts[task.id],
-                        isFocusing = timerState.taskId == task.id,
-                        isSelected = selectedTaskId == task.id,
-                        motionEnabled = motionEnabled,
-                        showOverdueDate = false,
-                        loggedSeconds = viewModel.taskLoggedSeconds(task.id),
-                        onToggle = {
-                            val repeating = task.repeatRule != RepeatRules.NONE && !task.done
-                            val updated = viewModel.toggleDone(task)
-                            if (repeating) {
-                                onShowToast(RepeatRules.advanceLabel(updated?.scheduledDate))
+                item(key = "month_grid") {
+                    MonthGrid(
+                        displayedMonth = displayedMonth,
+                        selectedDate = selectedDate,
+                        today = today,
+                        weekdayLabels = weekdayLabels,
+                        gridDates = gridDates,
+                        dayCounts = dayCounts,
+                        onSelectDay = { day ->
+                            val normalized = TaskQueries.startOfDay(day)
+                            onSelectDate(normalized)
+                            if (!TaskQueries.isSameMonth(normalized, displayedMonth)) {
+                                displayedMonth = TaskQueries.startOfMonth(normalized)
                             }
                         },
-                        onOpen = {
-                            onSelectTask(task.id)
-                            navController.navigate("$ROUTE_TASK_DETAIL/${task.id}")
-                        },
-                        onStartFocus = {
-                            onSelectTask(task.id)
-                            val dur = if (selectedMode == "stopwatch") 0 else task.pomodoroTotalSeconds
-                            pomodoro.start(task, dur, selectedMode)
-                        },
                     )
+                }
+
+                item(key = "selected_day_quick_add") {
+                    InlineQuickAdd(
+                        value = quickAddTitle,
+                        onValueChange = { quickAddTitle = it },
+                        repeatRule = quickAddRepeat,
+                        onCycleRepeat = {
+                            val index = RepeatRules.options.indexOf(quickAddRepeat)
+                            quickAddRepeat = RepeatRules.options[(index + 1) % RepeatRules.options.size]
+                        },
+                        onSubmit = submitQuickAdd,
+                        placeholder = "Add a task for $selectedDayShort…",
+                    )
+                }
+
+                item(key = "selected_day_group") {
+                    val openCount = selectedDayTasks.count { !it.done }
+                    val doneCount = selectedDayTasks.count { it.done }
+                    val countSummary = buildList {
+                        if (openCount > 0) add("$openCount open")
+                        if (doneCount > 0) add("$doneCount done")
+                    }.joinToString(" · ").ifEmpty { "No tasks" }
+
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = selectedCardHeading,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    text = countSummary,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+
+                            if (selectedDayTasks.isEmpty()) {
+                                HorizontalDivider(
+                                    thickness = 0.5.dp,
+                                    color = MaterialTheme.colorScheme.outlineVariant,
+                                )
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 20.dp, vertical = 24.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    if (searchQuery.trim().isNotEmpty()) {
+                                        Text(
+                                            text = "No matching tasks on $selectedDayShort",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            textAlign = TextAlign.Center,
+                                        )
+                                        OutlinedButton(
+                                            onClick = onClearSearch,
+                                            shape = RoundedCornerShape(10.dp),
+                                        ) { Text("Clear search") }
+                                    } else {
+                                        Text(
+                                            text = "No tasks scheduled for $selectedDayShort",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            textAlign = TextAlign.Center,
+                                        )
+                                    }
+                                }
+                            } else {
+                                selectedDayTasks.forEachIndexed { index, task ->
+                                    TaskRow(
+                                        task = task,
+                                        subtaskCounts = subtaskCounts[task.id],
+                                        isFocusing = timerState.taskId == task.id,
+                                        isSelected = selectedTaskId == task.id,
+                                        motionEnabled = motionEnabled,
+                                        showOverdueDate = false,
+                                        loggedSeconds = viewModel.taskLoggedSeconds(task.id),
+                                        showTopDivider = true,
+                                        showCardContainer = false,
+                                        onToggle = {
+                                            val repeating = task.repeatRule != RepeatRules.NONE && !task.done
+                                            val updated = viewModel.toggleDone(task)
+                                            if (repeating) {
+                                                onShowToast(RepeatRules.advanceLabel(updated?.scheduledDate))
+                                            }
+                                        },
+                                        onOpen = {
+                                            onSelectTask(task.id)
+                                            navController.navigate("$ROUTE_TASK_DETAIL/${task.id}")
+                                        },
+                                        onStartFocus = {
+                                            onSelectTask(task.id)
+                                            val dur = if (selectedMode == "stopwatch") 0 else task.pomodoroTotalSeconds
+                                            pomodoro.start(task, dur, selectedMode)
+                                        },
+                                        onSchedule = { schedulingTask = task },
+                                        onRepeat = { repeatingTask = task },
+                                        onDelete = {
+                                            viewModel.deleteTask(task.id)
+                                            onShowToast("Deleted “${task.title.take(24)}”")
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
+
+        FocusFab(
+            onClick = { showComposer = true },
+            contentDescription = "Add task for $selectedDayShort",
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 18.dp, bottom = 18.dp),
+        )
+    }
+
+    if (showComposer) {
+        TaskComposerSheet(
+            initialDate = selectedDate,
+            onDismiss = { showComposer = false },
+            onSave = { title, notes, date, repeat ->
+                val added = viewModel.addTask(
+                    title = title,
+                    notes = notes,
+                    repeatRule = repeat,
+                    scheduledDate = date,
+                )
+                if (added != null) {
+                    onSelectTask(added.id)
+                    onShowToast("Added for ${scheduleDisplayLabel(date)}")
+                }
+            },
+        )
+    }
+
+    schedulingTask?.let { target ->
+        DatePickerSheet(
+            initialDate = target.scheduledDate,
+            onDismiss = { schedulingTask = null },
+            onSelectDate = { picked ->
+                viewModel.rescheduleTask(target.id, picked)
+                onShowToast(
+                    if (picked == null) "Moved to Inbox"
+                    else "Scheduled for ${scheduleDisplayLabel(picked)}"
+                )
+                schedulingTask = null
+            },
+        )
+    }
+
+    repeatingTask?.let { target ->
+        RepeatPickerSheet(
+            selectedRule = target.repeatRule,
+            anchorDate = target.scheduledDate ?: Date(),
+            onDismiss = { repeatingTask = null },
+            onSelectRule = { picked ->
+                viewModel.setRepeatRule(target.id, picked)
+                onShowToast("Repeat: ${RepeatRules.label(picked)}")
+                repeatingTask = null
+            },
+        )
     }
 }
 
 @Composable
-private fun MonthCalendarCard(
-    monthTitle: String,
+private fun MonthGrid(
     displayedMonth: Date,
     selectedDate: Date,
     today: Date,
     weekdayLabels: List<String>,
     gridDates: List<Date>,
     dayCounts: Map<Int, DayTaskCount>,
-    onPreviousMonth: () -> Unit,
-    onToday: () -> Unit,
-    onNextMonth: () -> Unit,
     onSelectDay: (Date) -> Unit,
 ) {
     val weeks = remember(gridDates) { gridDates.chunked(7) }
 
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 4.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            weekdayLabels.forEach { label ->
                 Text(
-                    text = monthTitle,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
                     ),
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
                     modifier = Modifier.weight(1f),
                 )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    IconButton(
-                        onClick = onPreviousMonth,
-                        modifier = Modifier.size(34.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                            contentDescription = "Previous month",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                    Surface(
-                        onClick = onToday,
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    ) {
-                        Text(
-                            text = "Today",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        )
-                    }
-                    IconButton(
-                        onClick = onNextMonth,
-                        modifier = Modifier.size(34.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = "Next month",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                }
             }
+        }
 
-            Row(modifier = Modifier.fillMaxWidth()) {
-                weekdayLabels.forEach { label ->
-                    Text(
-                        text = label.uppercase(Locale.getDefault()),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
-                            letterSpacing = 0.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(vertical = 2.dp),
+        weeks.forEach { week ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                week.forEach { cellDate ->
+                    CalendarDayCell(
+                        cellDate = cellDate,
+                        isInMonth = TaskQueries.isSameMonth(cellDate, displayedMonth),
+                        isToday = TaskQueries.isSameDay(cellDate, today),
+                        isSelected = TaskQueries.isSameDay(cellDate, selectedDate),
+                        counts = dayCounts[TaskQueries.dayKey(cellDate)] ?: DayTaskCount(),
+                        onClick = { onSelectDay(cellDate) },
+                        modifier = Modifier.weight(1f),
                     )
-                }
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                weeks.forEach { week ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        week.forEach { cellDate ->
-                            CalendarDayCell(
-                                cellDate = cellDate,
-                                isInMonth = TaskQueries.isSameMonth(cellDate, displayedMonth),
-                                isToday = TaskQueries.isSameDay(cellDate, today),
-                                isSelected = TaskQueries.isSameDay(cellDate, selectedDate),
-                                counts = dayCounts[TaskQueries.dayKey(cellDate)] ?: DayTaskCount(),
-                                onClick = { onSelectDay(cellDate) },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    }
                 }
             }
         }
@@ -407,14 +549,6 @@ private fun CalendarDayCell(
 ) {
     val cal = remember(cellDate) { Calendar.getInstance().apply { time = cellDate } }
     val dayNumber = cal.get(Calendar.DAY_OF_MONTH)
-    val cellShape = RoundedCornerShape(10.dp)
-    val bgColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
-    val borderColor = when {
-        isSelected -> MaterialTheme.colorScheme.primary
-        isToday -> MaterialTheme.colorScheme.outlineVariant
-        else -> Color.Transparent
-    }
-    val borderWidth = if (isSelected) 1.5.dp else 1.dp
 
     val accessibilityLabel = buildString {
         if (isToday) append("Today, ")
@@ -427,42 +561,47 @@ private fun CalendarDayCell(
     Column(
         modifier = modifier
             .height(48.dp)
-            .clip(cellShape)
-            .background(bgColor)
-            .then(
-                if (borderColor != Color.Transparent) {
-                    Modifier.border(borderWidth, borderColor, cellShape)
-                } else {
-                    Modifier
-                }
-            )
+            .clip(RoundedCornerShape(10.dp))
             .clickable(role = Role.Button, onClick = onClick)
             .semantics {
                 this.selected = isSelected
                 contentDescription = accessibilityLabel
             }
-            .padding(vertical = 4.dp),
+            .padding(vertical = 3.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
         Box(
             modifier = Modifier
-                .size(24.dp)
+                .size(32.dp)
                 .clip(CircleShape)
-                .background(if (isToday) MaterialTheme.colorScheme.primary else Color.Transparent),
+                .background(
+                    if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent
+                )
+                .then(
+                    if (isToday && !isSelected) {
+                        Modifier.border(
+                            1.dp,
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
+                            CircleShape,
+                        )
+                    } else {
+                        Modifier
+                    }
+                ),
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 text = dayNumber.toString(),
-                style = MaterialTheme.typography.labelSmall.copy(
+                style = MaterialTheme.typography.bodyMedium.copy(
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 12.sp,
-                    fontWeight = if (isToday || isSelected) FontWeight.Bold else FontWeight.Medium,
+                    fontSize = 14.sp,
+                    fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Medium,
                 ),
                 color = when {
-                    isToday -> MaterialTheme.colorScheme.onPrimary
-                    !isInMonth -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.42f)
-                    isSelected -> MaterialTheme.colorScheme.onPrimaryContainer
+                    isSelected -> MaterialTheme.colorScheme.onPrimary
+                    isToday -> MaterialTheme.colorScheme.primary
+                    !isInMonth -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.36f)
                     else -> MaterialTheme.colorScheme.onSurface
                 },
             )
@@ -475,14 +614,14 @@ private fun CalendarDayCell(
 @Composable
 private fun DayCountDots(counts: DayTaskCount, isInMonth: Boolean) {
     Box(
-        modifier = Modifier.height(10.dp),
+        modifier = Modifier.height(6.dp),
         contentAlignment = Alignment.Center,
     ) {
         if (counts.total > 0) {
             val openDots = counts.open.coerceAtMost(3)
-            val doneDots = counts.done.coerceAtMost((3 - openDots).coerceAtLeast(0))
+            val doneDots = counts.done.coerceAtMost((2 - openDots).coerceAtLeast(0))
             Row(
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 repeat(openDots) {
@@ -501,74 +640,10 @@ private fun DayCountDots(counts: DayTaskCount, isInMonth: Boolean) {
                             .size(4.dp)
                             .clip(CircleShape)
                             .background(
-                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (isInMonth) 0.48f else 0.25f)
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (isInMonth) 0.52f else 0.25f)
                             ),
                     )
                 }
-                if (counts.total > 3) {
-                    Text(
-                        text = counts.total.toString(),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 8.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (isInMonth) 0.9f else 0.45f),
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CalendarEmptyDayCard(
-    selectedDayShort: String,
-    searchQuery: String,
-    onClearSearch: () -> Unit,
-) {
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            if (searchQuery.isNotEmpty()) {
-                Text(
-                    text = "No matching tasks",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = "No tasks on $selectedDayShort match “$searchQuery”.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(Modifier.height(4.dp))
-                OutlinedButton(
-                    onClick = onClearSearch,
-                    shape = RoundedCornerShape(8.dp),
-                ) { Text("Clear search") }
-            } else {
-                Text(
-                    text = "No tasks for $selectedDayShort",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = "Type above to schedule a task on this day.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
             }
         }
     }

@@ -106,6 +106,17 @@ object TaskQueries {
         return filterBySearch(scoped, searchQuery).sortedWith(taskComparator)
     }
 
+    fun completedTasks(
+        tasks: List<Task>,
+        searchQuery: String = "",
+    ): List<Task> {
+        val scoped = topLevelTasks(tasks).filter { it.done }
+        return filterBySearch(scoped, searchQuery).sortedWith(
+            compareByDescending<Task> { it.updatedAt }
+                .thenBy { it.title.lowercase(Locale.getDefault()) }
+        )
+    }
+
     fun tasksForDay(
         tasks: List<Task>,
         day: Date,

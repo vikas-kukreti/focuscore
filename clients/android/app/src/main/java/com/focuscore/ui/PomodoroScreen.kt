@@ -1,8 +1,13 @@
 package com.focuscore.ui
 
-import androidx.compose.foundation.BorderStroke
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,24 +17,31 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,14 +50,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.focuscore.model.RepeatRules
-import com.focuscore.model.Task
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.focuscore.model.TaskQueries
 import com.focuscore.model.TimerUiState
 import com.focuscore.viewmodel.PomodoroViewModel
@@ -61,312 +78,614 @@ fun PomodoroScreen(
     selectedDurationSec: Int,
     selectedTaskId: Long?,
     onSelectTask: (Long?) -> Unit,
+    onOpenStats: () -> Unit,
     onShowToast: (String) -> Unit,
 ) {
-    val focusManager = LocalFocusManager.current
     val tasks by viewModel.tasks
     val todayLoggedSeconds by viewModel.todayLoggedSeconds
-    val todaySessionCount by viewModel.todaySessionCount
+    val todayPomoCount by viewModel.todayPomoCount
     val motionEnabled = rememberMotionEnabled()
 
-    var quickAddTitle by remember { mutableStateOf("") }
-    var quickAddRepeat by remember { mutableStateOf(RepeatRules.NONE) }
+    var showTaskPicker by remember { mutableStateOf(false) }
+    var showTaskComposer by remember { mutableStateOf(false) }
+    var overflowMenuOpen by remember { mutableStateOf(false) }
+    var durationMenuOpen by remember { mutableStateOf(false) }
+    var breakMenuOpen by remember { mutableStateOf(false) }
+    var fullscreenFocus by remember { mutableStateOf(false) }
 
     val openCandidates = remember(tasks) { TaskQueries.pomodoroCandidates(tasks) }
     val active = timerState.taskId != 0L || timerState.taskTitle.isNotBlank()
+    val running = timerState.isRunning
+    val isBreak = active && timerState.phase == "break"
+    val effectiveMode = if (active) timerState.mode else selectedMode
+    val isStopwatch = effectiveMode == "stopwatch"
+
     val selectedTask = remember(tasks, openCandidates, selectedTaskId, timerState.taskId) {
-        if (timerState.taskId > 0L) {
-            tasks.firstOrNull { it.id == timerState.taskId }
-        } else {
-            openCandidates.firstOrNull { it.id == selectedTaskId } ?: openCandidates.firstOrNull()
+        when {
+            timerState.taskId > 0L -> tasks.firstOrNull { it.id == timerState.taskId }
+            selectedTaskId != null -> openCandidates.firstOrNull { it.id == selectedTaskId }
+            else -> openCandidates.firstOrNull()
         }
     }
 
-    val submitQuickAdd = {
-        val title = quickAddTitle.trim()
-        if (title.isNotEmpty()) {
-            val added = viewModel.quickAdd(
-                title = title,
-                repeatRule = quickAddRepeat,
-                scheduledDate = Date(),
-            )
-            if (added != null) {
-                onSelectTask(added.id)
-                onShowToast("Added “${title.take(24)}${if (title.length > 24) "…" else ""}” to Today")
-            }
-            quickAddTitle = ""
-            quickAddRepeat = RepeatRules.NONE
-            focusManager.clearFocus()
+    val accent = timerAccentColor(timerState, motionEnabled)
+    val total = timerState.totalSeconds.coerceAtLeast(1)
+    val targetFraction = when {
+        !active -> 0f
+        isStopwatch -> ((timerState.elapsedSeconds % 60L).toFloat() / 60f).coerceIn(0f, 1f)
+        else -> (timerState.elapsedSeconds.toFloat() / total).coerceIn(0f, 1f)
+    }
+    val progress by animateFloatAsState(
+        targetValue = targetFraction,
+        animationSpec = tween(durationMillis = if (motionEnabled) 250 else 0, easing = LinearEasing),
+        label = "pomo-ring-progress",
+    )
+
+    val clockText = when {
+        timerState.isStarting -> timerState.startingSeconds.toString()
+        isStopwatch -> formatClock(if (active) timerState.elapsedSeconds else 0L)
+        active -> formatClock(timerState.remainingSeconds)
+        else -> formatClock(selectedDurationSec.toLong())
+    }
+
+    val focusRowLabel = when {
+        isBreak -> "Break"
+        active && timerState.taskTitle.isNotBlank() -> timerState.taskTitle
+        selectedTask != null -> selectedTask.title
+        else -> "Focus"
+    }
+
+    val startFocus = {
+        val target = selectedTask
+        if (target != null) {
+            val dur = if (selectedMode == "stopwatch") 0 else selectedDurationSec
+            pomodoro.start(target, dur, selectedMode)
+        } else {
+            pomodoro.startAdHoc(selectedDurationSec, selectedMode)
         }
     }
 
     Column(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(bottom = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        LazyColumn(
+        // Top header: Pomo | Stopwatch tabs + Stats, Add, Overflow
+        Row(
             modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 680.dp),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 44.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .fillMaxWidth()
+                .widthIn(max = 680.dp)
+                .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            item {
-                FocusCard(
-                    state = timerState,
-                    selectedTask = selectedTask,
-                    selectedMode = selectedMode,
-                    selectedDurationSec = selectedDurationSec,
-                    motionEnabled = motionEnabled,
-                    onSelectConfig = pomodoro::selectSessionConfig,
-                    onStart = {
-                        val target = selectedTask
-                        if (target != null) {
-                            val dur = if (selectedMode == "stopwatch") 0 else selectedDurationSec
-                            pomodoro.start(target, dur, selectedMode)
-                        } else {
-                            pomodoro.startAdHoc(selectedDurationSec, selectedMode)
-                        }
-                    },
-                    onPause = pomodoro::pause,
-                    onResume = pomodoro::resume,
-                    onStop = pomodoro::stop,
-                    onReset = {
-                        pomodoro.reset()
-                        onShowToast("Timer reset")
-                    },
-                    onBreakLength = pomodoro::setBreakLength,
-                    idlePrefix = "Up next: ",
+            ModeTab(
+                label = "Pomo",
+                selected = effectiveMode == "pomodoro",
+                enabled = !active,
+                onClick = {
+                    if (!active) {
+                        pomodoro.selectSessionConfig("pomodoro", selectedDurationSec)
+                    } else {
+                        onShowToast("Stop the active timer to switch mode")
+                    }
+                },
+            )
+            Spacer(Modifier.width(20.dp))
+            ModeTab(
+                label = "Stopwatch",
+                selected = effectiveMode == "stopwatch",
+                enabled = !active,
+                onClick = {
+                    if (!active) {
+                        pomodoro.selectSessionConfig("stopwatch", selectedDurationSec)
+                    } else {
+                        onShowToast("Stop the active timer to switch mode")
+                    }
+                },
+            )
+
+            Spacer(Modifier.weight(1f))
+
+            IconButton(
+                onClick = onOpenStats,
+                modifier = Modifier.size(44.dp),
+            ) {
+                Icon(
+                    imageVector = FocusIcons.Stats,
+                    contentDescription = "Focus Statistics",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(21.dp),
                 )
             }
 
-            item {
-                TodayFocusSummaryCard(
-                    todayLoggedSeconds = todayLoggedSeconds,
-                    todaySessionCount = todaySessionCount,
-                    breakLengthSeconds = timerState.breakLengthSeconds,
+            IconButton(
+                onClick = { showTaskComposer = true },
+                modifier = Modifier.size(44.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Add,
+                    contentDescription = "Add task",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(23.dp),
                 )
             }
 
-            if (!active) {
-                item {
-                    InlineQuickAdd(
-                        value = quickAddTitle,
-                        onValueChange = { quickAddTitle = it },
-                        repeatRule = quickAddRepeat,
-                        onCycleRepeat = {
-                            val index = RepeatRules.options.indexOf(quickAddRepeat)
-                            quickAddRepeat = RepeatRules.options[(index + 1) % RepeatRules.options.size]
-                        },
-                        onSubmit = submitQuickAdd,
-                        placeholder = "Add a task for today…",
+            Box {
+                IconButton(
+                    onClick = { overflowMenuOpen = true },
+                    modifier = Modifier.size(44.dp),
+                ) {
+                    Icon(
+                        imageVector = FocusIcons.MoreVert,
+                        contentDescription = "Timer settings",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
                     )
                 }
-
-                if (openCandidates.isNotEmpty()) {
-                    item {
-                        IdleTaskPickerCard(
-                            candidates = openCandidates,
-                            selectedTaskId = selectedTask?.id,
-                            onSelectTask = { onSelectTask(it.id) },
-                            onStartTask = { task ->
-                                onSelectTask(task.id)
-                                val dur = if (selectedMode == "stopwatch") 0 else selectedDurationSec
-                                pomodoro.start(task, dur, selectedMode)
+                DropdownMenu(
+                    expanded = overflowMenuOpen,
+                    onDismissRequest = { overflowMenuOpen = false },
+                ) {
+                    listOf(15, 25, 45, 60).forEach { mins ->
+                        val isCur = selectedMode == "pomodoro" && selectedDurationSec == mins * 60
+                        DropdownMenuItem(
+                            text = { Text("${mins}m Pomodoro") },
+                            trailingIcon = if (isCur) {
+                                { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                            } else null,
+                            enabled = !active,
+                            onClick = {
+                                overflowMenuOpen = false
+                                pomodoro.selectSessionConfig("pomodoro", mins * 60)
                             },
+                        )
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    listOf(0 to "No breaks", 5 * 60 to "5m break", 10 * 60 to "10m break").forEach { (sec, label) ->
+                        val isCur = timerState.breakLengthSeconds == sec
+                        DropdownMenuItem(
+                            text = { Text(label) },
+                            trailingIcon = if (isCur) {
+                                { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                            } else null,
+                            enabled = !running && !timerState.isStarting,
+                            onClick = {
+                                overflowMenuOpen = false
+                                pomodoro.setBreakLength(sec)
+                            },
+                        )
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    DropdownMenuItem(
+                        text = { Text("Focus Statistics") },
+                        onClick = {
+                            overflowMenuOpen = false
+                            onOpenStats()
+                        },
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.height(16.dp))
+
+        // Task selector row ("Focus >" or selected task title)
+        Surface(
+            onClick = {
+                if (!active) {
+                    showTaskPicker = true
+                }
+            },
+            enabled = !active,
+            shape = RoundedCornerShape(999.dp),
+            color = Color.Transparent,
+            modifier = Modifier
+                .padding(horizontal = 24.dp)
+                .heightIn(min = 44.dp),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                Text(
+                    text = focusRowLabel,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    color = if (active && !isBreak) {
+                        MaterialTheme.colorScheme.onBackground
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 260.dp),
+                )
+                if (!active) {
+                    Spacer(Modifier.width(2.dp))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = "Choose task",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(18.dp))
+
+        // Large circular progress ring & monospaced clock
+        val ringTrack = MaterialTheme.colorScheme.outlineVariant
+        val activeRingColor = if (active) accent else MaterialTheme.colorScheme.primary
+        Box(
+            modifier = Modifier
+                .size(252.dp)
+                .clip(CircleShape)
+                .then(
+                    if (running && !timerState.isStarting) {
+                        Modifier.clickable(
+                            onClickLabel = "Enter fullscreen timer",
+                            onClick = { fullscreenFocus = true },
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
+                .semantics {
+                    contentDescription = "Timer $clockText"
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val stroke = 3.dp.toPx()
+                val inset = stroke * 2f
+                drawCircle(
+                    color = ringTrack,
+                    radius = size.minDimension / 2f - inset,
+                    style = Stroke(width = stroke),
+                )
+                if (active && progress > 0f) {
+                    drawArc(
+                        color = activeRingColor,
+                        startAngle = -90f,
+                        sweepAngle = 360f * progress,
+                        useCenter = false,
+                        topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
+                        size = androidx.compose.ui.geometry.Size(
+                            size.width - inset * 2f,
+                            size.height - inset * 2f,
+                        ),
+                        style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round),
+                    )
+                }
+            }
+
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                if (active || timerState.isStarting) {
+                    Text(
+                        text = timerStatusText(timerState),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            letterSpacing = 1.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = accent,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                }
+                Text(
+                    text = clockText,
+                    style = MaterialTheme.typography.headlineLarge.copy(
+                        fontSize = 48.sp,
+                        lineHeight = 54.sp,
+                        fontWeight = FontWeight.Normal,
+                    ),
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+            }
+        }
+
+        Spacer(Modifier.height(20.dp))
+
+        // Compact non-cluttering session & break chips when idle
+        if (!active && !timerState.isStarting) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (selectedMode == "pomodoro") {
+                    Box {
+                        Surface(
+                            onClick = { durationMenuOpen = true },
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier.heightIn(min = 36.dp),
+                        ) {
+                            Text(
+                                text = "${selectedDurationSec / 60}m session",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = durationMenuOpen,
+                            onDismissRequest = { durationMenuOpen = false },
+                        ) {
+                            listOf(15, 25, 45, 60).forEach { mins ->
+                                DropdownMenuItem(
+                                    text = { Text("${mins}m Pomodoro") },
+                                    onClick = {
+                                        durationMenuOpen = false
+                                        pomodoro.selectSessionConfig("pomodoro", mins * 60)
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Box {
+                    Surface(
+                        onClick = { breakMenuOpen = true },
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.heightIn(min = 36.dp),
+                    ) {
+                        Text(
+                            text = if (timerState.breakLengthSeconds == 0) {
+                                "No breaks"
+                            } else {
+                                "${timerState.breakLengthSeconds / 60}m break"
+                            },
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = breakMenuOpen,
+                        onDismissRequest = { breakMenuOpen = false },
+                    ) {
+                        listOf(0 to "No breaks", 5 * 60 to "5m break", 10 * 60 to "10m break").forEach { (sec, label) ->
+                            DropdownMenuItem(
+                                text = { Text(label) },
+                                onClick = {
+                                    breakMenuOpen = false
+                                    pomodoro.setBreakLength(sec)
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(22.dp))
+        } else {
+            Spacer(Modifier.height(14.dp))
+        }
+
+        // Prominent Start / Pause / Resume / Stop controls
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            when {
+                timerState.isStarting -> {
+                    OutlinedButton(
+                        onClick = {
+                            pomodoro.reset()
+                            onShowToast("Timer cancelled")
+                        },
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 28.dp, vertical = 14.dp),
+                        modifier = Modifier
+                            .widthIn(min = 160.dp)
+                            .heightIn(min = 48.dp),
+                    ) {
+                        Text("Cancel", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+                running -> {
+                    FilledTonalButton(
+                        onClick = pomodoro::pause,
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 26.dp, vertical = 14.dp),
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text("Pause", style = MaterialTheme.typography.labelLarge)
+                    }
+                    OutlinedButton(
+                        onClick = pomodoro::stop,
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text("Stop", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+                active -> {
+                    Button(
+                        onClick = pomodoro::resume,
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                        ),
+                        contentPadding = PaddingValues(horizontal = 28.dp, vertical = 14.dp),
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text("Resume", style = MaterialTheme.typography.labelLarge)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            pomodoro.reset()
+                            onShowToast("Timer reset")
+                        },
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 22.dp, vertical = 14.dp),
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text("Reset", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+                else -> {
+                    Button(
+                        onClick = startFocus,
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                        ),
+                        contentPadding = PaddingValues(horizontal = 36.dp, vertical = 14.dp),
+                        modifier = Modifier
+                            .widthIn(min = 180.dp)
+                            .heightIn(min = 48.dp),
+                    ) {
+                        Text(
+                            text = "Start",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
                         )
                     }
                 }
             }
         }
-    }
-}
 
-@Composable
-private fun TodayFocusSummaryCard(
-    todayLoggedSeconds: Int,
-    todaySessionCount: Int,
-    breakLengthSeconds: Int,
-) {
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = "TODAY'S FOCUS",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.sp,
-                        letterSpacing = 0.7.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    text = TaskQueries.formattedDurationSummary(todayLoggedSeconds),
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
+        Spacer(Modifier.height(14.dp))
 
-            Spacer(Modifier.width(18.dp))
-            VerticalDivider(
-                modifier = Modifier.height(34.dp),
-                color = MaterialTheme.colorScheme.outlineVariant,
-            )
-            Spacer(Modifier.width(18.dp))
-
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = "SESSIONS",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.sp,
-                        letterSpacing = 0.7.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    text = todaySessionCount.toString(),
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
-
-            Spacer(Modifier.weight(1f))
-
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            ) {
-                Text(
-                    text = if (breakLengthSeconds == 0) {
-                        "No breaks"
-                    } else {
-                        "${breakLengthSeconds / 60}m breaks"
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun IdleTaskPickerCard(
-    candidates: List<Task>,
-    selectedTaskId: Long?,
-    onSelectTask: (Task) -> Unit,
-    onStartTask: (Task) -> Unit,
-) {
-    val visible = remember(candidates) { candidates.take(6) }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Today's summary (clickable -> opens Focus Statistics)
+        val todayMins = todayLoggedSeconds / 60
         Text(
-            text = "CHOOSE A TASK TO FOCUS ON",
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 10.sp,
-                letterSpacing = 0.7.sp,
-                fontWeight = FontWeight.SemiBold,
-            ),
+            text = "Today: $todayPomoCount Pomo · $todayMins min",
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(onClick = onOpenStats)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
         )
-        Card(
-            shape = RoundedCornerShape(14.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        ) {
-            Column {
-                visible.forEachIndexed { index, task ->
-                    val isSelected = selectedTaskId == task.id
-                    val isInbox = TaskQueries.isInInbox(task)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onSelectTask(task) }
-                            .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(16.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (isSelected) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.surfaceContainerHighest
-                                    }
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (isSelected) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(6.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.onPrimary),
-                                )
-                            }
-                        }
-                        Spacer(Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = task.title,
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = if (isInbox) "Inbox" else "Today",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        IconButton(
-                            onClick = { onStartTask(task) },
-                            modifier = Modifier.size(40.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .clip(RoundedCornerShape(7.dp))
-                                    .background(MaterialTheme.colorScheme.primaryContainer),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.PlayArrow,
-                                    contentDescription = "Start focus on ${task.title}",
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-                        }
-                    }
-                    if (index < visible.lastIndex) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    }
+
+        Spacer(Modifier.weight(1f))
+    }
+
+    if (showTaskPicker) {
+        PomodoroTaskPickerSheet(
+            tasks = tasks,
+            selectedTaskId = selectedTask?.id,
+            onDismiss = { showTaskPicker = false },
+            onSelectTask = { picked ->
+                onSelectTask(picked?.id)
+            },
+        )
+    }
+
+    if (showTaskComposer) {
+        TaskComposerSheet(
+            initialDate = Date(),
+            onDismiss = { showTaskComposer = false },
+            onSave = { title, notes, date, repeat ->
+                val added = viewModel.addTask(
+                    title = title,
+                    notes = notes,
+                    repeatRule = repeat,
+                    scheduledDate = date,
+                )
+                if (added != null) {
+                    onSelectTask(added.id)
+                    onShowToast("Added “${title.take(24)}”")
                 }
-            }
+            },
+        )
+    }
+
+    if (fullscreenFocus && running && !timerState.isStarting) {
+        FullscreenClockDialog(
+            clockText = clockText,
+            onDismiss = { fullscreenFocus = false },
+        )
+    }
+}
+
+@Composable
+private fun ModeTab(
+    label: String,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(role = Role.Tab, onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.titleLarge.copy(
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+            ),
+            color = when {
+                selected -> MaterialTheme.colorScheme.onBackground
+                enabled -> MaterialTheme.colorScheme.onSurfaceVariant
+                else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+            },
+        )
+        Spacer(Modifier.height(4.dp))
+        Box(
+            modifier = Modifier
+                .width(42.dp)
+                .height(3.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent),
+        )
+    }
+}
+
+@Composable
+private fun FullscreenClockDialog(
+    clockText: String,
+    onDismiss: () -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
+    ) {
+        BackHandler(onBack = onDismiss)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClickLabel = "Exit fullscreen clock",
+                    onClick = onDismiss,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = clockText,
+                style = MaterialTheme.typography.headlineLarge.copy(
+                    fontSize = 56.sp,
+                    lineHeight = 64.sp,
+                    fontWeight = FontWeight.Normal,
+                ),
+                fontFamily = FontFamily.Monospace,
+                color = Color.White,
+            )
         }
     }
 }

@@ -1,8 +1,10 @@
 package com.focuscore.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -10,26 +12,30 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -46,9 +52,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -94,9 +103,11 @@ fun TaskDetailScreen(
     var title by remember(task.id) { mutableStateOf(task.title) }
     var notes by remember(task.id) { mutableStateOf(task.notes) }
     var totalSeconds by remember(task.id) { mutableIntStateOf(task.pomodoroTotalSeconds) }
-    var repeatRule by remember(task.id) { mutableStateOf(task.repeatRule) }
+    var repeatRule by remember(task.id, task.repeatRule) { mutableStateOf(task.repeatRule) }
     var newSubtaskTitle by remember { mutableStateOf("") }
     var confirmDelete by remember { mutableStateOf(false) }
+    var showDateSheet by remember { mutableStateOf(false) }
+    var showRepeatSheet by remember { mutableStateOf(false) }
 
     val active = uiState.taskId == task.id
     val running = active && uiState.isRunning
@@ -111,71 +122,147 @@ fun TaskDetailScreen(
         viewModel.taskLoggedSeconds(task.id)
     }
 
-    val scheduleBadge = remember(task.scheduledDate) {
+    val scheduleBadge = remember(task.scheduledDate, task.done) {
         val scheduled = task.scheduledDate
         when {
             scheduled == null -> "Inbox"
             TaskQueries.isSameDay(scheduled, Date()) -> "Today"
-            TaskQueries.isOverdue(task) -> "Overdue · ${shortDateLabel(scheduled)}"
+            TaskQueries.isOverdue(task) && !task.done -> "Overdue · ${monthDayLabel(scheduled)}"
             else -> shortDateLabel(scheduled)
         }
+    }
+
+    val hasUnsavedTextEdits =
+        title.trim().ifBlank { task.title } != task.title ||
+            notes != task.notes ||
+            repeatRule != task.repeatRule ||
+            totalSeconds != task.pomodoroTotalSeconds
+
+    val saveDetails = {
+        if (hasUnsavedTextEdits) {
+            viewModel.updateTask(
+                taskId = task.id,
+                title = title,
+                notes = notes,
+                repeatRule = repeatRule,
+                pomodoroTotalSeconds = totalSeconds,
+            )
+        }
+    }
+
+    BackHandler(enabled = !showDateSheet && !showRepeatSheet && !confirmDelete) {
+        saveDetails()
+        navController.popBackStack()
     }
 
     Column(
         modifier = Modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        LazyColumn(
+        // Top navigation & action bar
+        Row(
             modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 760.dp),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 44.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .fillMaxWidth()
+                .widthIn(max = 760.dp)
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = "Task detail",
-                        style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.weight(1f),
+            IconButton(
+                onClick = {
+                    saveDetails()
+                    navController.popBackStack()
+                },
+                modifier = Modifier.size(44.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back",
+                    tint = MaterialTheme.colorScheme.onBackground,
+                )
+            }
+
+            Spacer(Modifier.weight(1f))
+
+            Surface(
+                onClick = { showDateSheet = true },
+                shape = RoundedCornerShape(999.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.DateRange,
+                        contentDescription = null,
+                        tint = if (TaskQueries.isOverdue(task) && !task.done) {
+                            FocusColors.errorAccent()
+                        } else if (task.scheduledDate != null) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.size(14.dp),
                     )
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    ) {
-                        Text(
-                            text = scheduleBadge,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (TaskQueries.isOverdue(task) && !task.done) {
-                                FocusColors.errorAccent()
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                        )
-                    }
-                    Spacer(Modifier.width(4.dp))
-                    if (!task.done) {
-                        TextButton(onClick = {
-                            val updated = viewModel.toggleDone(task)
-                            if (task.repeatRule != RepeatRules.NONE) {
-                                onShowToast(RepeatRules.advanceLabel(updated?.scheduledDate))
-                            } else {
-                                onShowToast("Completed")
-                            }
-                        }) { Text("Complete") }
-                    }
-                    IconButton(onClick = { confirmDelete = true }) {
-                        Icon(Icons.Filled.Delete, contentDescription = "Delete task")
-                    }
+                    Text(
+                        text = scheduleBadge,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (TaskQueries.isOverdue(task) && !task.done) {
+                            FocusColors.errorAccent()
+                        } else if (task.scheduledDate != null) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
                 }
             }
 
-            item {
+            Spacer(Modifier.width(4.dp))
+
+            IconButton(
+                onClick = {
+                    saveDetails()
+                    val updated = viewModel.toggleDone(task)
+                    if (!task.done && task.repeatRule != RepeatRules.NONE) {
+                        onShowToast(RepeatRules.advanceLabel(updated?.scheduledDate))
+                    } else {
+                        onShowToast(if (task.done) "Reopened" else "Completed")
+                    }
+                },
+                modifier = Modifier.size(44.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Check,
+                    contentDescription = if (task.done) "Reopen task" else "Complete task",
+                    tint = if (task.done) FocusColors.successAccent() else MaterialTheme.colorScheme.primary,
+                )
+            }
+
+            IconButton(
+                onClick = { confirmDelete = true },
+                modifier = Modifier.size(44.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Delete,
+                    contentDescription = "Delete task",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .widthIn(max = 760.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // Task title, notes, schedule & repeat card
+            item(key = "editor_card") {
                 Card(
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -184,7 +271,156 @@ fun TaskDetailScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(20.dp),
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        // Metadata row: Schedule & Repeat chips
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Surface(
+                                onClick = { showDateSheet = true },
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier.heightIn(min = 36.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.DateRange,
+                                        contentDescription = "Schedule",
+                                        tint = if (task.scheduledDate != null) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Text(
+                                        text = scheduleBadge,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = if (task.scheduledDate != null) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                onClick = { showRepeatSheet = true },
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier.heightIn(min = 36.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = FocusIcons.Repeat,
+                                        contentDescription = "Repeat",
+                                        tint = if (repeatRule != RepeatRules.NONE) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Text(
+                                        text = RepeatRules.label(repeatRule),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = if (repeatRule != RepeatRules.NONE) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                    )
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant,
+                        )
+
+                        // Title input
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            if (title.isEmpty()) {
+                                Text(
+                                    text = "Task title",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            BasicTextField(
+                                value = title,
+                                onValueChange = { title = it },
+                                textStyle = MaterialTheme.typography.titleLarge.copy(
+                                    fontSize = 20.sp,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                ),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                maxLines = 3,
+                                keyboardOptions = KeyboardOptions(
+                                    capitalization = KeyboardCapitalization.Sentences,
+                                    imeAction = ImeAction.Next,
+                                ),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+
+                        // Notes input
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 72.dp),
+                        ) {
+                            if (notes.isEmpty()) {
+                                Text(
+                                    text = "Notes or description…",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                                )
+                            }
+                            BasicTextField(
+                                value = notes,
+                                onValueChange = { notes = it },
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                ),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                keyboardOptions = KeyboardOptions(
+                                    capitalization = KeyboardCapitalization.Sentences,
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 72.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Pomodoro timer & length card
+            item(key = "pomodoro_card") {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(18.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Text(
@@ -195,7 +431,7 @@ fun TaskDetailScreen(
                                 running -> "FOCUSING"
                                 active && isBreak -> "BREAK PAUSED"
                                 active -> "PAUSED"
-                                else -> "READY"
+                                else -> "POMODORO"
                             },
                             style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.8.sp),
                             color = when {
@@ -206,7 +442,7 @@ fun TaskDetailScreen(
                             },
                             fontWeight = FontWeight.SemiBold,
                         )
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(6.dp))
                         Text(
                             text = formatClock(displaySeconds),
                             style = MaterialTheme.typography.headlineLarge,
@@ -222,22 +458,64 @@ fun TaskDetailScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Spacer(Modifier.height(16.dp))
+
+                        Spacer(Modifier.height(14.dp))
+
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                enabled = !running,
-                                shape = RoundedCornerShape(8.dp),
-                                onClick = {
-                                    if (active) {
-                                        pomodoro.resume()
-                                    } else {
+                            listOf(15 * 60, 25 * 60, 45 * 60, 60 * 60).forEach { seconds ->
+                                val selected = totalSeconds == seconds
+                                Surface(
+                                    onClick = {
+                                        totalSeconds = seconds
                                         viewModel.updateTask(
                                             taskId = task.id,
                                             title = title,
                                             notes = notes,
                                             repeatRule = repeatRule,
-                                            pomodoroTotalSeconds = totalSeconds,
+                                            pomodoroTotalSeconds = seconds,
                                         )
+                                        if (active && !running) pomodoro.reset()
+                                    },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerHigh
+                                    },
+                                    modifier = Modifier.heightIn(min = 36.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = "${seconds / 60}m",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = FontFamily.Monospace,
+                                                fontWeight = FontWeight.SemiBold,
+                                            ),
+                                            color = if (selected) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.height(14.dp))
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                enabled = !running,
+                                shape = RoundedCornerShape(22.dp),
+                                onClick = {
+                                    if (active) {
+                                        pomodoro.resume()
+                                    } else {
+                                        saveDetails()
                                         pomodoro.start(
                                             task.copy(
                                                 title = title.trim().ifBlank { task.title },
@@ -247,19 +525,22 @@ fun TaskDetailScreen(
                                         )
                                     }
                                 },
+                                modifier = Modifier.heightIn(min = 44.dp),
                             ) {
                                 Text(if (active) "Resume" else "Start ${totalSeconds / 60}m focus")
                             }
                             if (running) {
                                 OutlinedButton(
-                                    shape = RoundedCornerShape(8.dp),
+                                    shape = RoundedCornerShape(22.dp),
                                     onClick = { pomodoro.pause() },
+                                    modifier = Modifier.heightIn(min = 44.dp),
                                 ) { Text("Pause") }
                             }
                             if (active) {
                                 OutlinedButton(
-                                    shape = RoundedCornerShape(8.dp),
+                                    shape = RoundedCornerShape(22.dp),
                                     onClick = { pomodoro.stop() },
+                                    modifier = Modifier.heightIn(min = 44.dp),
                                 ) { Text("Stop") }
                             }
                         }
@@ -267,71 +548,31 @@ fun TaskDetailScreen(
                 }
             }
 
-            item {
-                Column {
-                    Text(
-                        text = "Pomodoro length",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(15 * 60, 25 * 60, 45 * 60, 60 * 60).forEach { seconds ->
-                            FilterChip(
-                                selected = totalSeconds == seconds,
-                                onClick = {
-                                    totalSeconds = seconds
-                                    viewModel.updateTask(
-                                        taskId = task.id,
-                                        title = title,
-                                        notes = notes,
-                                        repeatRule = repeatRule,
-                                        pomodoroTotalSeconds = seconds,
-                                    )
-                                    if (active && !running) pomodoro.reset()
-                                },
-                                label = { Text("${seconds / 60}m") },
-                            )
-                        }
-                    }
-                }
-            }
-
-            item {
-                Column {
-                    Text(
-                        text = "Repeat",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    RepeatRuleChips(
-                        selected = repeatRule,
-                        onSelect = { repeatRule = it },
-                    )
-                }
-            }
-
-            item {
+            // Subtasks card
+            item(key = "subtasks_card") {
                 Card(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 ) {
                     Column(
-                        modifier = Modifier.padding(14.dp),
+                        modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = "Subtasks",
-                                style = MaterialTheme.typography.labelLarge,
+                                text = "SUBTASKS",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    letterSpacing = 0.7.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.weight(1f),
                             )
                             if (subtasks.isNotEmpty()) {
                                 Text(
                                     text = "${subtasks.count { it.done }}/${subtasks.size}",
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
@@ -348,7 +589,7 @@ fun TaskDetailScreen(
                                 )
                                 Text(
                                     text = sub.title,
-                                    style = MaterialTheme.typography.bodySmall,
+                                    style = MaterialTheme.typography.bodyMedium,
                                     textDecoration = if (sub.done) TextDecoration.LineThrough else null,
                                     color = if (sub.done) {
                                         MaterialTheme.colorScheme.onSurfaceVariant
@@ -361,7 +602,7 @@ fun TaskDetailScreen(
                                 )
                                 IconButton(
                                     onClick = { viewModel.deleteTask(sub.id) },
-                                    modifier = Modifier.size(36.dp),
+                                    modifier = Modifier.size(44.dp),
                                 ) {
                                     Icon(
                                         imageVector = Icons.Filled.Close,
@@ -378,7 +619,7 @@ fun TaskDetailScreen(
                                 onValueChange = { newSubtaskTitle = it },
                                 placeholder = { Text("Add a subtask") },
                                 singleLine = true,
-                                shape = RoundedCornerShape(8.dp),
+                                shape = RoundedCornerShape(10.dp),
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                                 keyboardActions = KeyboardActions(onDone = {
                                     if (newSubtaskTitle.isNotBlank()) {
@@ -391,7 +632,8 @@ fun TaskDetailScreen(
                             Spacer(Modifier.width(8.dp))
                             FilledTonalButton(
                                 enabled = newSubtaskTitle.isNotBlank(),
-                                shape = RoundedCornerShape(8.dp),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.heightIn(min = 44.dp),
                                 onClick = {
                                     viewModel.addSubtask(task.id, newSubtaskTitle)
                                     newSubtaskTitle = ""
@@ -401,46 +643,95 @@ fun TaskDetailScreen(
                     }
                 }
             }
+        }
 
-            item {
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("Title") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.fillMaxWidth(),
+        // Bottom Save & Complete bar (modeled on screenshot 2)
+        Surface(
+            color = MaterialTheme.colorScheme.background,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column {
+                HorizontalDivider(
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant,
                 )
-            }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 760.dp)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    FilledTonalButton(
+                        onClick = {
+                            saveDetails()
+                            onShowToast("Saved changes")
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp),
+                    ) {
+                        Text("Save changes")
+                    }
 
-            item {
-                OutlinedTextField(
-                    value = notes,
-                    onValueChange = { notes = it },
-                    label = { Text("Notes") },
-                    minLines = 3,
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-
-            item {
-                Button(
-                    onClick = {
-                        viewModel.updateTask(
-                            taskId = task.id,
-                            title = title,
-                            notes = notes,
-                            repeatRule = repeatRule,
-                            pomodoroTotalSeconds = totalSeconds,
+                    Button(
+                        onClick = {
+                            saveDetails()
+                            val updated = viewModel.toggleDone(task)
+                            if (!task.done && task.repeatRule != RepeatRules.NONE) {
+                                onShowToast(RepeatRules.advanceLabel(updated?.scheduledDate))
+                            } else {
+                                onShowToast(if (task.done) "Reopened" else "Completed")
+                            }
+                            if (!task.done) navController.popBackStack()
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.primary,
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp),
+                    ) {
+                        Text(
+                            text = if (task.done) "Reopen" else "Complete",
+                            fontWeight = FontWeight.SemiBold,
                         )
-                        onShowToast("Saved changes")
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(8.dp),
-                ) { Text("Save changes") }
+                    }
+                }
             }
         }
+    }
+
+    if (showDateSheet) {
+        DatePickerSheet(
+            initialDate = task.scheduledDate,
+            onDismiss = { showDateSheet = false },
+            onSelectDate = { picked ->
+                viewModel.rescheduleTask(task.id, picked)
+                onShowToast(
+                    if (picked == null) "Moved to Inbox"
+                    else "Scheduled for ${scheduleDisplayLabel(picked)}"
+                )
+                showDateSheet = false
+            },
+        )
+    }
+
+    if (showRepeatSheet) {
+        RepeatPickerSheet(
+            selectedRule = repeatRule,
+            anchorDate = task.scheduledDate ?: Date(),
+            onDismiss = { showRepeatSheet = false },
+            onSelectRule = { picked ->
+                repeatRule = picked
+                viewModel.setRepeatRule(task.id, picked)
+                onShowToast("Repeat: ${RepeatRules.label(picked)}")
+                showRepeatSheet = false
+            },
+        )
     }
 
     if (confirmDelete) {
@@ -460,23 +751,5 @@ fun TaskDetailScreen(
                 TextButton(onClick = { confirmDelete = false }) { Text("Cancel") }
             },
         )
-    }
-}
-
-@Composable
-private fun RepeatRuleChips(selected: String, onSelect: (String) -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        RepeatRules.options.forEach { rule ->
-            FilterChip(
-                selected = selected == rule,
-                onClick = { onSelect(rule) },
-                label = { Text(RepeatRules.label(rule)) },
-            )
-        }
     }
 }

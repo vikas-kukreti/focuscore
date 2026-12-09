@@ -1,10 +1,12 @@
 package com.focuscore
 
 import com.focuscore.model.DayTaskCount
+import com.focuscore.model.RepeatRules
 import com.focuscore.model.Task
 import com.focuscore.model.TaskQueries
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Calendar
@@ -130,5 +132,75 @@ class TaskQueriesTest {
         assertEquals(35, ukGrid.size)
         assertEquals(TaskQueries.dayKey(calAt(2026, Calendar.NOVEMBER, 30), ukCal), TaskQueries.dayKey(ukGrid.first(), ukCal))
         assertEquals("Mon", TaskQueries.orderedWeekdayLabels(ukCal, Locale.UK).first())
+    }
+
+    @Test
+    fun completedTasksExcludesOpenDeletedAndSubtasksAndSortsNewestFirst() {
+        val tasks = listOf(
+            Task(id = 1, title = "Earlier done", done = true, updatedAt = 100L),
+            Task(id = 2, title = "Latest done", done = true, updatedAt = 300L, notes = "shipped"),
+            Task(id = 3, title = "Still open", done = false, updatedAt = 500L),
+            Task(id = 4, title = "Deleted done", done = true, updatedAt = 600L, deletedAt = 650L),
+            Task(id = 5, title = "Subtask done", parentId = 2L, done = true, updatedAt = 700L),
+        )
+
+        val completed = TaskQueries.completedTasks(tasks)
+        assertEquals(listOf("Latest done", "Earlier done"), completed.map { it.title })
+
+        val searched = TaskQueries.completedTasks(tasks, searchQuery = "shipped")
+        assertEquals(listOf("Latest done"), searched.map { it.title })
+    }
+
+    @Test
+    fun reschedulingUpdatesTodayInboxAndCalendarFilters() {
+        val usCal = Calendar.getInstance(Locale.US)
+        val today = calAt(2026, Calendar.DECEMBER, 9, hour = 10)
+        val tomorrow = calAt(2026, Calendar.DECEMBER, 10, hour = 10)
+
+        val initial = listOf(
+            Task(id = 1, title = "Move to tomorrow", scheduledDate = today),
+            Task(id = 2, title = "Move to today", scheduledDate = null),
+            Task(id = 3, title = "Clear to inbox", scheduledDate = tomorrow),
+        )
+
+        val rescheduled = initial.map { task ->
+            when (task.id) {
+                1L -> task.copy(scheduledDate = TaskQueries.startOfDay(tomorrow, usCal))
+                2L -> task.copy(scheduledDate = TaskQueries.startOfDay(today, usCal))
+                3L -> task.copy(scheduledDate = null)
+                else -> task
+            }
+        }
+
+        assertEquals(listOf("Move to today"), TaskQueries.todayTasks(rescheduled, now = today, calendar = usCal).map { it.title })
+        assertEquals(listOf("Clear to inbox"), TaskQueries.inboxTasks(rescheduled).map { it.title })
+        assertEquals(listOf("Move to tomorrow"), TaskQueries.tasksForDay(rescheduled, day = tomorrow, calendar = usCal).map { it.title })
+        val counts = TaskQueries.dayTaskCounts(rescheduled, calendar = usCal)
+        assertEquals(DayTaskCount(open = 1, done = 0), counts[TaskQueries.dayKey(today, usCal)])
+        assertEquals(DayTaskCount(open = 1, done = 0), counts[TaskQueries.dayKey(tomorrow, usCal)])
+    }
+
+    @Test
+    fun repeatSheetOptionsAreRestrictedToSupportedRulesWithFormattedHints() {
+        assertEquals(
+            listOf("none", "daily", "weekly", "monthly", "weekdays"),
+            RepeatRules.sheetOptions,
+        )
+        assertFalse(RepeatRules.sheetOptions.contains("yearly"))
+        assertFalse(RepeatRules.sheetOptions.contains("custom"))
+
+        val usCal = Calendar.getInstance(Locale.US)
+        val wedDec9 = calAt(2026, Calendar.DECEMBER, 9)
+        assertEquals("None", RepeatRules.sheetTitle("none"))
+        assertEquals("Daily", RepeatRules.sheetTitle("daily"))
+        assertEquals("Weekly", RepeatRules.sheetTitle("weekly"))
+        assertEquals("Monthly", RepeatRules.sheetTitle("monthly"))
+        assertEquals("Every Weekday", RepeatRules.sheetTitle("weekdays"))
+
+        assertNull(RepeatRules.sheetSubtitle("none", wedDec9, usCal, Locale.US))
+        assertNull(RepeatRules.sheetSubtitle("daily", wedDec9, usCal, Locale.US))
+        assertEquals("(Wed)", RepeatRules.sheetSubtitle("weekly", wedDec9, usCal, Locale.US))
+        assertEquals("(Day 9)", RepeatRules.sheetSubtitle("monthly", wedDec9, usCal, Locale.US))
+        assertEquals("(Mon - Fri)", RepeatRules.sheetSubtitle("weekdays", wedDec9, usCal, Locale.US))
     }
 }

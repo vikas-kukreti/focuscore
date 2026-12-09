@@ -2,8 +2,15 @@ package com.focuscore.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,12 +24,12 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -78,12 +85,15 @@ import com.focuscore.model.TimerUiState
 import com.focuscore.ui.theme.FocusColors
 import com.focuscore.viewmodel.SyncStatusUi
 import kotlinx.coroutines.launch
+import java.util.Calendar
 
 const val ROUTE_TODAY = "today"
 const val ROUTE_INBOX = "inbox"
+const val ROUTE_COMPLETED = "completed"
 const val ROUTE_CALENDAR = "calendar"
 const val ROUTE_POMODORO = "pomodoro"
 const val ROUTE_SETTINGS = "settings"
+const val ROUTE_FOCUS_STATS = "focus_stats"
 const val ROUTE_TASK_DETAIL = "task_detail"
 const val ROUTE_QR_SCANNER = "qr_scanner"
 
@@ -94,6 +104,7 @@ enum class FocusDestination(
 ) {
     Today(ROUTE_TODAY, "Today", supportsSearch = true),
     Inbox(ROUTE_INBOX, "Inbox", supportsSearch = true),
+    Completed(ROUTE_COMPLETED, "Completed", supportsSearch = true),
     Calendar(ROUTE_CALENDAR, "Calendar", supportsSearch = true),
     Pomodoro(ROUTE_POMODORO, "Pomodoro", supportsSearch = false),
     Settings(ROUTE_SETTINGS, "Settings", supportsSearch = false),
@@ -102,18 +113,30 @@ enum class FocusDestination(
     fun icon(isSelected: Boolean): ImageVector = when (this) {
         Today -> FocusIcons.Today
         Inbox -> FocusIcons.Inbox
+        Completed -> FocusIcons.Completed
         Calendar -> if (isSelected) Icons.Filled.DateRange else Icons.Outlined.DateRange
         Pomodoro -> FocusIcons.Timer
         Settings -> if (isSelected) Icons.Filled.Settings else Icons.Outlined.Settings
     }
 
     companion object {
-        val taskDestinations = listOf(Today, Inbox, Calendar)
+        val drawerTaskDestinations = listOf(Today, Inbox, Completed)
+        val wideTaskDestinations = listOf(Today, Inbox, Completed, Calendar)
         val workspaceDestinations = listOf(Pomodoro, Settings)
 
         fun fromRoute(route: String?): FocusDestination? =
             entries.firstOrNull { it.route == route }
     }
+}
+
+private enum class PhoneBottomTab(
+    val route: String,
+    val label: String,
+) {
+    Tasks(ROUTE_TODAY, "Tasks"),
+    Calendar(ROUTE_CALENDAR, "Calendar"),
+    Pomodoro(ROUTE_POMODORO, "Pomodoro"),
+    Settings(ROUTE_SETTINGS, "Settings"),
 }
 
 @Composable
@@ -123,6 +146,7 @@ fun FocusAppShell(
     headerSubtitle: String,
     todayOpenCount: Int,
     inboxOpenCount: Int,
+    completedCount: Int,
     timerState: TimerUiState,
     selectedMode: String,
     selectedDurationSec: Int,
@@ -132,11 +156,11 @@ fun FocusAppShell(
     motionEnabled: Boolean,
     onSelectDestination: (String) -> Unit,
     onToggleQuickTimer: () -> Unit,
-    content: @Composable () -> Unit,
+    content: @Composable (isCompactShell: Boolean) -> Unit,
 ) {
     val activeDestination = FocusDestination.fromRoute(currentRoute)
     val isTopLevel = activeDestination != null
-    val isFullScreenScanner = currentRoute == ROUTE_QR_SCANNER
+    val isFullScreenPush = !isTopLevel
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     var narrowSearchOpen by remember { mutableStateOf(false) }
@@ -152,8 +176,13 @@ fun FocusAppShell(
         }
 
         if (isWideLayout) {
-            if (isFullScreenScanner) {
-                content()
+            if (isFullScreenPush) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background,
+                ) {
+                    content(false)
+                }
             } else {
                 Row(
                     modifier = Modifier
@@ -162,9 +191,11 @@ fun FocusAppShell(
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start)),
                 ) {
                     SidebarPanel(
+                        isPhoneDrawer = false,
                         activeRoute = activeDestinationRoute,
                         todayOpenCount = todayOpenCount,
                         inboxOpenCount = inboxOpenCount,
+                        completedCount = completedCount,
                         timerState = timerState,
                         selectedMode = selectedMode,
                         selectedDurationSec = selectedDurationSec,
@@ -172,18 +203,15 @@ fun FocusAppShell(
                         searchQuery = searchQuery,
                         onSearchQueryChange = { next ->
                             onSearchQueryChange(next)
-                            if (next.isNotBlank() &&
-                                activeDestination != null &&
-                                !activeDestination.supportsSearch
-                            ) {
+                            if (next.isNotBlank() && !activeDestination.supportsSearch) {
                                 onSelectDestination(ROUTE_TODAY)
                             }
                         },
-                        showSearchField = true,
+                        onSearchSubmit = {},
                         motionEnabled = motionEnabled,
                         onSelectDestination = navigateAndCloseDrawer,
                         modifier = Modifier
-                            .width(232.dp)
+                            .width(236.dp)
                             .fillMaxHeight(),
                     )
 
@@ -198,34 +226,32 @@ fun FocusAppShell(
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     ) {
                         Column(modifier = Modifier.fillMaxSize()) {
-                            if (activeDestination != null) {
-                                ShellTopBar(
-                                    destination = activeDestination,
-                                    subtitle = headerSubtitle,
-                                    showMenuButton = false,
-                                    onOpenMenu = {},
-                                    timerState = timerState,
-                                    selectedMode = selectedMode,
-                                    selectedDurationSec = selectedDurationSec,
-                                    motionEnabled = motionEnabled,
-                                    onOpenPomodoro = { navigateAndCloseDrawer(ROUTE_POMODORO) },
-                                    onToggleQuickTimer = onToggleQuickTimer,
-                                    searchActive = searchQuery.isNotEmpty(),
-                                    onToggleSearch = {
-                                        if (searchQuery.isNotEmpty()) onSearchQueryChange("")
-                                    },
-                                    showSearchToggle = false,
+                            ShellTopBar(
+                                destination = activeDestination,
+                                subtitle = headerSubtitle,
+                                showMenuButton = false,
+                                onOpenMenu = {},
+                                timerState = timerState,
+                                selectedMode = selectedMode,
+                                selectedDurationSec = selectedDurationSec,
+                                motionEnabled = motionEnabled,
+                                onOpenPomodoro = { navigateAndCloseDrawer(ROUTE_POMODORO) },
+                                onToggleQuickTimer = onToggleQuickTimer,
+                                searchActive = searchQuery.isNotEmpty(),
+                                onToggleSearch = {
+                                    if (searchQuery.isNotEmpty()) onSearchQueryChange("")
+                                },
+                                showSearchToggle = false,
+                            )
+                            if (activeDestination.supportsSearch && searchQuery.isNotEmpty()) {
+                                ActiveSearchBanner(
+                                    query = searchQuery,
+                                    onClear = { onSearchQueryChange("") },
                                 )
-                                if (activeDestination.supportsSearch && searchQuery.isNotEmpty()) {
-                                    ActiveSearchBanner(
-                                        query = searchQuery,
-                                        onClear = { onSearchQueryChange("") },
-                                    )
-                                }
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                                content()
+                                content(false)
                             }
                         }
                     }
@@ -238,25 +264,34 @@ fun FocusAppShell(
 
             ModalNavigationDrawer(
                 drawerState = drawerState,
-                gesturesEnabled = isTopLevel && !isFullScreenScanner,
+                gesturesEnabled = isTopLevel,
+                scrimColor = Color.Black.copy(alpha = 0.65f),
                 drawerContent = {
                     ModalDrawerSheet(
-                        modifier = Modifier.width(280.dp),
+                        modifier = Modifier.width(288.dp),
                         drawerContainerColor = MaterialTheme.colorScheme.surfaceContainer,
                         drawerContentColor = MaterialTheme.colorScheme.onSurface,
-                        drawerShape = RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp),
+                        drawerShape = RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp),
                     ) {
                         SidebarPanel(
+                            isPhoneDrawer = true,
                             activeRoute = activeDestinationRoute,
                             todayOpenCount = todayOpenCount,
                             inboxOpenCount = inboxOpenCount,
+                            completedCount = completedCount,
                             timerState = timerState,
                             selectedMode = selectedMode,
                             selectedDurationSec = selectedDurationSec,
                             syncUi = syncUi,
                             searchQuery = searchQuery,
                             onSearchQueryChange = onSearchQueryChange,
-                            showSearchField = false,
+                            onSearchSubmit = {
+                                if (activeDestination == null || !activeDestination.supportsSearch) {
+                                    navigateAndCloseDrawer(ROUTE_TODAY)
+                                } else {
+                                    scope.launch { drawerState.close() }
+                                }
+                            },
                             motionEnabled = motionEnabled,
                             onSelectDestination = navigateAndCloseDrawer,
                             modifier = Modifier.fillMaxSize(),
@@ -264,19 +299,52 @@ fun FocusAppShell(
                     }
                 },
             ) {
-                if (isFullScreenScanner) {
-                    content()
+                if (isFullScreenPush) {
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.background,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .windowInsetsPadding(WindowInsets.safeDrawing),
+                        ) {
+                            content(true)
+                        }
+                    }
                 } else {
+                    val showShellTopBar = activeDestination == FocusDestination.Today ||
+                        activeDestination == FocusDestination.Inbox ||
+                        activeDestination == FocusDestination.Completed
+
                     Scaffold(
                         containerColor = MaterialTheme.colorScheme.background,
-                        contentWindowInsets = WindowInsets.safeDrawing,
+                        contentWindowInsets = WindowInsets.safeDrawing.only(
+                            WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+                        ),
+                        bottomBar = {
+                            PhoneBottomNavBar(
+                                activeRoute = activeDestinationRoute,
+                                timerRunning = timerState.isRunning,
+                                motionEnabled = motionEnabled,
+                                onSelectTab = { tabRoute ->
+                                    if (tabRoute == ROUTE_TODAY &&
+                                        activeDestinationRoute in listOf(ROUTE_TODAY, ROUTE_INBOX, ROUTE_COMPLETED)
+                                    ) {
+                                        onSelectDestination(ROUTE_TODAY)
+                                    } else {
+                                        onSelectDestination(tabRoute)
+                                    }
+                                },
+                            )
+                        },
                     ) { innerPadding ->
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(innerPadding),
                         ) {
-                            if (activeDestination != null) {
+                            if (showShellTopBar) {
                                 ShellTopBar(
                                     destination = activeDestination,
                                     subtitle = headerSubtitle,
@@ -302,6 +370,16 @@ fun FocusAppShell(
                                 AnimatedVisibility(
                                     visible = activeDestination.supportsSearch &&
                                         (narrowSearchOpen || searchQuery.isNotEmpty()),
+                                    enter = if (motionEnabled) {
+                                        fadeIn(tween(180)) + expandVertically(tween(180))
+                                    } else {
+                                        fadeIn(tween(0))
+                                    },
+                                    exit = if (motionEnabled) {
+                                        fadeOut(tween(150)) + shrinkVertically(tween(150))
+                                    } else {
+                                        fadeOut(tween(0))
+                                    },
                                 ) {
                                     Box(
                                         modifier = Modifier
@@ -321,16 +399,164 @@ fun FocusAppShell(
                                         )
                                     }
                                 }
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             }
                             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                                content()
+                                content(true)
                             }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PhoneBottomNavBar(
+    activeRoute: String,
+    timerRunning: Boolean,
+    motionEnabled: Boolean,
+    onSelectTab: (String) -> Unit,
+) {
+    val activeTab = when (activeRoute) {
+        ROUTE_TODAY, ROUTE_INBOX, ROUTE_COMPLETED -> PhoneBottomTab.Tasks
+        ROUTE_CALENDAR -> PhoneBottomTab.Calendar
+        ROUTE_POMODORO -> PhoneBottomTab.Pomodoro
+        ROUTE_SETTINGS -> PhoneBottomTab.Settings
+        else -> PhoneBottomTab.Tasks
+    }
+    val todayNumber = remember {
+        Calendar.getInstance().get(Calendar.DAY_OF_MONTH).toString()
+    }
+
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column {
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant,
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .height(58.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PhoneBottomTab.entries.forEach { tab ->
+                    val isSelected = tab == activeTab
+                    val tint by animateColorAsState(
+                        targetValue = if (isSelected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        animationSpec = tween(durationMillis = if (motionEnabled) 180 else 0),
+                        label = "bottom-tab-tint",
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clickable(role = Role.Tab) { onSelectTab(tab.route) }
+                            .semantics {
+                                contentDescription = tab.label
+                                selected = isSelected
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        when (tab) {
+                            PhoneBottomTab.Tasks -> {
+                                Icon(
+                                    imageVector = if (isSelected) {
+                                        FocusIcons.TasksTabFilled
+                                    } else {
+                                        FocusIcons.TasksTabOutline
+                                    },
+                                    contentDescription = null,
+                                    tint = tint,
+                                    modifier = Modifier.size(23.dp),
+                                )
+                            }
+                            PhoneBottomTab.Calendar -> {
+                                CalendarBadgeIcon(
+                                    dayText = todayNumber,
+                                    isSelected = isSelected,
+                                    tint = tint,
+                                )
+                            }
+                            PhoneBottomTab.Pomodoro -> {
+                                Box(contentAlignment = Alignment.TopEnd) {
+                                    Icon(
+                                        imageVector = if (isSelected) {
+                                            FocusIcons.PomodoroTabFilled
+                                        } else {
+                                            FocusIcons.PomodoroTabOutline
+                                        },
+                                        contentDescription = null,
+                                        tint = tint,
+                                        modifier = Modifier.size(23.dp),
+                                    )
+                                    if (timerRunning && !isSelected) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(7.dp)
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.primary),
+                                        )
+                                    }
+                                }
+                            }
+                            PhoneBottomTab.Settings -> {
+                                Icon(
+                                    imageVector = if (isSelected) {
+                                        FocusIcons.SettingsTabFilled
+                                    } else {
+                                        FocusIcons.SettingsTabOutline
+                                    },
+                                    contentDescription = null,
+                                    tint = tint,
+                                    modifier = Modifier.size(23.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CalendarBadgeIcon(
+    dayText: String,
+    isSelected: Boolean,
+    tint: Color,
+) {
+    val bgColor = if (isSelected) tint else Color.Transparent
+    val borderColor = tint
+    val textColor = if (isSelected) MaterialTheme.colorScheme.onPrimary else tint
+    Box(
+        modifier = Modifier
+            .size(21.dp)
+            .clip(RoundedCornerShape(5.dp))
+            .background(bgColor)
+            .border(width = 1.9.dp, color = borderColor, shape = RoundedCornerShape(5.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = dayText,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 10.sp,
+                lineHeight = 10.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+            ),
+            color = textColor,
+        )
     }
 }
 
@@ -357,7 +583,7 @@ private fun ShellTopBar(
                 start = if (showMenuButton) 8.dp else 20.dp,
                 end = if (showMenuButton) 12.dp else 20.dp,
                 top = 10.dp,
-                bottom = 10.dp,
+                bottom = 8.dp,
             ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -394,7 +620,7 @@ private fun ShellTopBar(
             }
         }
 
-        if (destination.supportsSearch) {
+        if (destination.supportsSearch && (timerState.taskId != 0L || timerState.taskTitle.isNotBlank() || !showMenuButton)) {
             Spacer(Modifier.width(8.dp))
             CompactTimerChip(
                 state = timerState,
@@ -410,7 +636,7 @@ private fun ShellTopBar(
             Spacer(Modifier.width(4.dp))
             IconButton(
                 onClick = onToggleSearch,
-                modifier = Modifier.size(40.dp),
+                modifier = Modifier.size(44.dp),
             ) {
                 Icon(
                     imageVector = if (searchActive) Icons.Filled.Close else Icons.Filled.Search,
@@ -420,7 +646,7 @@ private fun ShellTopBar(
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(21.dp),
                 )
             }
         }
@@ -460,16 +686,18 @@ private fun ActiveSearchBanner(
 
 @Composable
 private fun SidebarPanel(
+    isPhoneDrawer: Boolean,
     activeRoute: String,
     todayOpenCount: Int,
     inboxOpenCount: Int,
+    completedCount: Int,
     timerState: TimerUiState,
     selectedMode: String,
     selectedDurationSec: Int,
     syncUi: SyncStatusUi,
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
-    showSearchField: Boolean,
+    onSearchSubmit: () -> Unit,
     motionEnabled: Boolean,
     onSelectDestination: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -481,7 +709,7 @@ private fun SidebarPanel(
                 .fillMaxHeight()
                 .padding(horizontal = 12.dp, vertical = 14.dp),
         ) {
-            // Brand header: FocusCore mark + wordmark + Personal label
+            // Brand header: FocusCore mark + wordmark + Settings icon on phone drawer
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -489,40 +717,59 @@ private fun SidebarPanel(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 FocusMark(size = 24.dp)
-                Spacer(Modifier.width(9.dp))
+                Spacer(Modifier.width(10.dp))
                 Text(
                     text = "FocusCore",
                     style = MaterialTheme.typography.titleMedium.copy(
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
                     ),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
+                    modifier = Modifier.weight(1f),
                 )
-                Spacer(Modifier.width(6.dp))
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                ) {
-                    Text(
-                        text = "Personal",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                    )
+                if (isPhoneDrawer) {
+                    IconButton(
+                        onClick = { onSelectDestination(ROUTE_SETTINGS) },
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        Icon(
+                            imageVector = FocusIcons.SettingsTabOutline,
+                            contentDescription = "Settings",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    ) {
+                        Text(
+                            text = "Personal",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                        )
+                    }
                 }
             }
 
-            if (showSearchField) {
-                Spacer(Modifier.height(12.dp))
-                SidebarSearchField(
-                    value = searchQuery,
-                    onValueChange = onSearchQueryChange,
-                    onClearOrClose = { onSearchQueryChange("") },
-                )
-            }
+            Spacer(Modifier.height(10.dp))
+            SidebarSearchField(
+                value = searchQuery,
+                onValueChange = onSearchQueryChange,
+                onClearOrClose = { onSearchQueryChange("") },
+                onSubmit = onSearchSubmit,
+            )
 
             Spacer(Modifier.height(14.dp))
+
+            val taskList = if (isPhoneDrawer) {
+                FocusDestination.drawerTaskDestinations
+            } else {
+                FocusDestination.wideTaskDestinations
+            }
 
             Column(
                 modifier = Modifier
@@ -531,10 +778,11 @@ private fun SidebarPanel(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 SidebarSection(title = "TASKS") {
-                    FocusDestination.taskDestinations.forEach { dest ->
+                    taskList.forEach { dest ->
                         val count = when (dest) {
                             FocusDestination.Today -> todayOpenCount
                             FocusDestination.Inbox -> inboxOpenCount
+                            FocusDestination.Completed -> completedCount
                             else -> 0
                         }
                         SidebarNavRow(
@@ -550,20 +798,22 @@ private fun SidebarPanel(
                     }
                 }
 
-                SidebarSection(title = "WORKSPACE") {
-                    val timerActive = timerState.taskId != 0L || timerState.taskTitle.isNotBlank()
-                    val timerAccent = timerAccentColor(timerState, motionEnabled)
-                    FocusDestination.workspaceDestinations.forEach { dest ->
-                        SidebarNavRow(
-                            destination = dest,
-                            selected = activeRoute == dest.route,
-                            count = null,
-                            showActiveDot = dest == FocusDestination.Pomodoro && timerActive,
-                            dotColor = timerAccent,
-                            dotBreathing = timerState.isRunning,
-                            motionEnabled = motionEnabled,
-                            onClick = { onSelectDestination(dest.route) },
-                        )
+                if (!isPhoneDrawer) {
+                    SidebarSection(title = "WORKSPACE") {
+                        val timerActive = timerState.taskId != 0L || timerState.taskTitle.isNotBlank()
+                        val timerAccent = timerAccentColor(timerState, motionEnabled)
+                        FocusDestination.workspaceDestinations.forEach { dest ->
+                            SidebarNavRow(
+                                destination = dest,
+                                selected = activeRoute == dest.route,
+                                count = null,
+                                showActiveDot = dest == FocusDestination.Pomodoro && timerActive,
+                                dotColor = timerAccent,
+                                dotBreathing = timerState.isRunning,
+                                motionEnabled = motionEnabled,
+                                onClick = { onSelectDestination(dest.route) },
+                            )
+                        }
                     }
                 }
             }
@@ -586,7 +836,7 @@ private fun SidebarPanel(
             )
         }
 
-        if (showSearchField) {
+        if (!isPhoneDrawer) {
             VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
     }
@@ -630,20 +880,20 @@ private fun SidebarNavRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(bg)
             .clickable(role = Role.Tab, onClick = onClick)
             .semantics { this.selected = selected }
-            .padding(horizontal = 10.dp, vertical = 9.dp),
+            .padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             imageVector = destination.icon(selected),
             contentDescription = null,
             tint = iconTint,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(19.dp),
         )
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(12.dp))
         Text(
             text = destination.label,
             style = MaterialTheme.typography.bodyMedium.copy(
@@ -675,21 +925,22 @@ private fun SidebarNavRow(
 }
 
 @Composable
-private fun SidebarSearchField(
+fun SidebarSearchField(
     value: String,
     onValueChange: (String) -> Unit,
     onClearOrClose: () -> Unit,
+    onSubmit: () -> Unit = {},
 ) {
     val focusManager = LocalFocusManager.current
     Surface(
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
@@ -716,7 +967,10 @@ private fun SidebarSearchField(
                     ),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                    keyboardActions = KeyboardActions(onSearch = {
+                        focusManager.clearFocus()
+                        onSubmit()
+                    }),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -726,7 +980,7 @@ private fun SidebarSearchField(
                     contentDescription = "Clear search",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
-                        .size(16.dp)
+                        .size(18.dp)
                         .clip(CircleShape)
                         .clickable(onClick = onClearOrClose),
                 )
@@ -763,13 +1017,15 @@ private fun SidebarTimerCard(
 
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { contentDescription = "Pomodoro timer $status $clockText" },
     ) {
         Column(
-            modifier = Modifier.padding(10.dp),
+            modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -829,9 +1085,9 @@ private fun SidebarSyncRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 6.dp),
+            .padding(horizontal = 6.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(

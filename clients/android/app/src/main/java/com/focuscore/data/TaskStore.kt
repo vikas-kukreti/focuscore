@@ -87,6 +87,19 @@ object TaskStore {
         })
     }
 
+    /** Updates a task's scheduled local day (null moves it to Inbox) and marks it dirty for sync. */
+    fun reschedule(context: Context, taskId: Long, scheduledDate: Date?) {
+        val now = System.currentTimeMillis()
+        val normalized = scheduledDate?.let { com.focuscore.model.TaskQueries.startOfDay(it) }
+        save(context, load(context).map {
+            if (it.id == taskId) {
+                it.copy(scheduledDate = normalized, updatedAt = now, isDirty = true)
+            } else {
+                it
+            }
+        })
+    }
+
     /**
      * Completes a task. Repeating tasks advance to their next occurrence and
      * stay open; one-off tasks are marked done. `today` is the local
@@ -201,6 +214,13 @@ object TaskStore {
         val todayStr = todayString()
         return loadTimeEntries(context)
             .count { dayString(Date(it.endedAt)) == todayStr }
+    }
+
+    /** Completed Pomodoro sessions only; stopwatch entries do not count as Pomodoros. */
+    fun todayPomoCount(context: Context): Int {
+        val todayStr = todayString()
+        return loadTimeEntries(context)
+            .count { it.mode == "pomodoro" && dayString(Date(it.endedAt)) == todayStr }
     }
 
     fun taskLoggedSeconds(context: Context, taskId: Long): Int =
