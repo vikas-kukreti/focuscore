@@ -337,6 +337,18 @@ internal sealed class TaskRow : Control
     private string MetaText()
     {
         var parts = new System.Collections.Generic.List<string>();
+        if (!string.IsNullOrWhiteSpace(Task.ScheduleText))
+        {
+            parts.Add(Task.ScheduleText);
+        }
+        if (Task.ReminderTimeMin is int reminderMin)
+        {
+            parts.Add($"⏰ {reminderMin / 60:00}:{reminderMin % 60:00}");
+        }
+        if (Task.SnoozedUntilMs is long snoozeMs && snoozeMs > DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())
+        {
+            parts.Add("Snoozed");
+        }
         if (Task.RepeatRule != "none")
         {
             parts.Add(Task.RepeatText);

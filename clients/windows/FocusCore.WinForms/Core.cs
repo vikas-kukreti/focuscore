@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -20,8 +21,17 @@ public sealed class TaskItem
     [JsonPropertyName("notes")] public string Notes { get; set; } = string.Empty;
     [JsonPropertyName("status")] public string Status { get; set; } = "todo";
     [JsonPropertyName("scheduled_date")] public string? ScheduledDate { get; set; }
+    [JsonPropertyName("scheduled_time_min")] public int? ScheduledTimeMin { get; set; }
+    [JsonPropertyName("duration_min")] public int? DurationMin { get; set; }
+    [JsonPropertyName("reminder_enabled")] public bool ReminderEnabled { get; set; } = true;
+    [JsonPropertyName("reminder_time_min")] public int? ReminderTimeMin { get; set; }
+    [JsonPropertyName("reminder_offset_min")] public int ReminderOffsetMin { get; set; }
+    [JsonPropertyName("snoozed_until_ms")] public long? SnoozedUntilMs { get; set; }
     [JsonPropertyName("sort_order")] public int SortOrder { get; set; }
     [JsonPropertyName("repeat_rule")] public string RepeatRule { get; set; } = "none";
+    [JsonPropertyName("repeat_interval")] public int RepeatInterval { get; set; } = 1;
+    [JsonPropertyName("repeat_unit")] public string RepeatUnit { get; set; } = "day";
+    [JsonPropertyName("repeat_weekdays")] public string RepeatWeekdays { get; set; } = "";
     [JsonPropertyName("updated_at")] public long UpdatedAt { get; set; }
 
     [JsonIgnore] public bool Done => Status == "done";
@@ -32,8 +42,48 @@ public sealed class TaskItem
         "weekdays" => "↻ Weekdays",
         "weekly" => "↻ Weekly",
         "monthly" => "↻ Monthly",
+        "yearly" => "↻ Yearly",
+        "custom" => "↻ " + CustomRepeatLabel,
         _ => string.Empty,
     };
+    [JsonIgnore]
+    public string CustomRepeatLabel
+    {
+        get
+        {
+            int interval = Math.Clamp(RepeatInterval <= 0 ? 1 : RepeatInterval, 1, 99);
+            string unit = string.IsNullOrWhiteSpace(RepeatUnit) ? "day" : RepeatUnit.ToLowerInvariant();
+            string every = interval == 1 ? $"Every {unit}" : $"Every {interval} {unit}s";
+            if (unit == "week" && !string.IsNullOrWhiteSpace(RepeatWeekdays))
+            {
+                var names = RepeatWeekdays
+                    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .Select(day => int.TryParse(day, out int iso) && iso is >= 1 and <= 7
+                        ? new[] { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" }[iso - 1]
+                        : null)
+                    .Where(name => name != null)
+                    .ToArray();
+                if (names.Length > 0) return $"{every} · {string.Join(", ", names)}";
+            }
+            return every;
+        }
+    }
+    [JsonIgnore] public string ScheduleText
+    {
+        get
+        {
+            var parts = new List<string>();
+            if (ScheduledTimeMin is int mins && mins is >= 0 and <= 1439)
+            {
+                parts.Add($"{mins / 60:00}:{mins % 60:00}");
+            }
+            if (DurationMin is int duration && duration > 0)
+            {
+                parts.Add($"{duration}m");
+            }
+            return string.Join(" · ", parts);
+        }
+    }
 }
 
 public sealed class TimeEntryItem
@@ -168,6 +218,53 @@ public sealed class CoreService
         IntPtr r = ToUtf8(repeatRule);
         try { return Native.focuscore_update_task_fields(i, t, n, r) == 0; }
         finally { Free(i); Free(t); Free(n); Free(r); }
+    }
+
+    public bool SetTaskSchedule(string id, string? scheduledDate, int? scheduledTimeMin, int? durationMin)
+    {
+        if (!_open) return false;
+        IntPtr i = ToUtf8(id);
+        IntPtr d = string.IsNullOrWhiteSpace(scheduledDate) ? IntPtr.Zero : ToUtf8(scheduledDate!);
+        try
+        {
+            return Native.focuscore_set_task_schedule(
+                i, d, scheduledTimeMin ?? -1, durationMin ?? -1) == 0;
+        }
+        finally { Free(i); Free(d); }
+    }
+
+    public bool SetTaskReminder(string id, bool enabled, int? reminderTimeMin, int reminderOffsetMin)
+    {
+        if (!_open) return false;
+        IntPtr i = ToUtf8(id);
+        try
+        {
+            return Native.focuscore_set_task_reminder(
+                i, enabled ? 1 : 0, reminderTimeMin ?? -1, reminderOffsetMin) == 0;
+        }
+        finally { Free(i); }
+    }
+
+    public bool SetTaskRepeat(string id, string rule, int interval, string unit, string weekdays)
+    {
+        if (!_open) return false;
+        IntPtr i = ToUtf8(id);
+        IntPtr r = ToUtf8(string.IsNullOrWhiteSpace(rule) ? "none" : rule);
+        IntPtr u = ToUtf8(string.IsNullOrWhiteSpace(unit) ? "day" : unit);
+        IntPtr w = ToUtf8(weekdays ?? string.Empty);
+        try
+        {
+            return Native.focuscore_set_task_repeat(i, r, Math.Clamp(interval, 1, 99), u, w) == 0;
+        }
+        finally { Free(i); Free(r); Free(u); Free(w); }
+    }
+
+    public bool SnoozeTask(string id, long snoozedUntilMs)
+    {
+        if (!_open) return false;
+        IntPtr i = ToUtf8(id);
+        try { return Native.focuscore_snooze_task(i, snoozedUntilMs) == 0; }
+        finally { Free(i); }
     }
 
     public bool CompleteTask(string id, string today)
@@ -308,6 +405,10 @@ internal static class Native
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern IntPtr focuscore_quick_add_with_repeat(IntPtr title, IntPtr date, IntPtr repeat);
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern IntPtr focuscore_quick_add_subtask(IntPtr parentId, IntPtr title);
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int focuscore_update_task_fields(IntPtr taskId, IntPtr title, IntPtr notes, IntPtr repeatRule);
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int focuscore_set_task_schedule(IntPtr taskId, IntPtr scheduledDate, int scheduledTimeMin, int durationMin);
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int focuscore_set_task_reminder(IntPtr taskId, int enabled, int reminderTimeMin, int reminderOffsetMin);
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int focuscore_set_task_repeat(IntPtr taskId, IntPtr repeatRule, int repeatInterval, IntPtr repeatUnit, IntPtr repeatWeekdays);
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int focuscore_snooze_task(IntPtr taskId, long snoozedUntilMs);
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern IntPtr focuscore_list_time_entries(IntPtr taskId);
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int focuscore_complete_task(IntPtr id, IntPtr today);
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int focuscore_set_task_status(IntPtr id, IntPtr status);

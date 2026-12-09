@@ -16,6 +16,8 @@ public sealed class MainForm : Form
     private readonly CoreService _core = CoreService.Instance;
     private readonly System.Windows.Forms.Timer _tick = new() { Interval = 1000 };
     private readonly System.Windows.Forms.Timer _toastTimer = new() { Interval = 2600 };
+    private readonly System.Windows.Forms.Timer _reminderTimer = new() { Interval = 30_000 };
+    private readonly HashSet<string> _firedReminders = new(StringComparer.Ordinal);
     private readonly NotifyIcon _tray;
     private readonly ToolTip _toolTip = new();
     private readonly Icon _appIcon;
@@ -140,6 +142,7 @@ public sealed class MainForm : Form
     private Label _detailHeading = null!;
     private RoundedButton _detailCompleteBtn = null!;
     private RoundedButton _detailDeleteBtn = null!;
+    private RoundedButton _detailScheduleBtn = null!;
     private RoundedPanel _detailFocusBox = null!;
     private Label _detailFocusCap = null!;
     private Label _detailLogged = null!;
@@ -186,6 +189,7 @@ public sealed class MainForm : Form
     private string _lastPhase = "work";
     private GetReadyForm? _getReady;
     private CelebrationForm? _celebration;
+    private ReminderForm? _reminderForm;
 
     private readonly string[] _repeatRules = { "none", "daily", "weekdays", "weekly", "monthly" };
     private readonly int[] _breakSeconds = { 0, 5 * 60, 10 * 60 };
@@ -245,8 +249,11 @@ public sealed class MainForm : Form
         };
         _tick.Tick += (_, _) => OnTick();
         _tick.Start();
+        _reminderTimer.Tick += (_, _) => CheckTaskReminders();
+        _reminderTimer.Start();
 
         SelectDestination(SidebarDestination.Today);
+        CheckTaskReminders();
         ApplyTheme();
         if (IsSyncConfigured) _ = SyncNow(fullSync: true);
         SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
@@ -1222,6 +1229,10 @@ public sealed class MainForm : Form
         };
         _detailTopBar.Controls.Add(_detailHeading);
 
+        _detailScheduleBtn = FocusTheme.SecondaryButton("Schedule…");
+        _detailScheduleBtn.Click += (_, _) => OpenScheduleEditor();
+        _detailTopBar.Controls.Add(_detailScheduleBtn);
+
         _detailDeleteBtn = FocusTheme.SecondaryButton("Delete");
         _detailDeleteBtn.Role = ButtonRole.Destructive;
         _detailDeleteBtn.Click += (_, _) =>
@@ -1285,7 +1296,20 @@ public sealed class MainForm : Form
             chip.Click += (_, _) =>
             {
                 _detailDurationSec = sec;
-                if (_detailTaskId != null) SystemIntegration.SetTaskDurationSec(_detailTaskId, sec);
+                if (_detailTaskId != null)
+                {
+                    SystemIntegration.SetTaskDurationSec(_detailTaskId, sec);
+                    var current = _core.ListTasks().FirstOrDefault(t => t.Id == _detailTaskId);
+                    if (current != null)
+                    {
+                        _core.SetTaskSchedule(
+                            current.Id,
+                            current.ScheduledDate,
+                            current.ScheduledTimeMin,
+                            Math.Max(1, sec / 60));
+                    }
+                    RefreshTasks();
+                }
                 UpdateDetailChips();
             };
             _detailFocusBox.Controls.Add(chip);
@@ -1754,6 +1778,7 @@ public sealed class MainForm : Form
         _detailHeading.SetBounds(_detailBackBtn.Right + S(12), S(7), S(180), S(24));
         _detailDeleteBtn.SetBounds(colW - S(78), S(4), S(78), S(30));
         _detailCompleteBtn.SetBounds(_detailDeleteBtn.Left - S(92), S(4), S(84), S(30));
+        _detailScheduleBtn.SetBounds(_detailCompleteBtn.Left - S(104), S(4), S(96), S(30));
 
         int cardPad = S(16);
         int innerW = colW - cardPad * 2;
@@ -1920,7 +1945,9 @@ public sealed class MainForm : Form
         _detailTitle.Text = task.Title;
         _detailNotes.Text = task.Notes;
         _detailRepeatRule = task.RepeatRule;
-        _detailDurationSec = SystemIntegration.GetTaskDurationSec(task.Id, _core.PreferredDurationSec);
+        _detailDurationSec = task.DurationMin is int durationMin && durationMin > 0
+            ? durationMin * 60
+            : SystemIntegration.GetTaskDurationSec(task.Id, _core.PreferredDurationSec);
         _detailCompleteBtn.Visible = !task.Done;
 
         int loggedMin = _core.TaskLoggedSeconds(task.Id) / 60;
@@ -1946,6 +1973,50 @@ public sealed class MainForm : Form
             _detailRepeatChips[i].Invalidate();
         }
         _detailStartBtn.Text = $"Start {_detailDurationSec / 60}m focus";
+    }
+
+    private void OpenScheduleEditor()
+    {
+        if (_detailTaskId == null) return;
+        var task = _core.ListTasks().FirstOrDefault(t => t.Id == _detailTaskId);
+        if (task == null) return;
+        using var dialog = new TaskScheduleForm(task);
+        if (dialog.ShowDialog(this) == DialogResult.OK)
+        {
+            RefreshTasks(force: true);
+            OpenDetailView(task.Id);
+            if (IsSyncConfigured) _ = SyncNow(fullSync: true);
+        }
+    }
+
+    private void CheckTaskReminders()
+    {
+        if (_reminderForm is { Visible: true }) return;
+        var now = DateTime.Now;
+        foreach (var task in _core.ListTasks())
+        {
+            if (!TaskReminderClock.IsDue(task, now, out var fireAt)) continue;
+            string key = $"{task.Id}|{fireAt:O}";
+            if (_firedReminders.Contains(key)) continue;
+            if (_firedReminders.Count > 500) _firedReminders.Clear();
+            _firedReminders.Add(key);
+
+            var reminder = new ReminderForm(task, () =>
+            {
+                RefreshTasks(force: true);
+                if (_detailPanel.Visible && _detailTaskId == task.Id)
+                {
+                    OpenDetailView(task.Id);
+                }
+            });
+            _reminderForm = reminder;
+            reminder.FormClosed += (_, _) =>
+            {
+                if (ReferenceEquals(_reminderForm, reminder)) _reminderForm = null;
+            };
+            reminder.Show();
+            break;
+        }
     }
 
     private void RebuildDetailSubtasks(List<TaskItem> all, string parentId)
@@ -2443,7 +2514,10 @@ public sealed class MainForm : Form
         var mode = overrideMode ?? _core.PreferredMode;
         int dur = mode == TimerMode.Stopwatch
             ? 0
-            : (overrideSeconds ?? SystemIntegration.GetTaskDurationSec(task.Id, _core.PreferredDurationSec));
+            : (overrideSeconds ??
+               (task.DurationMin is int durationMin && durationMin > 0
+                   ? durationMin * 60
+                   : SystemIntegration.GetTaskDurationSec(task.Id, _core.PreferredDurationSec)));
         _selectedTaskId = task.Id;
         _activeTaskId = task.Id;
         _activeTaskTitle = task.Title;
