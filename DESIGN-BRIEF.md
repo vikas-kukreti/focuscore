@@ -256,12 +256,21 @@ next date). Completing a **one-off** task marks it done.
 **Android**
 
 - **Responsive shell:** a permanent `232 dp` left sidebar on tablets/wide
-  windows and a `ModalNavigationDrawer` on phones, with the five destinations
-  (`Today`, `Inbox`, `Calendar`, `Pomodoro`, `Settings`), search, live timer
-  status, and sync status. No bottom navigation in v2.
+  windows with `Today`, `Inbox`, `Calendar`, `Pomodoro`, `Settings` (plus
+  low-emphasis `Completed`), search, live timer status, and sync status. On
+  phones, a four-item bottom navigation (`Tasks`, `Calendar`, `Pomodoro`,
+  `Settings`) sits alongside a left `ModalNavigationDrawer` for
+  `Today`/`Inbox`/`Completed`, search, and sync/timer status.
 - **Top app bar (narrow):** menu button, current destination title/subtitle,
   compact timer chip, and search toggle. Wide windows use the persistent
   sidebar instead of a menu button.
+- **Capture & editing:** circular FAB opens a task composer sheet with title,
+  notes, contextual date, and repeat. Task rows expose Schedule/Repeat sheets;
+  a date picker can move tasks between Today, Inbox, and Calendar days.
+- **Dark mode:** AMOLED pure-black canvas with elevated charcoal cards/sheets
+  and a periwinkle-blue accent; light mode keeps the warm paper palette.
+- **Pomodoro:** full-screen ring timer with Pomo/Stopwatch tabs, task picker
+  sheet, and Focus Statistics (summary cards, range breakdown, recent records).
 - Sticky foreground-service notification with a live countdown, task title, and
   inline **Pause / Stop / Done** actions.
 - Notification states: `Focusing · N min left`, `Paused · N min left`,
@@ -370,13 +379,16 @@ next date). Completing a **one-off** task marks it done.
 
 | Screen | Purpose | Key elements |
 |---|---|---|
-| **Shell / navigation** | Primary navigation | Permanent left sidebar at `>= 840 dp` or `ModalNavigationDrawer` on phones; FocusMark + wordmark, search, Today/Inbox/Calendar/Pomodoro/Settings with counts and active timer dot, bottom live timer + sync status |
-| **Today** | Today’s plan | Top app bar (menu/title/subtitle/compact timer/search); inline quick-add for today; open count and overdue count; `Show completed` filter; hairline task list with checkbox, metadata, play action; contextual empty state pointing to Inbox |
-| **Inbox** | Unscheduled capture | Inline quick-add with null date; open/completed filter; hairline task list; contextual empty state pointing to Today |
-| **Calendar** | Month planning | Month header (`prev / Today / next`), 7-column grid with dimmed adjacent days, today/selection states, task dots, selected-day tasks including completed, date-aware quick add |
-| **Pomodoro** | Deep work | Hero focus card with break chips and controls; Today’s focus summary; idle quick add for today; task picker from Today then Inbox |
-| **Task detail** | Edit one task | Back, Delete; schedule badge (`Today` / `Inbox` / `Overdue` / date); title; Pomodoro chips; repeat chips; notes; primary `Start {n}m focus` |
-| **Settings** | Local + sync config | “Cross-device sync” card; server URL; Bearer token; Save; Sync now; QR scanner; status/help text |
+| **Shell / navigation** | Primary navigation | Permanent left sidebar at `>= 840 dp`; phone bottom navigation (`Tasks`, `Calendar`, `Pomodoro`, `Settings`) plus a left drawer for Today/Inbox/Completed, search, and sync/timer status |
+| **Today** | Today’s plan | Top app bar (menu/title/subtitle/compact timer/search); inline quick-add for today; open/overdue counts; `Show completed` filter; grouped rounded task cards with checkbox, metadata, play/overflow actions; FAB composer; contextual empty state pointing to Inbox |
+| **Inbox** | Unscheduled capture | Inline quick-add with null date; open/completed filter; grouped task cards; FAB composer; contextual empty state pointing to Today |
+| **Calendar** | Month planning | Month header (`prev / Today / next`), 7-column grid with dimmed adjacent days, today/selection states, blue task dots, selected-day task group including completed, date-aware quick add, FAB composer |
+| **Pomodoro** | Deep work | Pomo/Stopwatch tabs; full-screen circular ring and large monospaced clock; task selector row; Start/Pause/Resume/Stop; task picker bottom sheet; Today summary; Focus Statistics entry |
+| **Task composer sheet** | Capture | Auto-focused title (“What would you like to do?”), description, date chip (Today/Inbox/selected date), repeat chip, Save |
+| **Date / Repeat sheets** | Reschedule | Month calendar with Today / No date / Clear; repeat options restricted to None/Daily/Weekly/Monthly/Every Weekday |
+| **Task detail** | Edit one task | Close/complete; schedule and repeat pills; title/notes; Pomodoro chips; subtasks; Save/Complete |
+| **Focus Statistics** | Review focus | Today’s Pomo, Today’s Focus, Total Pomo, Total Focus Duration; Day/Week/Month ring and task ranking; recent focus records |
+| **Settings** | Local + sync config | Grouped cards: Cross-device sync + QR scanner; notifications/default break; About/version; status/help text |
 | **Get-ready overlay** | Pre-work countdown | Dimmed background, centered card, `GET READY`, 5→1 radial ring and numeral, “Start working in a moment.”, Esc to cancel |
 | **Celebration dialog** | Break/session moment | Dimmed background, elevated card, colored title, subtitle, quote, primary action |
 | **Home widget** | Glanceable today | “Today”, open count, active timer line, up to 5 task rows with play buttons |

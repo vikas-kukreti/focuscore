@@ -149,7 +149,7 @@ dependencies = [
 
 [[package]]
 name = "focuscore"
-version = "0.3.13"
+version = "0.3.14"
 dependencies = [
  "libc",
  "rusqlite",
