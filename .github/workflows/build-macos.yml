@@ -13,15 +13,17 @@ env:
   CARGO_NET_RETRY: "2"
 
 jobs:
-  build-core-macos:
-    name: Build Rust core (static lib)
+  build-macos:
+    name: Build macOS app and DMG
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
+
       - name: Build universal core static lib (Apple silicon + Intel)
         run: |
           set -euo pipefail
@@ -32,24 +34,9 @@ jobs:
             core/target/x86_64-apple-darwin/release/libfocuscore.a \
             -output core/target/libfocuscore.a
           lipo -info core/target/libfocuscore.a
-      - uses: actions/upload-artifact@v7
-        with:
-          name: focuscore-macos-core
-          path: core/target/libfocuscore.a
-          retention-days: 7
-          if-no-files-found: error
+          mkdir -p clients/macos/Frameworks
+          cp core/target/libfocuscore.a clients/macos/Frameworks/libfocuscore.a
 
-  build-app:
-    name: Build macOS executable (SwiftPM)
-    runs-on: macos-latest
-    timeout-minutes: 30
-    needs: build-core-macos
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: focuscore-macos-core
-          path: clients/macos/Frameworks
       - name: Build universal SwiftPM executable
         working-directory: clients/macos
         run: |
@@ -59,28 +46,11 @@ jobs:
           test -x "$BIN_DIR/FocusCore"
           lipo -info "$BIN_DIR/FocusCore"
           echo "FOCUSCORE_BIN=$BIN_DIR/FocusCore" >> "$GITHUB_ENV"
-      - uses: actions/upload-artifact@v7
-        with:
-          name: focuscore-macos-app
-          path: ${{ env.FOCUSCORE_BIN }}
-          retention-days: 7
-          if-no-files-found: error
 
-  create-dmg:
-    name: Create macOS DMG (drag-and-drop installer)
-    runs-on: macos-latest
-    timeout-minutes: 30
-    needs: build-app
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: focuscore-macos-app
-          path: clients/macos/.build/release
       - name: Create macOS app bundle and DMG
         run: |
           set -euo pipefail
-          APP_PATH="clients/macos/.build/release/FocusCore"
+          APP_PATH="$FOCUSCORE_BIN"
           DMG_DIR="dmg"
           APP_BUNDLE="$DMG_DIR/FocusCore.app"
           STAGE="$RUNNER_TEMP/focuscore-dmg-stage"
@@ -241,7 +211,8 @@ jobs:
           test "$(plutil -extract CFBundleIconFile raw /Volumes/FocusCore/FocusCore.app/Contents/Info.plist)" = "FocusCore"
           tiffutil -info /Volumes/FocusCore/.background/background.tiff >/dev/null
           hdiutil detach /Volumes/FocusCore >/dev/null
-          echo "DMG layout verified: app + icon, Applications drop link, HiDPI background, volume icon and .DS_Store present"
+          echo "DMG verified: app + icon, Applications drop link, and HiDPI background"
+
       - uses: actions/upload-artifact@v7
         with:
           name: focuscore-macos-dmg
