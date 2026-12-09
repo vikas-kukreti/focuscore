@@ -9,11 +9,14 @@ on:
 
 env:
   CORE_MANIFEST: core/Cargo.toml
+  CARGO_HTTP_TIMEOUT: "30"
+  CARGO_NET_RETRY: "2"
 
 jobs:
   build-core-macos:
     name: Build Rust core (static lib)
     runs-on: macos-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -39,6 +42,7 @@ jobs:
   build-app:
     name: Build macOS executable (SwiftPM)
     runs-on: macos-latest
+    timeout-minutes: 30
     needs: build-core-macos
     steps:
       - uses: actions/checkout@v7
@@ -65,6 +69,7 @@ jobs:
   create-dmg:
     name: Create macOS DMG (drag-and-drop installer)
     runs-on: macos-latest
+    timeout-minutes: 30
     needs: build-app
     steps:
       - uses: actions/checkout@v7
