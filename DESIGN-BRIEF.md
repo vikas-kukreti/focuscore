@@ -1,6 +1,6 @@
 # FocusCore — Design Brief
 
-**Revision:** 2 · **Version:** 0.3.10 · **Design direction:** Native OS surfaces & materials (Stone & Slate fallback) · **Updated:** 2026-12-08
+**Revision:** 3 · **Version:** 0.3.16 · **Design direction:** Shared FocusCore surfaces with native controls · **Updated:** 2026-12-09
 
 This document is the source of truth for product context, feature scope, platform
 differences, and visual direction. Share it with a design tool or designer as-is.
@@ -13,9 +13,9 @@ shipped 0.3.5 app differ, this brief states the target direction explicitly.
 > **Direction in one line.** One calm rhythm on every platform:
 > unified FocusCore destinations (`Today`, `Inbox`, `Calendar`, `Pomodoro`,
 > `Settings`), inline quick-add, hairline task list, and honest sync state.
-> Each client inherits its host platform's native background, material, and
-> control styling (with Stone & Slate as the calm fallback), paired with one
-> restrained accent and status tokens, no neon.
+> Each client uses the same FocusCore palette and card rhythm as the mobile app,
+> while keeping native controls, menus, and window chrome. One periwinkle accent,
+> honest status tokens, no neon.
 
 ---
 
@@ -60,12 +60,11 @@ keeps one timer — and one break — in sync across your phone, laptop, and des
 
 ### What v2 changes from the 0.3.5 layout
 
-- **Native surfaces first, Stone & Slate as fallback.** Each client inherits
-  the host OS's own background, material, and semantic control colors — macOS
-  window/sidebar/popover materials and AppKit semantic colors (`.controlAccentColor`),
-  Windows `SystemColors` and .NET 11 `SystemColorMode.System` dark mode, and
-  Android 12+ Material 3 dynamic color — falling back to Stone & Slate where
-  dynamic/system dark themes are unavailable.
+- **One palette, native controls.** Every client uses the same FocusCore
+  surfaces: warm paper in light mode, AMOLED black with raised charcoal cards in
+  dark mode, and one periwinkle accent. macOS materials, Windows native buttons,
+  and Android Material 3 controls sit on top of those shared tokens. High
+  contrast still falls back to platform semantic colors.
 - **Unified task surface.** All three platforms use the same five-destination
   model and the same task/calendar surface rhythm; the shell adapts to each OS
   (windowed sidebar, permanent rail, or mobile drawer) and sync state lives in
